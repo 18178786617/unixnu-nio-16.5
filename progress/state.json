@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-11-30 14:01 GMT+8",
-  "headline": "20F66根与源码复用已审，Data种子CI待单次推送",
-  "blocker": "当前仅为源码与预链接资格阶段。20F66存储、显示、HID、AES接口及root/Data尚待适配；全RAM和128GB永久存储未验收，不能拿新内核搭旧892根直接上机。",
+  "updated": "2026-11-30 14:45 GMT+8",
+  "headline": "4个CI结果已SSH取回；当前main同源内核run-3+20F66 Data种子run-1已配对，进入打包上机",
+  "blocker": "内核与Data种子均通过CI同源审计，但20F66可启动root镜像、存储/显示/HID/AES接口及全RAM、128GB永久存储仍未打包和验收；RAM上机只为取证，不写分区。",
   "identity": {
     "设备": "Motorola Edge S / NIO",
     "系统": "iPhone X · 16.5 / 20F66",
@@ -12,10 +12,12 @@
     "原供体XNU": "8796.122.4（非精确同版）",
     "补丁": "70项 · 干净8796顺序验证",
     "传输": "沿用原SSH认证",
-    "手机状态": "安卓boot_completed=1，未写分区",
-    "实机结论": "iOS16.5尚未上机",
-    "新库源码": "4ccf2f8 · CI成功",
-    "当前CI": "#2 · 46359203206 · success"
+    "手机状态": "安卓boot_completed=1 · ZY22DC5C7D · 未写分区",
+    "实机结论": "iOS16.5尚未上机；本轮目标是同源内核+种子首次RAM取证",
+    "新库源码": "ea959ad · 独立main",
+    "内核CI": "run-3 · 46363516474 · 24fca14f… · 56455168B",
+    "种子CI": "run-1 · 46363516380 · c06e16f2… · 2048MiB",
+    "结果分支": "4个ci-results/run-*已SSH取回并本地核SHA"
   },
   "phases": [
     {
@@ -51,9 +53,9 @@
       "id": "ci",
       "name": "唯一CI：编译、预链接、核源与摘要",
       "status": "done",
-      "description": "SSH读取固定结果4ccf2f8：第二轮build_result=success、candidate_present=true；56,455,168B内核SHA9e3a8444...，候选审计通过。仍非实机。",
-      "evidence": "Run46359203206 · SHA9e3a8444...",
-      "url": "https://github.com/18178786617/unixnu-nio-16.5/actions/runs/46359203206"
+      "description": "SSH取回全部4个ci-results分支。当前main(ea959ad)同源产物：内核run-3/46363516474(SHA24fca14f…,56455168B,candidate_present=true,candidate-audit通过)、Data种子run-1/46363516380(SHAc06e16f2…,2048MiB,skip_setup_build=20F66,旧21H461种子未复用)。均runtime_qualified=false、phone_changed=false。仍非实机。",
+      "evidence": "内核Run46363516474 SHA24fca14f… / 种子Run46363516380 SHAc06e16f2… / 同源source ea959ad",
+      "url": "https://github.com/18178786617/unixnu-nio-16.5/actions/runs/46363516474"
     },
     {
       "id": "memory",
@@ -171,6 +173,18 @@
     {
       "time": "14:01",
       "text": "20F66 Data种子CI本地验证完成：真实IPSW摘要、9个shell块、旧21H461种子禁用。"
+    },
+    {
+      "time": "14:02",
+      "text": "种子CI提交ea959ad经SSH推送；不复用21H461 Data，等待真实20F66种子。"
+    },
+    {
+      "time": "14:45",
+      "text": "用户指出CI已两轮但从未上机、看板未更新。SSH取回全部4个ci-results分支，确认当前main同源产物pair：内核run-3/24fca14f与Data种子run-1/c06e16f2，均为ea959ad源。"
+    },
+    {
+      "time": "14:45",
+      "text": "手机现场ZY22DC5C7D在安卓boot_completed=1，未写分区；下一步取回同源产物并打包RAM镜像上机取证。"
     }
   ]
 }
