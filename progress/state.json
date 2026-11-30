@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-12-01 01:34 GMT+8",
-  "headline": "run19已由用户取消；CI产物已拆成nio-kernel与nio-kernel-logs，本地门禁通过，准备单推触发唯一新CI",
+  "updated": "2026-12-01 01:35 GMT+8",
+  "headline": "CI产物已拆成nio-kernel与nio-kernel-logs；8507227单推触发唯一CI run20/46475011408(queued)，等真实终态",
   "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773是CRLF/LF存储头哈希失配已修；run-12/46416412398 source b8a0a15真实终态failure、candidate_present=false，完整日志已取回。首个真实错误在archive-06-build-nio-ufs.log：NioUfs.cpp第2035/2041/2042/2046-2048行引用kJ716fSkipSetupPlists与kNioChinesePreferences未定义；根因是NioSkipSetupData.h的include被包在#if NATIVE_VERIFIED_BLOCK块内，而本目标未定义该宏、使用常量的j716f_skip_setup_plist()却无条件编译。已把include移到条件块外(verified_root类型仍门禁)；zig最小复现-Werror编译rc=0，常量可见无unused告警。此前'取回慢'根因是logs.tar.gz解压后kernel-bootstrap.log达325MB(压缩24MB)、链路约45KB/s，非SSH/密钥问题。照片实测failed to get mix-n-match policy:2栈落AppleImage4；run-13进步：NioUfs驱动-Werror编译已过(archive-06 audit passed)，新失败在最终链接：NativeUfsBlock依赖IOBlockStorageDevice基类符号(gMetaClass/vtable/虚函数)未定义，因手造XNU无Apple IOStorageFamily kext。修复：按官方build-sheng-source-storage.py同法，把固定IOStorageFamily-302.120.1.0.1的IOBlockStorageDevice.cpp(sha91391448…)编进libNioUfs.a，本地门禁全过待run-14。另改进collect-ci-result.py发布build-console.log与first-error.txt小文件，以后失败秒取不再下载28MB。UFS控制器/DMA/块读取/挂根未实机验证；USB暂停。",
   "latest_runtime_evidence": {
     "time": "2026-11-30 23:16 GMT+8",
@@ -502,6 +502,10 @@
     {
       "time": "01:34",
       "text": "推送前完整本地门禁：产物拆分PASS；USB门禁PASS(精确结构体6、消费声明163、fallback执行15、arm64对象3、启动失败可重试且单例)；UFS门禁PASS(72补丁/19官方存储头/20F66卷UUID、未写分区)；git diff --check PASS。下一步只推这一笔workflow+门禁+看板更新，预期只触发一条新CI；内核/USB是否可用仍须该CI和实机证据，不提前下结论。"
+    },
+    {
+      "time": "01:35",
+      "text": "单提交850722746d11aad2434c326351ba18f440edb274(ci: split kernel and diagnostic artifacts)经原SSH一次推送main，git ls-remote确认远端逐字一致。GitHub Actions API(total_count=1)确认只触发run20/46475011408(head=8507227，created 17:35:30Z，queued)，无并行第二条CI。run19为用户手动取消；现在只等run20真实终态。"
     }
   ]
 }
