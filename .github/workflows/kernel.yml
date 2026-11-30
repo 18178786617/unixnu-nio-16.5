@@ -101,6 +101,10 @@ jobs:
           brew install llvm lld mtools dtc unifdef
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+      - name: Compile USB fallbacks and verify independent startup before XNU
+        run: |
+          set -euo pipefail
+          python3 device/scripts/test-usb-bringup.py 2>&1 | tee out/ci/usb-preflight.log
       - name: Prepare the iOS16 framework adapter
         run: |
           set -euo pipefail

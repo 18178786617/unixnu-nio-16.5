@@ -13,7 +13,12 @@ now also carries the object name, the walk depth and its first three
 ancestors, so a plain refusal is distinguishable from a stalled chain.
 
 Rq is one receipt per 64 registerService calls, R0 is once with the root
-and the platform expert.  All tokens are two or three characters.
+and the platform expert. All tokens are two or three characters.
+
+NIO iOS16 USB bring-up also queues the CDC console once the C++ runtime,
+IOMemoryDescriptor and root nub exist, before startup extension loading.
+The USB archive is optional in the bootstrap pass. It must not depend on
+NativeUfs::start(), since UFS is deliberately disabled in this target.
 
 ---
 
@@ -69,3 +74,33 @@ diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
  		IOLog("%s: not registry member at registerService()\n", getName());
  		return;
  	}
+diff --git a/iokit/Kernel/IOStartIOKit.cpp b/iokit/Kernel/IOStartIOKit.cpp
+--- a/iokit/Kernel/IOStartIOKit.cpp
++++ b/iokit/Kernel/IOStartIOKit.cpp
+@@ -49,6 +49,11 @@
+ #include <sys/conf.h>
+ 
+ #include "IOKitKernelInternal.h"
++
++/* Null in the bootstrap; the USB archive's constructor installs its probe. */
++extern "C" {
++void (*nio_usb_debug_startup)(void) = NULL;
++}
+ 
+ const OSSymbol * gIOProgressBackbufferKey;
+ OSSet *          gIORemoveOnReadProperties;
+@@ -162,6 +167,14 @@ InitIOKit(void *dtTop)
+ 	}
+ 	gRootNub->attach(NULL);
+ 
++	/* The console must not wait for the unqualified UFS driver to match.
++	 * C++/IOLib/IOMemoryDescriptor and the registry are initialized here.
++	 * Hardware setup runs on the worker, not on this startup thread. */
++	if (nio_usb_debug_startup) {
++		IOLog("NIOUSB InitIOKit hook\n");
++		nio_usb_debug_startup();
++	}
++
+ 	/* If the bootstrap segment set up a function to record startup
+ 	 * extensions, call it now.
+ 	 */

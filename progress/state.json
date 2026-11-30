@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-11-30 16:35 GMT+8",
-  "headline": "run-5：USB两archive编译成功(PASS)，但内核链接缺113个诊断符号；已自动生成weak stub全覆盖，待CI run-6验证",
-  "blocker": "run-5(46378550955)真实错误：archive-06 link-stubs PASS、archive-07 usb-debug PASS(2 objects+symbols resolved，证明USB驱动在8796头文件下编译通过)，但最终内核链接undefined 113个诊断符号(USB状态命令引用GPU/touch/HID/swap counters，新库全关这些组件)。整改=从UsbDebugCdc.cpp的weak_import声明自动生成111个weak定义(+2已存在)补进LinkStubs.c，静态核验113/113全覆盖，待CI真实链接。",
+  "updated": "2026-11-30 17:23 GMT+8",
+  "headline": "USB优先：本地完整ARM64编译/消费端163声明/15回退函数/独立启动回归均通过，正在SSH提交唯一新CI",
+  "blocker": "run-6/46382459874 source f19cfce失败于archive-06：生成的C函数定义省略参数名（C23扩展），USB编译尚未执行、无候选内核。本地完整编译还发现6种诊断结构体未定义和GPU行数组尺寸不一致，现已修复并ARM64严格编译通过。另确认旧USB只由未启用的UFS启动，现已补IOKit就绪后的独立入口、缺符号闭包及最终USB内核候选门禁。新CI、最终内核链接及设备USB枚举/日志均仍未验证；AMFI阻塞未修。",
   "identity": {
     "设备": "Motorola Edge S / NIO",
     "系统": "iPhone X · 16.5 / 20F66",
@@ -12,12 +12,12 @@
     "原供体XNU": "8796.122.4（非精确同版）",
     "补丁": "70项 · 干净8796顺序验证",
     "传输": "沿用原SSH认证",
-    "手机状态": "安卓boot_completed=1 · ZY22DC5C7D · 取证启动后已回安卓 · 未写分区",
+    "手机状态": "17:21 ADB在线 · ZY22DC5C7D · 无CDC调试口；本轮未启动新内核/未写分区",
     "实机结论": "首次真机取证：8796内核跑到XNU(UEFI/DarwinBoot/nio探测/AMFI)，console blob真屏出日志；未进桌面，卡AMFI mix-n-match。USB日志因内核缺UsbDebug组件不可用。",
-    "新库源码": "ea959ad · 独立main",
+    "新库源码": "当前main f19cfce；USB本地修复待提交",
     "内核CI": "run-3 · 46363516474 · 24fca14f… · 56455168B",
     "种子CI": "run-1 · 46363516380 · c06e16f2… · 2048MiB",
-    "结果分支": "4个ci-results/run-*已SSH取回并本地核SHA"
+    "结果分支": "run-6/46382459874已SSH取回实错；无候选内核"
   },
   "phases": [
     {
@@ -51,11 +51,11 @@
     },
     {
       "id": "ci",
-      "name": "唯一CI：编译、预链接、核源与摘要",
-      "status": "done",
-      "description": "SSH取回全部4个ci-results分支。当前main(ea959ad)同源产物：内核run-3/46363516474(SHA24fca14f…,56455168B,candidate_present=true,candidate-audit通过)、Data种子run-1/46363516380(SHAc06e16f2…,2048MiB,skip_setup_build=20F66,旧21H461种子未复用)。均runtime_qualified=false、phone_changed=false。仍非实机。",
-      "evidence": "内核Run46363516474 SHA24fca14f… / 种子Run46363516380 SHAc06e16f2… / 同源source ea959ad",
-      "url": "https://github.com/18178786617/unixnu-nio-16.5/actions/runs/46363516474"
+      "name": "优先打通USB：严格本地验证→唯一CI→上机读日志",
+      "status": "current",
+      "description": "run-3基础内核曾成功但无USB。run-5 USB编译通过后链接缺113诊断符号；run-6新增占位代码C编译失败。现已对完整实际源修正C原型/6结构布局/GPU数组，并解耦UFS启动依赖；3个ARM64对象、163消费端声明、15回退输出与启动失败重试/幂等主机执行通过。尚待新CI最终链接及USB实际枚举。",
+      "evidence": "本地70/70补丁按序应用、256hunk；运行验收未通过，不冒充USB已可用",
+      "url": "https://github.com/18178786617/unixnu-nio-16.5/actions/runs/46382459874"
     },
     {
       "id": "memory",
@@ -76,7 +76,7 @@
       "name": "128GB永久ROM布局与安全落盘",
       "status": "blocked",
       "description": "安卓空间不优先保留。列出实际GPT/数据影响、完成备份并确认明确范围后施工；不将12GiB测试窗口当最终容量。",
-      "evidence": "目标128GB · 未改GPT / userdata / 持久Data"
+      "evidence": "128GB尚未部署 · GPT/持久Data未改；20F66仅已写原SHNGROOT窗口"
     },
     {
       "id": "runtime",
@@ -249,6 +249,14 @@
     {
       "time": "16:35",
       "text": "从UsbDebugCdc.cpp weak_import声明自动生成111个weak stub补进LinkStubs.c，静态核验113/113 undefined全覆盖，清理weak_import残留，待推CI run-6。"
+    },
+    {
+      "time": "16:48",
+      "text": "用户要求USB优先，不继续扩大迁移。SSH读run-6完整实错：archive-06的C函数定义缺参数名，USB编译尚未运行，无新内核。"
+    },
+    {
+      "time": "17:23",
+      "text": "已用实际完整LinkStubs.c本地ARM64严格编译并修正6结构体/原型/GPU数组；6布局与163消费端声明一致，15回退函数实际主机调用含输出界限通过；独立USB启动的禁用/失败重试/一次成功测试通过。70补丁在干净8796按序应用、256hunk无错误。新增CI提前预检、真实符号闭包和最终USB候选检查。17:21手机ADB在线/无CDC，本轮无RAM启动或分区写。"
     }
   ]
 }

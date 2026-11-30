@@ -48,6 +48,12 @@ def candidate_controls(audit, framework, refused):
         result = audit.inspect_kernel(path, framework)
         if result['sparse_prelink_marker'] != 1 or 'xnu-8796.101.5' not in result['version_symbol']:
             raise AssertionError('Valid tagged candidate was not accepted')
+        try:
+            audit.inspect_kernel(path, framework, require_usb=True)
+        except ValueError:
+            refused.append('candidate without linked USB startup')
+        else:
+            raise AssertionError('USB-less synthetic candidate accepted as USB build')
         for name, bad in (
             ('candidate without source tag', good.replace(' (xnu-8796.101.5)', '')),
             ('candidate without ARM64', good.replace('DEVELOPMENT_ARM64_BCM2837', 'DEVELOPMENT')),

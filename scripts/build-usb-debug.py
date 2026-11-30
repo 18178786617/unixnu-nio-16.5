@@ -101,7 +101,27 @@ print('PASS: %d USB debug objects archived at %s' % (len(objects), archive))
 nm = subprocess.run(['xcrun', 'nm', '-gP', archive], capture_output=True, text=True, check=True).stdout.splitlines()
 defined = {f.split()[0] for f in nm if len(f.split()) > 1 and f.split()[1] in 'TSDBC'}
 undefined = {f.split()[0] for f in nm if len(f.split()) > 1 and f.split()[1] == 'U'}
-missing = sorted(s for s in undefined - defined if re.search(r'usb|Usb|USB|rpmh|RPMh|smmu|Smmu', s))
-if missing:
-    sys.exit('USB debug symbols used but not built here: ' + ', '.join(missing))
-print('PASS: libUsbDebug.a symbols resolved')
+
+# Static kernel links cannot leave optional weak_import diagnostics unresolved.
+# Check their closure against the actual bootstrap kernel and stub archive now,
+# before spending another final link/prelink pass on a missing-provider failure.
+bootstrap = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped'
+stubs = ROOT / 'build/link-stubs/libLinkStubs.a'
+providers = (bootstrap, stubs, ROOT / 'build/armcpu/libArmCpu.a',
+             ROOT / 'build/armdt-platform/libArmDTPlatform.a')
+resolved = set(defined)
+for provider in providers:
+    if not provider.is_file():
+        sys.exit('USB link provider missing: %s' % provider)
+    output = subprocess.run(['xcrun', 'nm', '-gP', str(provider)], capture_output=True,
+                            text=True, check=True).stdout
+    resolved.update(row[0] for line in output.splitlines()
+                    if len(row := line.split()) > 1 and row[1] in 'TSDBCA')
+unresolved = sorted(undefined - resolved)
+(out / 'link-closure.json').write_text(json.dumps({
+    'undefined_imports': len(undefined), 'unresolved': unresolved,
+    'providers': [str(provider) for provider in providers], 'runtime_verified': False,
+}, indent=2) + '\n')
+if unresolved:
+    sys.exit('USB static-kernel imports not resolved: ' + ', '.join(unresolved))
+print('PASS: %d USB imports resolved by actual kernel/stub definitions' % len(undefined))

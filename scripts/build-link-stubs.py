@@ -83,10 +83,12 @@ command = ['xcrun', '--sdk', 'iphoneos', 'clang', '-arch', 'arm64', '-mkernel',
            '-miphoneos-version-min=%s' % IOS_VERSION,
            '-DXNU_NATIVE_LEGACY_DISPLAY=%s' % legacy_display,
            '-DXNU_NATIVE_MOBILE_DISPLAY=%s' % mobile_display,
-           '-Os', '-Wall', '-Werror', '-c', str(source), '-o', str(obj)]
+           '-std=gnu11', '-Os', '-Wall', '-Wextra', '-Werror', '-Wstrict-prototypes',
+           '-ferror-limit=0', '-c', str(source), '-o', str(obj)]
 result = subprocess.run(command, capture_output=True, text=True)
+(out / 'compile.log').write_text(result.stdout + result.stderr)
 if result.returncode:
-    sys.exit(str(source) + ':\n' + result.stderr[-2500:])
+    sys.exit(str(source) + ':\n' + result.stderr)
 print('compiled %s (legacy display %s, mobile display %s, deployment %s)'
       % (source.name, legacy_display, mobile_display, IOS_VERSION))
 
@@ -106,7 +108,7 @@ REQUIRED = ['_boot_log_export_put', '_native_gop_handoff_call', '_native_gop_han
 # the hand-off pair itself and LinkStubs.c compiles them out (#if above).  The
 # kernel link then gets them from that archive, so they must not be required
 # from this one.
-if legacy_display or mobile_display:
+if legacy_display == '1' or mobile_display == '1':
     REQUIRED = [n for n in REQUIRED if n not in ('_native_gop_handoff_call', '_native_gop_handoff_memory')]
 nm = subprocess.run(['xcrun', 'nm', '-gP', str(archive)], capture_output=True, text=True, check=True).stdout
 table = {}

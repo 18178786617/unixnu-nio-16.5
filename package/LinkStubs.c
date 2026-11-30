@@ -41,6 +41,50 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+// Exact diagnostic layouts read by UsbDebugCdc.cpp, not dummy byte buffers.
+// Keep these checked on the ARM64 target as well as in host regression tests.
+struct nio_exit_rec_usb {
+    uint32_t pid, signal, exitcode, reason_ns;
+    uint64_t reason_code;
+    uint32_t csflags;
+    char name[32];
+};
+struct nio_metal_diag_usb {
+    uint32_t opens, busy, bad, closes, reports, property_reads, foreign_opens,
+        foreign_type, name_reads, calls, last_selector, last_status, ext_entries,
+        ext_selector, ext_status, ext_in, ext_out, tunnel_calls, probes,
+        sel_bits[8], mb_maps, mb_calls, marks_total, marks[16], chk_macf, chk_res,
+        chk_type, type_pass_lo, type_pass_hi, attach_status, inflight,
+        inflight_since_calls, forced_unmaps;
+    char opener[3][17], reader[3][17], name_reader[17], starter[3][17];
+    char report[64], report2[64];
+    uint32_t grants;
+};
+struct nio_metal_asker_usb { char name[20]; uint32_t reads; };
+struct nio_metal_open_usb { char name[20]; uint32_t type, macf, res, attach, foreign; };
+struct nio_metal_client_usb { char name[20]; uint32_t opens, refused, closes, slot, peak_mib, last_refusal; };
+struct nio_metal_text_usb { char name[20], text[64]; };
+_Static_assert(sizeof(struct nio_exit_rec_usb) == 64, "exit diagnostic row size");
+_Static_assert(sizeof(struct nio_metal_diag_usb) == 524, "Metal diagnostic mirror size");
+_Static_assert(offsetof(struct nio_metal_diag_usb, grants) == 520, "Metal grant offset");
+_Static_assert(sizeof(struct nio_metal_asker_usb) == 24, "Metal property-reader row size");
+_Static_assert(sizeof(struct nio_metal_open_usb) == 40, "Metal open row size");
+_Static_assert(sizeof(struct nio_metal_client_usb) == 44, "Metal client row size");
+_Static_assert(sizeof(struct nio_metal_text_usb) == 84, "Metal text row size");
+
+// A callable fallback must report absence, never silently imply success.
+static void nio_diagnostic_unavailable(char *out, size_t size)
+{
+    static const char text[] = "[usb] unavailable: provider not built for 20F66\r\n";
+    if (!out || !size) return;
+    size_t i = 0;
+    while (i + 1 < size && i + 1 < sizeof(text)) {
+        out[i] = text[i];
+        ++i;
+    }
+    out[i] = '\0';
+}
+
 // The driver imports this one weakly and asks it first whether the exporter exists:
 //   const int stored = valid && boot_log_export_put ? boot_log_export_put(...) : -1;
 // and reads the answer as a refusal: a non-zero return counts the piece as refused
@@ -152,6 +196,7 @@ __attribute__((weak)) size_t qcom_usb_debug_write(const void *data, size_t size)
 __attribute__((weak)) size_t qcom_usb_debug_write(const void *data, size_t size)
 {
 	(void)data;
+	(void)size;
 	return 0;
 }
 
@@ -208,7 +253,7 @@ __attribute__((weak)) char native_battery_row[120];
 __attribute__((weak)) char native_flip_rows[16][120];
 __attribute__((weak)) volatile uint32_t native_gop_gpu_completions;
 __attribute__((weak)) volatile uint32_t native_gop_gpu_offers;
-__attribute__((weak)) char native_gpu_rows[16][120];
+__attribute__((weak)) char native_gpu_rows[31][256];
 __attribute__((weak)) volatile uint32_t native_gpu_step;
 __attribute__((weak)) volatile uint64_t native_legacy_gop_bytes;
 
@@ -354,14 +399,19 @@ __attribute__((weak)) volatile int native_owner_data_readonly;
 __attribute__((weak)) volatile int native_owner_data_stage;
 __attribute__((weak)) volatile int native_owner_data_status;
 __attribute__((weak)) volatile uint64_t native_ram_block_bytes;
-__attribute__((weak)) int native_ram_block_gpu_addon(const uint8_t **, uint64_t *) { return 0; }
-__attribute__((weak)) void native_ufs_progress_text(char *out, size_t size) {  }
-__attribute__((weak)) unsigned native_ufs_store_mode() { return 0; }
+__attribute__((weak)) int native_ram_block_gpu_addon(const uint8_t **data, uint64_t *bytes)
+{
+    if (data) *data = NULL;
+    if (bytes) *bytes = 0;
+    return 0; /* provider unavailable */
+}
+__attribute__((weak)) void native_ufs_progress_text(char *out, size_t size) { nio_diagnostic_unavailable(out, size); }
+__attribute__((weak)) unsigned native_ufs_store_mode(void) { return 0; }
 __attribute__((weak)) volatile uint64_t nio_addon_handoff[12];
 __attribute__((weak)) volatile uint32_t nio_aks_calls;
 __attribute__((weak)) volatile uint32_t nio_aks_opens;
-__attribute__((weak)) void nio_data_vfs_report(char *, size_t) {  }
-__attribute__((weak)) void nio_desktop_process_report(char *, size_t) {  }
+__attribute__((weak)) void nio_data_vfs_report(char *out, size_t size) { nio_diagnostic_unavailable(out, size); }
+__attribute__((weak)) void nio_desktop_process_report(char *out, size_t size) { nio_diagnostic_unavailable(out, size); }
 __attribute__((weak)) struct nio_exit_rec_usb nio_exit_log[32];
 __attribute__((weak)) volatile uint32_t nio_exit_wr;
 __attribute__((weak)) volatile uint32_t nio_gpu_fallbacks;
@@ -371,25 +421,25 @@ __attribute__((weak)) volatile int nio_hid_family_status;
 __attribute__((weak)) volatile uint32_t nio_hid_stage;
 __attribute__((weak)) volatile uint32_t nio_keyevents_stage;
 __attribute__((weak)) volatile int nio_keyevents_status;
-__attribute__((weak)) void nio_nvt_matrix_report(char *, size_t, bool) {  }
-__attribute__((weak)) void nio_nvt_report(char *, size_t, bool) {  }
-__attribute__((weak)) void nio_nvt_select_read_profile(unsigned) {  }
-__attribute__((weak)) void nio_physical_hid_report(char *, size_t, bool) {  }
-__attribute__((weak)) void nio_service_handshake_report(char *, size_t) {  }
-__attribute__((weak)) void nio_service_user_pid_report(char *, size_t, unsigned) {  }
-__attribute__((weak)) void nio_service_user_refresh_report(char *, size_t) {  }
-__attribute__((weak)) void nio_service_user_report(char *, size_t) {  }
-__attribute__((weak)) void nio_service_wait_report(char *, size_t) {  }
+__attribute__((weak)) void nio_nvt_matrix_report(char *out, size_t size, bool start) { (void)start; nio_diagnostic_unavailable(out, size); }
+__attribute__((weak)) void nio_nvt_report(char *out, size_t size, bool start) { (void)start; nio_diagnostic_unavailable(out, size); }
+__attribute__((weak)) void nio_nvt_select_read_profile(unsigned profile) { (void)profile; }
+__attribute__((weak)) void nio_physical_hid_report(char *out, size_t size, bool start) { (void)start; nio_diagnostic_unavailable(out, size); }
+__attribute__((weak)) void nio_service_handshake_report(char *out, size_t size) { nio_diagnostic_unavailable(out, size); }
+__attribute__((weak)) void nio_service_user_pid_report(char *out, size_t size, unsigned pid) { (void)pid; nio_diagnostic_unavailable(out, size); }
+__attribute__((weak)) void nio_service_user_refresh_report(char *out, size_t size) { nio_diagnostic_unavailable(out, size); }
+__attribute__((weak)) void nio_service_user_report(char *out, size_t size) { nio_diagnostic_unavailable(out, size); }
+__attribute__((weak)) void nio_service_wait_report(char *out, size_t size) { nio_diagnostic_unavailable(out, size); }
 __attribute__((weak)) volatile unsigned nio_skip_setup_passes;
 __attribute__((weak)) volatile unsigned nio_skip_setup_written;
 __attribute__((weak)) volatile uint32_t nio_swap_count;
 __attribute__((weak)) volatile uint64_t nio_swap_first_submitted;
 __attribute__((weak)) volatile uint64_t nio_swap_last_done;
 __attribute__((weak)) volatile uint64_t nio_swap_last_submitted;
-__attribute__((weak)) void nio_touch_edge_report(char *, size_t) {  }
-__attribute__((weak)) void nio_touch_test_report(char *, size_t, bool) {  }
-__attribute__((weak)) void nio_touch_tree_report(char *, size_t) {  }
-__attribute__((weak)) void nio_virtual_home_report(char *, size_t, bool) {  }
+__attribute__((weak)) void nio_touch_edge_report(char *out, size_t size) { nio_diagnostic_unavailable(out, size); }
+__attribute__((weak)) void nio_touch_test_report(char *out, size_t size, bool start) { (void)start; nio_diagnostic_unavailable(out, size); }
+__attribute__((weak)) void nio_touch_tree_report(char *out, size_t size) { nio_diagnostic_unavailable(out, size); }
+__attribute__((weak)) void nio_virtual_home_report(char *out, size_t size, bool start) { (void)start; nio_diagnostic_unavailable(out, size); }
 __attribute__((weak)) volatile uint64_t nio_vsync_events[6];
 __attribute__((weak)) volatile unsigned nio_vsync_hz;
 __attribute__((weak)) volatile uint64_t nio_xr_plane_records[14];

@@ -30,8 +30,8 @@ archives = [
   "component:ArmCpu",
   "build-libpthread-kernel.py",
   # Live USB CDC-ACM diagnostic console (j716f-usb=1). Built from the same
-  # SM8250/kona DWC3 source the 892 baseline used; link stubs come first so
-  # the six imported names are answered. Both archives are force-loaded by
+  # SM8250/kona DWC3 source the 892 baseline used; link stubs cover optional
+  # diagnostic providers absent in this target. Both archives are linked by
   # CONFIG_XNU_EXTRA_LD_ARCHIVES in nio_defconfig.
   "build-link-stubs.py",
   "build-usb-debug.py",
@@ -100,7 +100,7 @@ panic_screen = false
 timeout = -1
 # Source/prelink-only until 20F66 root and driver qualification is complete.
 # These flags do not by themselves authorize writing or installing an image.
-kernel_args = ["keepsyms=1", "sheng-data-persist=0", "nio-zh-cn=1"]
+kernel_args = ["keepsyms=1", "sheng-data-persist=0", "nio-zh-cn=1", "j716f-usb=1"]
 
 [payload.adt]
 chip_id = "0x164"

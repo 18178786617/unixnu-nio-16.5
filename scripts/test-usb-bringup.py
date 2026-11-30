@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Compile actual USB fallback/startup code before the expensive XNU build.
+
+No replacement struct layouts or edited code fragments are accepted. This is
+source/host validation only; USB enumeration and kernel ABI require CI/phone.
+"""
+import argparse
+import ctypes
+import json
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+
+DEVICE = Path(__file__).resolve().parents[1]
+
+
+def run(command):
+    result = subprocess.run(list(map(str, command)), capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(' '.join(map(str, command)) + '\n' + result.stdout + result.stderr)
+    return result.stdout.strip()
+
+
+def check_arm64(path):
+    data = path.read_bytes()
+    if struct.unpack_from('<4I', data) != (0xfeedfacf, 0x100000c, 0, 1):
+        raise AssertionError('Expected actual ARM64 Mach-O object: ' + str(path))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--zig', type=Path, help='Existing Zig compiler for local Windows checks')
+    args = parser.parse_args()
+    if args.zig:
+        cc, cxx = [str(args.zig), 'cc'], [str(args.zig), 'c++']
+        target = ['-target', 'aarch64-ios']
+    else:
+        cc, cxx = ['xcrun', 'clang'], ['xcrun', 'clang++']
+        target = ['-target', 'arm64-apple-ios17.0']
+    flags = ['-O2', '-Wall', '-Wextra', '-Werror', '-ferror-limit=0']
+    cflags = ['-std=gnu11', '-Wstrict-prototypes', *flags]
+    package = DEVICE / 'package'
+    stubs = (package / 'LinkStubs.c').read_text(encoding='utf-8')
+    usb = (package / 'UsbDebugCdc.cpp').read_text(encoding='utf-8')
+    patch = (DEVICE / 'patches/xnu-8796/nio-iokit-registry-trace.patch').read_text(encoding='utf-8')
+    # Compare the real struct bodies, not same-named dummy byte arrays.
+    layouts = re.findall(r'struct (nio_(?:metal_\w+|exit_rec)_usb)\s*\{[^}]*\};', usb)
+    for name in layouts:
+        pattern = r'struct ' + re.escape(name) + r'\s*\{[^}]*\};'
+        left, right = re.search(pattern, usb), re.search(pattern, stubs)
+        if not right or re.sub(r'\s+', '', left[0]) != re.sub(r'\s+', '', right[0]):
+            raise AssertionError('Diagnostic layout mismatch: ' + name)
+    # Compile consumer declarations together with the actual definitions. This
+    # catches wrong array bounds/types as well as incomplete structs and C23.
+    imports = re.findall(r'^extern(?: "C")? ([^\n;]+?) __attribute__\(\(weak_import\)\);', usb, re.M)
+    declarations = '\n'.join('extern ' + row + ';' for row in imports)
+    reports = re.findall(r'__attribute__\(\(weak\)\) void (\w+_report|native_ufs_progress_text)\(char \*out, size_t size([^)]*)\)', stubs)
+    calls = []
+    for name, suffix in reports:
+        extra = ', true' if 'bool' in suffix else (', 17u' if 'unsigned' in suffix else '')
+        calls.append(f'CHECK_REPORT({name}(out, REPORT_CAP{extra}));')
+    if len(calls) != 15:
+        raise AssertionError('Expected all 15 callable diagnostic fallbacks')
+    harness = '''#include "LinkStubs.c"
+#if __STDC_HOSTED__
+#include <string.h>
+#else
+void *memset(void *, int, size_t);
+void *memchr(const void *, int, size_t);
+char *strstr(const char *, const char *);
+#endif
+struct proc;
+''' + declarations + '''
+#define CHECK_REPORT(call) do { \\
+    memset(guard, 0x55, sizeof(guard)); \\
+    call; \\
+    if (guard[0] != 0x55 || guard[sizeof(guard)-1] != 0x55 || \\
+        !strstr(out, "unavailable") || !memchr(out, 0, REPORT_CAP)) return __LINE__; \\
+} while (0)
+int main(void) {
+    enum { REPORT_CAP = 128 };
+    char guard[REPORT_CAP + 2];
+    char *out = guard + 1;
+    ''' + '\n    '.join(calls) + '''
+    char tiny[3] = {'A', 'B', 'C'};
+    nio_diagnostic_unavailable(tiny + 1, 1);
+    if (tiny[0] != 'A' || tiny[1] != 0 || tiny[2] != 'C') return 1;
+    nio_diagnostic_unavailable(NULL, 128);
+    nio_diagnostic_unavailable(tiny, 0);
+    const uint8_t *data = (const uint8_t *)(uintptr_t)1;
+    uint64_t bytes = 42;
+    if (native_ram_block_gpu_addon(&data, &bytes) || data || bytes) return 2;
+    if (native_ufs_store_mode() != 0) return 3;
+    if (sizeof(native_gpu_rows) != 31 * 256) return 4;
+    return 0;
+}
+'''
+    # Use the actual probe/registration tail, with API mocks only. The hardware
+    # worker is never run in this host test and no kernel ABI is claimed.
+    tail = usb[usb.index('extern "C" void native_usb_debug_probe(void) {'):]
+    startup_harness = '''#include <stdint.h>
+#include <stddef.h>
+using thread_t = void *;
+using kern_return_t = int;
+static constexpr int KERN_SUCCESS = 0;
+static unsigned enabled, starts, releases;
+static int thread_rc = -1;
+extern "C" { void (*nio_usb_debug_startup)(void) = nullptr; }
+static void usbDebugThread(void *, int) {}
+static int PE_parse_boot_argn(const char *, void *out, size_t size) {
+    if (size != sizeof(unsigned)) return 0;
+    *static_cast<unsigned *>(out) = enabled;
+    return 1;
+}
+static int kernel_thread_start(void (*worker)(void *, int), void *, thread_t *out) {
+    if (worker != usbDebugThread) return -2;
+    ++starts;
+    *out = thread_rc == KERN_SUCCESS ? reinterpret_cast<void *>(uintptr_t(1)) : nullptr;
+    return thread_rc;
+}
+static void thread_deallocate(thread_t thread) { if (thread) ++releases; }
+static void IOLog(const char *format, ...) { (void)format; }
+''' + tail + '''
+int main() {
+    if (nio_usb_debug_startup != native_usb_debug_probe) return 1;
+    nio_usb_debug_startup();
+    if (starts) return 2; // disabled by default
+    enabled = 1;
+    nio_usb_debug_startup();
+    if (starts != 1 || releases) return 3; // real failure, no release
+    thread_rc = KERN_SUCCESS;
+    nio_usb_debug_startup();
+    if (starts != 2 || releases != 1) return 4; // failure is retryable
+    nio_usb_debug_startup();
+    if (starts != 2 || releases != 1) return 5; // success is idempotent
+    return 0;
+}
+'''
+    if 'nio_usb_debug_startup();' not in patch or '+void (*nio_usb_debug_startup)(void) = NULL;' not in patch:
+        raise AssertionError('Independent IOKit startup slot/call missing')
+    if patch.index('+\t\tnio_usb_debug_startup();') > patch.index(' \t/* If the bootstrap segment set up a function to record startup'):
+        raise AssertionError('USB entry must precede extension loading')
+    if 'usbVoteRpmhRailsOnce();' in tail:
+        raise AssertionError('Startup probe must queue only; MMIO belongs to worker')
+    build = DEVICE / 'out'
+    build.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='usb-preflight-', dir=build) as directory:
+        temp = Path(directory)
+        source = temp / 'fallbacks.c'
+        source.write_text(harness, encoding='utf-8')
+        startup = temp / 'startup.cpp'
+        startup.write_text(startup_harness, encoding='utf-8')
+        obj = temp / 'fallbacks.o'
+        run([*cc, *target, '-ffreestanding', '-mkernel', *cflags, '-I', package, '-c', source, '-o', obj])
+        check_arm64(obj)
+        # Compile the exact standalone C file too; this is what run-6 missed.
+        run([*cc, *target, '-ffreestanding', '-mkernel', *cflags, '-c', package / 'LinkStubs.c', '-o', obj])
+        check_arm64(obj)
+        startup_obj = temp / 'startup.o'
+        run([*cxx, *target, '-ffreestanding', '-mkernel', '-std=c++17', *flags, '-c', startup, '-o', startup_obj])
+        check_arm64(startup_obj)
+        for compiler, options, path, name in (
+            (cc, cflags, source, 'fallbacks'),
+            (cxx, ['-std=c++17', *flags], startup, 'startup'),
+        ):
+            if sys.platform == 'win32':
+                # No dependency on a stale MinGW CRT cache: load a freestanding
+                # host DLL and call its exported test. Startup constructors are
+                # invoked explicitly because a no-entry DLL has no CRT launcher.
+                text = path.read_text(encoding='utf-8')
+                if name == 'fallbacks':
+                    text = text.replace('#if __STDC_HOSTED__', '#if 0')
+                    text += '''
+void *memcpy(void *dst, const void *src, size_t n) {
+    volatile unsigned char *d = (volatile unsigned char *)dst;
+    const unsigned char *s = (const unsigned char *)src;
+    for (size_t i = 0; i < n; ++i) d[i] = s[i];
+    return dst;
+}
+void *memset(void *dst, int c, size_t n) {
+    volatile unsigned char *p = (volatile unsigned char *)dst;
+    for (size_t i = 0; i < n; ++i) p[i] = (unsigned char)c;
+    return dst;
+}
+void *memchr(const void *src, int c, size_t n) {
+    const unsigned char *p = (const unsigned char *)src;
+    for (size_t i = 0; i < n; ++i) if (p[i] == (unsigned char)c) return (void *)(p + i);
+    return NULL;
+}
+char *strstr(const char *s, const char *needle) {
+    for (; *s; ++s) {
+        size_t i = 0;
+        while (needle[i] && s[i] == needle[i]) ++i;
+        if (!needle[i]) return (char *)s;
+    }
+    return NULL;
+}
+'''
+                    text = text.replace('int main(void) {', '__declspec(dllexport) int usb_test(void) {')
+                else:
+                    text = text.replace('int main() {', 'extern "C" __declspec(dllexport) int usb_test() {\n    nio_usb_debug_register();')
+                path.write_text(text, encoding='utf-8')
+                dll = temp / (name + '.dll')
+                host_obj = temp / (name + '.obj')
+                run([*compiler, '-target', 'x86_64-windows-gnu', '-ffreestanding',
+                     '-fno-stack-protector', '-fno-sanitize=all', *options,
+                     '-I', package, '-c', path, '-o', host_obj])
+                linker = [str(args.zig), 'lld-link'] if args.zig else ['lld-link']
+                run([*linker, '/dll', '/noentry', '/nodefaultlib', '/machine:x64',
+                     '/out:' + str(dll), host_obj])
+                library = ctypes.CDLL(str(dll))
+                library.usb_test.restype = ctypes.c_int
+                code = library.usb_test()
+                ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(library._handle))
+                if code:
+                    raise AssertionError(name + ' actual-source host test failed: ' + str(code))
+            else:
+                exe = temp / name
+                run([*compiler, *options, '-I', package, path, '-o', exe])
+                run([exe])
+    print(json.dumps({'passed': True, 'exact_struct_layouts': len(layouts),
+                      'consumer_declarations_checked': len(imports), 'report_fallbacks_executed': len(calls),
+                      'arm64_objects_compiled': 3, 'startup_failure_retry_and_once': True,
+                      'runtime_usb_verified': False}, indent=2))
+
+
+if __name__ == '__main__':
+    main()

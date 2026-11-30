@@ -43,8 +43,8 @@ def inspect_config(config, switches):
     # The USB CDC diagnostic console is a user-authorized bring-up transport:
     # j716f-usb=1 hands live kernel logs to a CDC-ACM port so boots are read
     # over USB instead of photographed off the panel. Its two archives are
-    # board data (SM8250/kona): libLinkStubs answers the six names the driver
-    # imports, libUsbDebug is the shared DWC3 console. Both are force-loaded
+    # board data (SM8250/kona): libLinkStubs covers absent diagnostics and
+    # libUsbDebug is the shared DWC3 console. Both are linked
     # by CONFIG_XNU_EXTRA_LD_ARCHIVES. They add no storage/display/HID ABI.
     require(config['kernel']['archives'] == ['build-corecrypto-14.py', 'build-corecrypto-14.py --namespace',
             'component:ArmDTPlatform', 'component:ArmCpu', 'build-libpthread-kernel.py',
@@ -59,6 +59,7 @@ def inspect_config(config, switches):
         require(switches.get('XNU_' + name) is False, 'Unqualified source-stage switch: ' + name)
     require(not any('VOLUME_UUID' in key for key in switches), 'Old volume UUID in resolved defconfig')
     require('sheng-data-persist=0' in config['payload']['kernel_args'], 'RAM-only policy missing')
+    require('j716f-usb=1' in config['payload']['kernel_args'], 'Authorized USB debug boot argument missing')
     # A declared archive plan is not an enabled one: the two scripts must exist
     # and the defconfig must actually force-load both archives into the link.
     for usb_script in ('build-link-stubs.py', 'build-usb-debug.py'):
@@ -185,7 +186,7 @@ def inspect_inputs(directory, config, verify_large):
     return {'manifest_sha256': hashlib.sha256(raw).hexdigest(), 'components': result}
 
 
-def inspect_kernel(path, framework):
+def inspect_kernel(path, framework, require_usb=False):
     data = path.read_bytes()
     require(struct.unpack_from('<4I', data) == (0xfeedfacf, 0x100000c, 0, 2), 'Candidate is not arm64 MH_EXECUTE')
     sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
@@ -201,8 +202,13 @@ def inspect_kernel(path, framework):
     marker = symbols['_kalloc_sparse_prelink_index_version']
     at = np.backed_offset(image['segments'], marker, 4, len(data))
     require(struct.unpack_from('<I', data, at)[0] == 1, 'Missing source sparse-prelink implementation')
+    if require_usb:
+        for name in ('_native_usb_debug_probe', '_nio_usb_debug_startup', '_nio_usb_debug_register'):
+            require(name in symbols, 'USB candidate missing linked symbol: ' + name)
+        for marker in (b'NIOUSB InitIOKit hook', b'NIOUSB probe enable=', b'j716f-usb', b'J716FDBG01'):
+            require(marker in data, 'USB candidate missing code/descriptor: ' + marker.decode())
     return {'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data), 'version_symbol': version,
-            'sparse_prelink_marker': 1, 'runtime_qualified': False}
+            'sparse_prelink_marker': 1, 'usb_linkage_checked': require_usb, 'runtime_qualified': False}
 
 
 def main(argv=None):
@@ -224,7 +230,7 @@ def main(argv=None):
     if args.inputs:
         report['inputs'] = inspect_inputs(args.inputs, config, args.verify_large)
     if args.kernel:
-        report['kernel'] = inspect_kernel(args.kernel, args.framework)
+        report['kernel'] = inspect_kernel(args.kernel, args.framework, require_usb=True)
     report['phone_changed'] = False
     report['runtime_blockers'] = ['20F66 storage/display/HID/AES ABI migration pending',
                                   '20F66 root/SystemOS/Data images and safe deployment range not yet qualified',

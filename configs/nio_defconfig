@@ -4,8 +4,8 @@
 CONFIG_XNU_BUILD_ARCHIVES=y
 # USB CDC diagnostic console: j716f-usb=1 hands live kernel logs to the host
 # over a CDC-ACM port (VID 1209:0001), so bring-ups are read over USB instead
-# of photographed off the panel. The link stubs answer the six names the
-# archive imports; both archives are built by board.toml [kernel].archives.
+# of photographed off the panel. Link stubs cover optional diagnostics absent
+# in this target; both archives are built by board.toml [kernel].archives.
 CONFIG_XNU_EXTRA_LD_ARCHIVES="{tree}/build/link-stubs/libLinkStubs.a -Wl,-force_load,{tree}/build/usbdebug/libUsbDebug.a"
 CONFIG_XNU_SOURCE_CORECRYPTO14=y
 CONFIG_XNU_SOURCE_PTHREAD=y
