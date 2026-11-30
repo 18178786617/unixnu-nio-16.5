@@ -1,0 +1,31 @@
+{
+  "component": "NioUfs 20F66 storage ABI headers",
+  "upstream": "https://github.com/apple-oss-distributions/IOStorageFamily",
+  "tag": "IOStorageFamily-302.120.1.0.1",
+  "commit": "7c564edbd20b849669875dacc31c99cf23dc72a9",
+  "header_count": 19,
+  "headers": {
+    "IOAppleLabelScheme.h": "a2d3ca0c60e60a6b79e6fca849c75b96a43bb6afce34837d3c48e1175ea5806b",
+    "IOApplePartitionScheme.h": "87f6b73d91c7d71d14e52a9fa312f434bb737d2122752ff14e1d28fef93a2895",
+    "IOBlockStorageDevice.h": "dd6d97b82f0e310ae60992bb7ac3fe492b38e3585f4060020107b396cebfced8",
+    "IOBlockStorageDriver.h": "3555711db78044e80685d488b2542ede9dfc944497d1bd0949677fc0aff5ea3e",
+    "IOBlockStoragePerfControlExports.h": "12ce2c8ad84750065f89112b1e4c4e633f842d3608f2354bf77dc069555e84b8",
+    "IOFDiskPartitionScheme.h": "eef6556ee203ab19ad1336f31abfa17660dd7ba772f282d5313dda5c63064a38",
+    "IOFilterScheme.h": "76a1e85a37840e9cd5369360d4aa7eebae4c70460eb186c391fa2154ca159aee",
+    "IOGUIDPartitionScheme.h": "31aac0286ecc43b80b30bda7e640d3bd3bd10f2346e99f877461b6e2bb5d3470",
+    "IOMedia.h": "2abca7b615d0cf0145f575ebed23bec1c02f83d7862e845f0696830370b3ef41",
+    "IOMediaBSDClient.h": "9273d65f554ebef79a48daa80b2a00e396703e04223c48bef219e19dc54f4dc2",
+    "IOPartitionScheme.h": "ae647cbcb1b6d9162fd1b90b59eec6f669a57e218a8d3accbbad4d146ebf1471",
+    "IORequest.h": "d0db9ec2d74aa747d2789d67e2495695aba73e368dc8de32338a8c354665c388",
+    "IORequestsPool.h": "4b7ce741ababd9b6a580ce97fc73e64c040909c9614590765b824914e1bb8527",
+    "IOStorage.h": "c019ba9fe0ef719010430966e8d198d231e685ca902613f6038e7e7a95670167",
+    "IOStorageCardCharacteristics.h": "7ff07efa944332e1ff66d9d7f6961491adbca3356d4e924716d10c147f0e2c06",
+    "IOStorageControllerCharacteristics.h": "667318f7daa2d3c4e0330a226e2d1ddcfcf928c6037d0f29cdfb997e9f7fe960",
+    "IOStorageDeviceCharacteristics.h": "415d7fe98370929631fe0c0e3278414cc88f380a4b7920075440e3a71238eaf9",
+    "IOStorageProtocolCharacteristics.h": "4544672bd81f236ef31ee7673919fbf8badacbf57c081838c4a52e416c064dd4",
+    "IOUserBlockStorageDevice_kext.h": "841dbce9025b46940d96db141b45f504687bd35e5516a3e668a9c12101749f40"
+  },
+  "target_conditionals_source": "xcrun --sdk iphoneos --show-sdk-path at build time; not committed",
+  "source_level_header_input_only": true,
+  "runtime_abi_qualified": false
+}

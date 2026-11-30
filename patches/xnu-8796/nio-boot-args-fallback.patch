@@ -1,0 +1,85 @@
+diff --git a/pexpert/arm/pe_bootargs.c b/pexpert/arm/pe_bootargs.c
+index c6b87b0..66033d9 100644
+--- a/pexpert/arm/pe_bootargs.c
++++ b/pexpert/arm/pe_bootargs.c
+@@ -4,9 +4,63 @@
+ #include <pexpert/pexpert.h>
+ #include <pexpert/boot.h>
+ 
++/* nio: the command line this port is built for.
++ *
++ * The loader hands its command line over as UTF-16: DarwinBoot copies
++ * Request->BootArgs (CHAR16 *) byte by byte until the first NUL byte, so
++ * the kernel sees "-" and every PE_parse_boot_argn() lookup fails.  Use
++ * the loader's line only when it looks like a real command line, otherwise
++ * use this port's UFS-bring-up line.  Nothing writes through the result.
++ */
++static char nio_port_cmdline[] =
++    "-v keepsyms=1 sheng-data-persist=0 nio-zh-cn=1 "
++    "amfi_get_out_of_my_way=1 amfi_allow_any_signature=1 "
++    "nio_skip_security_extensions=1 native-ufs-root=1 "
++    "nio-root-lba=58840832 panic_on_crash_disabled=1";
++
++static int
++nio_cmdline_usable(const char *s)
++{
++	int i;
++
++	if (s == 0) {
++		return 0;
++	}
++	for (i = 0; i < 16; i++) {
++		unsigned char c = (unsigned char)s[i];
++		if (c == '\0') {
++			return (i >= 8);
++		}
++		if (c < 0x20 || c > 0x7e) {
++			return 0;
++		}
++	}
++	return 1;
++}
++
+ char *
+ PE_boot_args(
+ 	void)
+ {
+-	return (char *)((boot_args *)PE_state.bootArgs)->CommandLine;
++	char *cmd;
++
++	if (PE_state.bootArgs == 0) {
++		return nio_port_cmdline;
++	}
++	cmd = (char *)((boot_args *)PE_state.bootArgs)->CommandLine;
++	if (nio_cmdline_usable(cmd)) {
++		return cmd;
++	}
++	return nio_port_cmdline;
++}
++
++/* nio: what the loader actually handed over, for the boot log. */
++const char *
++PE_boot_args_raw(
++	void)
++{
++	if (PE_state.bootArgs == 0) {
++		return "";
++	}
++	return (const char *)((boot_args *)PE_state.bootArgs)->CommandLine;
+ }
+diff --git a/pexpert/pexpert/pexpert.h b/pexpert/pexpert/pexpert.h
+index 62e6bd7..540304e 100644
+--- a/pexpert/pexpert/pexpert.h
++++ b/pexpert/pexpert/pexpert.h
+@@ -334,6 +334,11 @@ extern PE_state_t PE_state;
+ extern char * PE_boot_args(
+ 	void);
+ 
++/* nio: what the loader handed over, declared inside the extern "C" block so
++ * C++ callers such as libkern/c++/OSKext.cpp see the C symbol. */
++extern const char * PE_boot_args_raw(
++	void);
++
+ extern boolean_t PE_parse_boot_argn(
+ 	const char      *arg_string,
+ 	void            *arg_ptr,

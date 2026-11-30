@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Fail early on any UFS stage input that is not the measured 20F66 target."""
+import ast
+import hashlib
+import json
+from pathlib import Path
+import tomllib
+
+DEVICE = Path(__file__).resolve().parents[1]
+OS_UUID = '97A3EB1A-5218-4936-BC85-9574EC2C8CC9'
+SYSTEMOS_UUID = '556915A0-5005-4DE5-B3E4-6B489DBB4C1A'
+OLD_UUIDS = ('04769D26-2CA0-4825-B443-E2E5F88300F2',
+             '8846FE78-2910-4297-AF97-D59BB6F8FC16',
+             '9232A33A-5F8A-4A09-9A43-E7D8BCFCF4BC')
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit('UFS BRING-UP REFUSED: ' + message)
+
+
+def main():
+    board = tomllib.loads((DEVICE / 'board.toml').read_text())
+    require(board['board']['os_profile'] == 'ios-16.5-20F66', 'wrong OS profile')
+    require('build-nio-ufs.py' in board['kernel']['archives'], 'UFS archive recipe missing')
+    args = board['payload']['kernel_args']
+    for value in ('native-ufs-root=1', 'nio-root-lba=58840832', 'sheng-data-persist=0'):
+        require(value in args, 'missing boot argument: ' + value)
+    require(board['payload']['adt']['root_match_volume_uuid'] == OS_UUID, 'wrong root volume UUID')
+    storage = board['acceptance']['storage']
+    require(storage['os_volume_uuid'] == OS_UUID and storage['systemos_volume_uuid'] == SYSTEMOS_UUID,
+            'measured volume identity missing')
+    require(storage['root_image_lba'] == 58840832 and
+            storage['root_image_sha256'] == '818e4e37bc9061ac8f5a2103234adb1c1b945fa1f2f4255ac148731b9ebf2631',
+            'deployed 20F66 root window not pinned')
+    require(board['qualification'].get('ufs_bringup_stage') is True and
+            board['qualification']['storage_abi_qualified'] is False and
+            board['qualification']['phone_write_allowed'] is False,
+            'UFS stage must not claim qualified ABI or a new write window')
+
+    defconfig = (DEVICE / 'configs/nio_defconfig').read_text()
+    require('CONFIG_XNU_NATIVE_UFS=y' in defconfig, 'UFS switch not enabled')
+    require('build/nio-ufs/libNioUfs.a' in defconfig, 'UFS archive not linked')
+    for name in ('NATIVE_AES', 'NATIVE_IOSTORAGE', 'NATIVE_VIRTIO_BLOCK', 'NATIVE_RAM_BLOCK',
+                 'NATIVE_LEGACY_DISPLAY', 'NATIVE_MOBILE_DISPLAY', 'NATIVE_ADRENO'):
+        require('CONFIG_XNU_%s=n' % name in defconfig, 'unqualified transport enabled: ' + name)
+
+    patches = DEVICE / 'patches/xnu-8796'
+    names = [line.strip() for line in (patches / 'series').read_text().splitlines()
+             if line.strip() and not line.startswith('#')]
+    require(len(names) == 72 and len(set(names)) == 72, 'unexpected patch series count')
+    for name in ('nio-boot-args-fallback.patch', 'nio-skip-incompatible-security-kexts.patch'):
+        require(name in names, 'missing boot-args/security patch: ' + name)
+    require('nio-skip-security-extensions.patch' not in names,
+            'do not skip AMFI; the trust cache requires its interface')
+    fallback = (patches / 'nio-boot-args-fallback.patch').read_text()
+    for token in ('native-ufs-root=1', 'nio-root-lba=58840832', 'PE_boot_args_raw'):
+        require(token in fallback, 'boot-args fallback lost: ' + token)
+    skip = (patches / 'nio-skip-incompatible-security-kexts.patch').read_text()
+    require('com.apple.security.AppleImage4' in skip and 'com.apple.security.sandbox' in skip,
+            'incompatible security kexts are not skipped')
+    require('com.apple.filesystems.apfs' not in skip, 'APFS must remain loadable for the real root')
+
+    driver = (DEVICE / 'drivers/NioUfs/NioUfs.cpp').read_text()
+    for value in (OS_UUID, SYSTEMOS_UUID, 'NIO_UFS_USERDATA_LUN'):
+        require(value in driver, 'UFS source lost: ' + value)
+    layout = (DEVICE / 'drivers/NioUfs/RootLayout.h').read_text()
+    require('0x474e4853U' in layout and '0x544f4f52U' in layout,
+            'SHNGROOT manifest magic parser missing')
+    for value in OLD_UUIDS:
+        require(value not in driver, '21H461 root UUID still in UFS source: ' + value)
+
+    abi = DEVICE / 'drivers/NioUfs/abi'
+    provenance = json.loads((abi / 'PROVENANCE.json').read_text())
+    require(provenance['tag'] == 'IOStorageFamily-302.120.1.0.1' and
+            provenance['commit'] == '7c564edbd20b849669875dacc31c99cf23dc72a9' and
+            provenance['runtime_abi_qualified'] is False,
+            'unexpected 20F66 storage header provenance')
+    for name, digest in provenance['headers'].items():
+        path = abi / 'IOKit/storage' / name
+        require(path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == digest,
+                'pinned storage header changed: ' + name)
+
+    for script in ('build-nio-ufs.py', 'check-ios16-target.py'):
+        ast.parse((DEVICE / 'scripts' / script).read_text())
+    print(json.dumps({'profile': 'ios-16.5-20F66', 'stage': 'UFS-only bring-up',
+                      'patch_count': len(names), 'storage_headers': len(provenance['headers']),
+                      'root_volume': OS_UUID, 'systemos_volume': SYSTEMOS_UUID,
+                      'runtime_qualified': False, 'partition_write': False, 'passed': True},
+                     indent=2))
+
+
+if __name__ == '__main__':
+    main()

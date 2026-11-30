@@ -105,6 +105,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 device/scripts/test-usb-bringup.py 2>&1 | tee out/ci/usb-preflight.log
+      - name: Verify UFS stage inputs before the full build
+        run: |
+          set -euo pipefail
+          python3 device/scripts/test-ufs-bringup.py 2>&1 | tee out/ci/ufs-preflight.log
       - name: Prepare the iOS16 framework adapter
         run: |
           set -euo pipefail

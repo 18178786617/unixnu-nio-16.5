@@ -1,12 +1,13 @@
 # NIO / SM8250: phone iOS16.5 / XNU8796.101.5 / arm64.
-# Source/prelink stage. Hardware implementation source is retained, but no
-# 21H461 fixed-address driver archive or root/Data UUID enters this build.
+# UFS bring-up stage. The board UFS transport is compiled against the exact
+# 8796 ABI and 20F66-era IOStorageFamily headers; no 21H461 fixed-address
+# driver archive, root UUID or Data image enters this build.
 CONFIG_XNU_BUILD_ARCHIVES=y
 # USB CDC diagnostic console: j716f-usb=1 hands live kernel logs to the host
 # over a CDC-ACM port (VID 1209:0001), so bring-ups are read over USB instead
 # of photographed off the panel. Link stubs cover optional diagnostics absent
 # in this target; both archives are built by board.toml [kernel].archives.
-CONFIG_XNU_EXTRA_LD_ARCHIVES="{tree}/build/link-stubs/libLinkStubs.a -Wl,-force_load,{tree}/build/usbdebug/libUsbDebug.a"
+CONFIG_XNU_EXTRA_LD_ARCHIVES="{tree}/build/link-stubs/libLinkStubs.a -Wl,-force_load,{tree}/build/nio-ufs/libNioUfs.a -Wl,-force_load,{tree}/build/usbdebug/libUsbDebug.a"
 CONFIG_XNU_SOURCE_CORECRYPTO14=y
 CONFIG_XNU_SOURCE_PTHREAD=y
 CONFIG_XNU_ARM_DT_PLATFORM=y
@@ -22,10 +23,11 @@ CONFIG_XNU_NATIVE_CS_HASH_CACHE=y
 CONFIG_XNU_ZONE_PGZ_ALIGNMENT_PROBE=n
 CONFIG_XNU_SOURCE_MOCKFS=n
 
-# Re-enable each transport only with a matching20F66 ABI audit and measured
-# image UUIDs. In particular, SoftwareAES's upstream fallback assembly also
-# contains original21H461 addresses and cannot be built as an unqualified default.
-CONFIG_XNU_NATIVE_UFS=n
+# UFS is the only enabled transport in this stage: its archive, headers and
+# root UUID are pinned to 20F66 measurements. Every other transport remains
+# off until it gets the same treatment; SoftwareAES's fallback assembly still
+# contains original21H461 addresses and cannot be an unqualified default.
+CONFIG_XNU_NATIVE_UFS=y
 CONFIG_XNU_NATIVE_AES=n
 CONFIG_XNU_NATIVE_IOSTORAGE=n
 CONFIG_XNU_NATIVE_VIRTIO_BLOCK=n

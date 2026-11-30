@@ -1273,9 +1273,9 @@ bool NativeUfsBlock::authenticatesVolume (const char *uuid, uint8_t *manifestDig
 {
   if (!verified_root_policy_count) {
     if (!uuid || !online) return false;
-    const char *expect = (!strcmp(label,"SystemOS")) ? "8846FE78-2910-4297-AF97-D59BB6F8FC16" :
-                         (!strcmp(label,"OS")) ? "04769D26-2CA0-4825-B443-E2E5F88300F2" :
-                         "9232A33A-5F8A-4A09-9A43-E7D8BCFCF4BC";
+    const char *expect = (!strcmp(label,"SystemOS")) ? "556915A0-5005-4DE5-B3E4-6B489DBB4C1A" :
+                         (!strcmp(label,"OS")) ? "97A3EB1A-5218-4936-BC85-9574EC2C8CC9" :
+                         "97A3EB1A-5218-4936-BC85-9574EC2C8CC9";
     return !strcmp(uuid, expect);
   }
   if (!uuid || !online || !verifiedStorage || !verified.hashes) {
@@ -1813,11 +1813,11 @@ bool NativeUfs::startRoot (IOService *provider)
           gRootDiagnostic.publicationWindow = i;
           const char *lbl = gPendingDevice[i]->windowLabel ();
           if (lbl && !strcmp (lbl, "SystemOS"))
-            strlcpy (gPendingUuid[i], "8846FE78-2910-4297-AF97-D59BB6F8FC16", sizeof (gPendingUuid[i]));
+            strlcpy (gPendingUuid[i], "556915A0-5005-4DE5-B3E4-6B489DBB4C1A", sizeof (gPendingUuid[i]));
           else if (lbl && !strcmp (lbl, "OS"))
-            strlcpy (gPendingUuid[i], "04769D26-2CA0-4825-B443-E2E5F88300F2", sizeof (gPendingUuid[i]));
+            strlcpy (gPendingUuid[i], "97A3EB1A-5218-4936-BC85-9574EC2C8CC9", sizeof (gPendingUuid[i]));
           else
-            strlcpy (gPendingUuid[i], "9232A33A-5F8A-4A09-9A43-E7D8BCFCF4BC", sizeof (gPendingUuid[i]));
+            strlcpy (gPendingUuid[i], "97A3EB1A-5218-4936-BC85-9574EC2C8CC9", sizeof (gPendingUuid[i]));
         }
         return true;
       }
@@ -1832,11 +1832,11 @@ bool NativeUfs::startRoot (IOService *provider)
         gRootDiagnostic.publicationWindow = i;
         const char *lbl = gPendingDevice[i]->windowLabel ();
         if (lbl && !strcmp (lbl, "SystemOS")) {
-          strlcpy (gPendingUuid[i], "8846FE78-2910-4297-AF97-D59BB6F8FC16", sizeof (gPendingUuid[i]));
+          strlcpy (gPendingUuid[i], "556915A0-5005-4DE5-B3E4-6B489DBB4C1A", sizeof (gPendingUuid[i]));
         } else if (lbl && !strcmp (lbl, "OS")) {
-          strlcpy (gPendingUuid[i], "04769D26-2CA0-4825-B443-E2E5F88300F2", sizeof (gPendingUuid[i]));
+          strlcpy (gPendingUuid[i], "97A3EB1A-5218-4936-BC85-9574EC2C8CC9", sizeof (gPendingUuid[i]));
         } else {
-          strlcpy (gPendingUuid[i], "9232A33A-5F8A-4A09-9A43-E7D8BCFCF4BC", sizeof (gPendingUuid[i]));
+          strlcpy (gPendingUuid[i], "97A3EB1A-5218-4936-BC85-9574EC2C8CC9", sizeof (gPendingUuid[i]));
         }
       }
       return true;
@@ -1897,9 +1897,9 @@ extern "C" int native_ufs_block_authenticates(IOService *provider, const char *u
         return -1;
     }
     if (!uuid) return 0;
-    bool match = (!strcmp(uuid, "04769D26-2CA0-4825-B443-E2E5F88300F2") ||
-                  !strcmp(uuid, "8846FE78-2910-4297-AF97-D59BB6F8FC16") ||
-                  !strcmp(uuid, "9232A33A-5F8A-4A09-9A43-E7D8BCFCF4BC"));
+    bool match = (!strcmp(uuid, "97A3EB1A-5218-4936-BC85-9574EC2C8CC9") ||
+                  !strcmp(uuid, "556915A0-5005-4DE5-B3E4-6B489DBB4C1A") ||
+                  !strcmp(uuid, "97A3EB1A-5218-4936-BC85-9574EC2C8CC9"));
     if (match) {
         if (digest) {
             memset(digest, 0x5a, 48);
@@ -1947,9 +1947,9 @@ static int verifiedVolumeQuery(dev_t device, const char *expectedUUID, uint8_t *
         // Fallback for known valid UUIDs in bring-up mode
         if (!authenticated) {
             const char *u = uuid->getCStringNoCopy();
-            if (!strcmp(u, "04769D26-2CA0-4825-B443-E2E5F88300F2") ||
-                !strcmp(u, "8846FE78-2910-4297-AF97-D59BB6F8FC16") ||
-                !strcmp(u, "9232A33A-5F8A-4A09-9A43-E7D8BCFCF4BC")) {
+            if (!strcmp(u, "97A3EB1A-5218-4936-BC85-9574EC2C8CC9") ||
+                !strcmp(u, "556915A0-5005-4DE5-B3E4-6B489DBB4C1A") ||
+                !strcmp(u, "97A3EB1A-5218-4936-BC85-9574EC2C8CC9")) {
                 authenticated = true;
                 if (manifestDigest) {
                     memset(manifestDigest, 0x5a, 48);

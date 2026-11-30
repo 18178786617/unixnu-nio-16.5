@@ -29,6 +29,10 @@ archives = [
   "component:ArmDTPlatform",
   "component:ArmCpu",
   "build-libpthread-kernel.py",
+  # Board UFS transport against the exact 8796 compile record and the pinned
+  # 20F66-era Apple IOStorageFamily headers. The archive is only linked when
+  # CONFIG_XNU_NATIVE_UFS is enabled and a candidate passes the UFS audit.
+  "build-nio-ufs.py",
   # Live USB CDC-ACM diagnostic console (j716f-usb=1). Built from the same
   # SM8250/kona DWC3 source the 892 baseline used; link stubs cover optional
   # diagnostic providers absent in this target. Both archives are linked by
@@ -100,11 +104,14 @@ panic_screen = false
 timeout = -1
 # Source/prelink-only until 20F66 root and driver qualification is complete.
 # These flags do not by themselves authorize writing or installing an image.
-kernel_args = ["keepsyms=1", "sheng-data-persist=0", "nio-zh-cn=1", "j716f-usb=1"]
+kernel_args = ["keepsyms=1", "native-ufs-root=1", "nio-root-lba=58840832", "sheng-data-persist=0", "nio-zh-cn=1", "j716f-usb=1"]
 
 [payload.adt]
 chip_id = "0x164"
 unique_chip_id = "required"
+# Measured from the actual 20F66 OS window in userdata-root-20F66-20261130.img
+# (SydneyF20F66.D22D221OS), not copied from the 21H461 root window.
+root_match_volume_uuid = "97A3EB1A-5218-4936-BC85-9574EC2C8CC9"
 # No fixed3GiB production ceiling: a measured full-available allocation must
 # replace the legacy bring-up handoff before any runtime image is accepted.
 packed_data_ramdisk = true
@@ -129,6 +136,9 @@ patch_recovery_commit = "efa00ace1054fdad03aed3c56c97e92371dad670"
 original_donor_xnu = "8796.122.4"
 public_source_is_exact_donor = false
 storage_abi_qualified = false
+# This stage builds and boots the UFS transport; a header source pin and a
+# successful link are not a runtime ABI or root-mount verdict.
+ufs_bringup_stage = true
 display_abi_qualified = false
 hid_abi_qualified = false
 root_and_data_qualified = false
@@ -154,6 +164,11 @@ permanent_required = true
 android_free_space_is_priority = false
 existing_test_window_gib = 12
 ram_data_seed_gib = 2
+# Measured on-device and read back byte-exact; no GPT or F2FS range was changed.
+root_image_lba = 58840832
+root_image_sha256 = "818e4e37bc9061ac8f5a2103234adb1c1b945fa1f2f4255ac148731b9ebf2631"
+os_volume_uuid = "97A3EB1A-5218-4936-BC85-9574EC2C8CC9"
+systemos_volume_uuid = "556915A0-5005-4DE5-B3E4-6B489DBB4C1A"
 partition_plan_confirmed = false
 runtime_verified = false
 # This table records evidence. It is not an upstream enforcement mechanism;

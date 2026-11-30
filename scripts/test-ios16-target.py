@@ -48,12 +48,14 @@ def candidate_controls(audit, framework, refused):
         result = audit.inspect_kernel(path, framework)
         if result['sparse_prelink_marker'] != 1 or 'xnu-8796.101.5' not in result['version_symbol']:
             raise AssertionError('Valid tagged candidate was not accepted')
-        try:
-            audit.inspect_kernel(path, framework, require_usb=True)
-        except ValueError:
-            refused.append('candidate without linked USB startup')
-        else:
-            raise AssertionError('USB-less synthetic candidate accepted as USB build')
+        for require_ufs, label in ((False, 'candidate without linked USB startup'),
+                                   (True, 'candidate without linked UFS transport')):
+            try:
+                audit.inspect_kernel(path, framework, require_usb=True, require_ufs=require_ufs)
+            except ValueError:
+                refused.append(label)
+            else:
+                raise AssertionError('Incomplete synthetic candidate was accepted: ' + label)
         for name, bad in (
             ('candidate without source tag', good.replace(' (xnu-8796.101.5)', '')),
             ('candidate without ARM64', good.replace('DEVELOPMENT_ARM64_BCM2837', 'DEVELOPMENT')),
@@ -106,8 +108,11 @@ def main():
         ('wrong CPU architecture', lambda c, s: c['os'].update(arch='arm64e')),
         ('wrong source commit', lambda c, s: c['os'].update(xnu_revision='0' * 40)),
         ('wrong donor', lambda c, s: c['kernel']['prelink'].update(kernelcache_sha256='0' * 64)),
-        ('old root identity', lambda c, s: c.update(root={'os_volume_uuid': 'old'})),
-        ('unqualified transport', lambda c, s: s.update(XNU_NATIVE_UFS=True)),
+        ('old root identity', lambda c, s: c['payload']['adt'].update(root_match_volume_uuid='04769D26-2CA0-4825-B443-E2E5F88300F2')),
+        ('UFS switched off', lambda c, s: s.update(XNU_NATIVE_UFS=False)),
+        ('unqualified second transport', lambda c, s: s.update(XNU_NATIVE_AES=True)),
+        ('missing UFS root arg', lambda c, s: c['payload'].update(kernel_args=[a for a in c['payload']['kernel_args'] if a != 'native-ufs-root=1'])),
+        ('UFS ABI overclaim', lambda c, s: c['qualification'].update(storage_abi_qualified=True)),
         ('runtime overclaim', lambda c, s: c['qualification'].update(runtime_qualified=True)),
     ]
     refused = []

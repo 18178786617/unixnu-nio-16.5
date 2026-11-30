@@ -16,6 +16,12 @@ DEVICE = Path(__file__).resolve().parents[1]
 PROFILE = 'ios-16.5-20F66'
 XNU = 'aca3beaa3dfbd42498b42c5e5ce20a938e6554e5'
 DONOR = 'e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5'
+UFS_OS_UUID = '97A3EB1A-5218-4936-BC85-9574EC2C8CC9'
+UFS_SYSTEMOS_UUID = '556915A0-5005-4DE5-B3E4-6B489DBB4C1A'
+UFS_ROOT_LBA = 58840832
+OLD_ROOT_UUIDS = ('04769D26-2CA0-4825-B443-E2E5F88300F2',
+                  '8846FE78-2910-4297-AF97-D59BB6F8FC16',
+                  '9232A33A-5F8A-4A09-9A43-E7D8BCFCF4BC')
 
 
 def require(condition, message):
@@ -48,25 +54,34 @@ def inspect_config(config, switches):
     # by CONFIG_XNU_EXTRA_LD_ARCHIVES. They add no storage/display/HID ABI.
     require(config['kernel']['archives'] == ['build-corecrypto-14.py', 'build-corecrypto-14.py --namespace',
             'component:ArmDTPlatform', 'component:ArmCpu', 'build-libpthread-kernel.py',
-            'build-link-stubs.py', 'build-usb-debug.py'], 'Unexpected archive plan')
-    require(not config.get('root') and not config['payload']['adt'].get('root_match_volume_uuid') and
+            'build-nio-ufs.py', 'build-link-stubs.py', 'build-usb-debug.py'], 'Unexpected archive plan')
+    require(not config.get('root') and
+            config['payload']['adt'].get('root_match_volume_uuid') == UFS_OS_UUID and
             not config['kernel']['prelink'].get('early_security_init'), 'Old root UUID or security address leaked')
     require(config['adt']['root']['string']['model'] == 'iPhone10,3' and
             config['adt']['product']['string']['artwork-device-idiom'] == 'phone', 'Wrong phone ADT identity')
-    for name in ('NATIVE_UFS', 'NATIVE_AES', 'NATIVE_IOSTORAGE', 'NATIVE_LEGACY_DISPLAY', 'NATIVE_MOBILE_DISPLAY',
+    require(switches.get('XNU_NATIVE_UFS') is True, 'Board UFS transport not enabled for this stage')
+    for name in ('NATIVE_AES', 'NATIVE_IOSTORAGE', 'NATIVE_LEGACY_DISPLAY', 'NATIVE_MOBILE_DISPLAY',
                  'NATIVE_ADRENO', 'NATIVE_VIRTIO_BLOCK', 'NATIVE_RAM_BLOCK', 'OWNER_ROOT_TRUST',
                  'OWNER_ROOT_AUDIT', 'OWNER_CACHE_MOUNT', 'OWNER_DATA_MOUNT', 'OWNER_BOOT_MANIFEST'):
         require(switches.get('XNU_' + name) is False, 'Unqualified source-stage switch: ' + name)
     require(not any('VOLUME_UUID' in key for key in switches), 'Old volume UUID in resolved defconfig')
-    require('sheng-data-persist=0' in config['payload']['kernel_args'], 'RAM-only policy missing')
-    require('j716f-usb=1' in config['payload']['kernel_args'], 'Authorized USB debug boot argument missing')
+    for arg in ('sheng-data-persist=0', 'native-ufs-root=1', 'nio-root-lba=%d' % UFS_ROOT_LBA,
+                'j716f-usb=1'):
+        require(arg in config['payload']['kernel_args'], 'Required bring-up argument missing: ' + arg)
+    require(config['qualification'].get('ufs_bringup_stage') is True and
+            config['qualification']['storage_abi_qualified'] is False,
+            'UFS stage must not overclaim a runtime ABI verdict')
     # A declared archive plan is not an enabled one: the two scripts must exist
     # and the defconfig must actually force-load both archives into the link.
-    for usb_script in ('build-link-stubs.py', 'build-usb-debug.py'):
-        require((DEVICE / 'scripts' / usb_script).is_file(), 'USB bring-up archive missing: ' + usb_script)
+    for script in ('build-nio-ufs.py', 'build-link-stubs.py', 'build-usb-debug.py'):
+        require((DEVICE / 'scripts' / script).is_file(), 'Bring-up archive script missing: ' + script)
+    provenance = DEVICE / 'drivers/NioUfs/abi/PROVENANCE.json'
+    require(provenance.is_file(), 'Pinned 20F66 storage header provenance missing')
     ld = switches.get('XNU_EXTRA_LD_ARCHIVES', '')
-    require('build/link-stubs/libLinkStubs.a' in ld and 'build/usbdebug/libUsbDebug.a' in ld,
-            'USB bring-up archives not linked by CONFIG_XNU_EXTRA_LD_ARCHIVES')
+    for archive in ('build/nio-ufs/libNioUfs.a', 'build/link-stubs/libLinkStubs.a',
+                    'build/usbdebug/libUsbDebug.a'):
+        require(archive in ld, 'Archive not linked by CONFIG_XNU_EXTRA_LD_ARCHIVES: ' + archive)
     require(config['payload']['adt']['chip_id'] == '0x164' and
             config['payload']['adt']['unique_chip_id'] == 'required', 'Local NIO identity contract missing')
     require(not config['qualification']['runtime_qualified'] and
@@ -76,6 +91,10 @@ def inspect_config(config, switches):
     require(not memory['fixed_2gib_limit_allowed'] and not memory['runtime_verified'], 'Full RAM requires current VM evidence')
     require(storage['requested_capacity_gb'] == 128 and storage['permanent_required'] and
             not storage['android_free_space_is_priority'], 'User storage acceptance contract changed')
+    require(storage.get('root_image_lba') == UFS_ROOT_LBA and
+            storage.get('os_volume_uuid') == UFS_OS_UUID and
+            storage.get('systemos_volume_uuid') == UFS_SYSTEMOS_UUID,
+            'Measured 20F66 root window / volume identity missing')
 
 
 def inspect_source(path):
@@ -112,7 +131,11 @@ def load_shared(framework, soc=None, source=None):
     switches.update(parse_config((DEVICE / 'configs' / ctx.board['kernel']['defconfig']).read_text()))
     inspect_config(ctx.board, switches)
     order = patches.plan(ctx, modules)
-    require(len(order) == 70 and len(set(order)) == 70, 'Expected70 unique active8796 patches')
+    require(len(order) == 72 and len(set(order)) == 72, 'Expected72 unique active8796 patches')
+    names = {path.name for path in order}
+    require('nio-boot-args-fallback.patch' in names and
+            'nio-skip-incompatible-security-kexts.patch' in names,
+            'Boot-args/security skip patches required before UFS can run')
     env = kernel.version_env(modules, ctx)
     require(env['UNIXNU_XNU_ARCH'] == 'arm64' and env['UNIXNU_XNU_COMMIT'] == XNU and
             env['UNIXNU_XNU_TAG'] == 'xnu-8796.101.5' and env['UNIXNU_IPSW_BUILD'] == '20F66',
@@ -186,7 +209,7 @@ def inspect_inputs(directory, config, verify_large):
     return {'manifest_sha256': hashlib.sha256(raw).hexdigest(), 'components': result}
 
 
-def inspect_kernel(path, framework, require_usb=False):
+def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
     data = path.read_bytes()
     require(struct.unpack_from('<4I', data) == (0xfeedfacf, 0x100000c, 0, 2), 'Candidate is not arm64 MH_EXECUTE')
     sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
@@ -207,8 +230,18 @@ def inspect_kernel(path, framework, require_usb=False):
             require(name in symbols, 'USB candidate missing linked symbol: ' + name)
         for marker in (b'NIOUSB InitIOKit hook', b'NIOUSB probe enable=', b'j716f-usb', b'J716FDBG01'):
             require(marker in data, 'USB candidate missing code/descriptor: ' + marker.decode())
+    if require_ufs:
+        for name in ('_native_ufs_probe', '_native_ufs_root_step', '_native_ufs_store_read',
+                     '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService'):
+            require(name in symbols, 'UFS candidate missing linked symbol: ' + name)
+        for marker in (b'NATIVE_UFS', b'NativeUfs: published',
+                       UFS_OS_UUID.encode(), UFS_SYSTEMOS_UUID.encode(), b'native-ufs-root'):
+            require(marker in data, 'UFS candidate missing code/root identity: ' + marker.decode())
+        for old in OLD_ROOT_UUIDS:
+            require(old.encode() not in data, '21H461 root UUID leaked into UFS candidate: ' + old)
     return {'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data), 'version_symbol': version,
-            'sparse_prelink_marker': 1, 'usb_linkage_checked': require_usb, 'runtime_qualified': False}
+            'sparse_prelink_marker': 1, 'usb_linkage_checked': require_usb,
+            'ufs_linkage_checked': require_ufs, 'runtime_qualified': False}
 
 
 def main(argv=None):
@@ -230,10 +263,12 @@ def main(argv=None):
     if args.inputs:
         report['inputs'] = inspect_inputs(args.inputs, config, args.verify_large)
     if args.kernel:
-        report['kernel'] = inspect_kernel(args.kernel, args.framework, require_usb=True)
+        report['kernel'] = inspect_kernel(args.kernel, args.framework, require_usb=True,
+                                          require_ufs=switches.get('XNU_NATIVE_UFS') is True)
     report['phone_changed'] = False
-    report['runtime_blockers'] = ['20F66 storage/display/HID/AES ABI migration pending',
-                                  '20F66 root/SystemOS/Data images and safe deployment range not yet qualified',
+    report['runtime_blockers'] = ['20F66 UFS archive linked; runtime controller/DMA/block-read/root-mount evidence still pending',
+                                  'display/HID/AES ABI migration pending',
+                                  '20F66 permanent Data and safe 128GB deployment range not yet qualified',
                                   'No current iOS16 USB/CRC-screen runtime evidence']
     text = json.dumps(report, indent=2, ensure_ascii=False) + '\n'
     print(text)

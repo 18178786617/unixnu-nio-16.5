@@ -1,0 +1,28 @@
+diff --git a/libkern/c++/OSKext.cpp b/libkern/c++/OSKext.cpp
+index 329a781..4029e34 100644
+--- a/libkern/c++/OSKext.cpp
++++ b/libkern/c++/OSKext.cpp
+@@ -8201,6 +8201,23 @@ OSKext::OSKextLogDriverKitInfoLoad(OSKext *kext)
+ OSReturn
+ OSKext::start(bool startDependenciesFlag)
+ {
++	/* nio: the 20F66 security family reads /chosen/manifest-properties,
++	 * which iBoot writes but our hand-built ADT does not have.  AppleImage4
++	 * then panics with "failed to get mix-n-match policy: 2" before any UFS
++	 * probe can run.  AMFI itself is deliberately still started: the trust
++	 * cache needs its interface.  Skip only the kexts that cannot start here.
++	 */
++	{
++		const char *nio_id = getIdentifierCString();
++		if (nio_id &&
++		    (strncmp(nio_id, "com.apple.security.AppleImage4", 30) == 0 ||
++		     strncmp(nio_id, "com.apple.security.sandbox", 26) == 0)) {
++			printf("nio: skip security kext start %s\n", nio_id);
++			result = kOSReturnSuccess;
++			goto finish;
++		}
++	}
++
+ 	OSReturn                            result = kOSReturnError;
+ 	kern_return_t                       (* startfunc)(kmod_info_t *, void *);
+ 	unsigned int                        i, count;

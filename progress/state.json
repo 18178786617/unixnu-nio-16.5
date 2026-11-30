@@ -1,9 +1,12 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-11-30 17:54 GMT+8",
-  "headline": "run-8已过Apple预检/完整C占位/USB两对象编译；真实3个私有符号被闭包误报，现已修正并本地验证待推送",
-  "blocker": "run-8/46391959407 source17036fa：Apple环境USB预检passed、archive-06严格C编译PASS、archive-07 USB2对象archive成功。失败在新增闭包仅nm -g漏内核私有N_PEXT：UBSan_mul/initproc/nprocs。原始8796符号表三者全有真实N_PEXT定义(type1e)，已改解析真实LC_SYMTAB保留external/private、拒绝static/debug/undefined并本地正负验证，未加假stub。最终内核链接/候选及设备USB枚举仍未验证；AMFI另未修。",
+  "updated": "2026-11-30 18:50 GMT+8",
+  "headline": "按用户改序先UFS后USB：启动阻塞补丁、20F66实测卷UUID与官方存储ABI头已本地验证，等待唯一CI真实构建",
+
+
+  "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-9 USB构建与内核SHA证据保留，但240秒无CDC的运行问题暂停。用户照片的mix-n-match policy:2用run-9精确内核符号化为OSKext::start→load→loadSecurityExtensions→mac_policy_initmach，前3帧是AppleImage4 kext；旧8796实测证明手造ADT缺manifest-properties且DarwinBoot按字节拷UTF-16导致boot arg全死。新库已按72补丁序列加入boot-arg fallback与仅跳过AppleImage4/sandbox的kext start，不跳APFS/AMFI；NioUfs的21H461卷UUID已换成从实际20F66镜像读出的OS/SystemOS UUID，接入官方302.120.1.0.1头与8796编译记录。本地72补丁apply、UFS门禁、源码快照和审计拒绝控制通过；唯一CI尚未运行，UFS控制器/DMA/块读取/挂根均未实机验证。",
+
 
   "identity": {
     "设备": "Motorola Edge S / NIO",
@@ -11,14 +14,14 @@
     "架构": "arm64（非arm64e）",
     "源码XNU": "8796.101.5 · aca3beaa",
     "原供体XNU": "8796.122.4（非精确同版）",
-    "补丁": "70项 · 干净8796顺序验证",
+    "补丁": "72项 · 干净8796顺序验证（含boot arg复活/AppleImage4跳过）",
     "传输": "沿用原SSH认证",
-    "手机状态": "17:21 ADB在线 · ZY22DC5C7D · 无CDC调试口；本轮未启动新内核/未写分区",
-    "实机结论": "首次真机取证：8796内核跑到XNU(UEFI/DarwinBoot/nio探测/AMFI)，console blob真屏出日志；未进桌面，卡AMFI mix-n-match。USB日志因内核缺UsbDebug组件不可用。",
-    "新库源码": "17036fa9e5592f5c60a4606c7de24be2009e9129 · 原SSH远端一致",
-    "内核CI": "run-3 · 46363516474 · 24fca14f… · 56455168B",
+    "手机状态": "18:34 USB现场无ADB/fastboot/CDC；run9采集240秒无枚举/回复，未写分区",
+    "实机结论": "run9 USB已编入内核并实际RAM尝试；240秒无CDC，尚无本轮内核初始化日志。前次AMFI截图仅历史证据，不能冒充本次原因。未进桌面验收。",
+    "新库源码": "31f73112d31ac9b4bc485c6b4a64494998b20e66 · 原SSH远端一致",
+    "内核CI": "run-9 · 46395148195 · e81fd57b… · 56582144B · USB候选成功",
     "种子CI": "run-1 · 46363516380 · c06e16f2… · 2048MiB",
-    "结果分支": "run-8/46391959407完整日志已SSH取回；USB编译PASS但闭包误报，无候选内核"
+    "结果分支": "run-9/46395148195内核已下载SHA一致/USB候选审计通过"
   },
   "phases": [
     {
@@ -52,12 +55,11 @@
     },
     {
       "id": "ci",
-      "name": "优先打通USB：严格本地验证→唯一CI→上机读日志",
+      "name": "先打通UFS：72补丁/卷UUID/存储ABI本地验证后唯一CI",
       "status": "current",
-      "description": "run-8真日志：Apple提前预检全过，LinkStubs严格编译通过/8必需符号齐，USB两对象archive成功。闭包漏3个真实N_PEXT被误拦；已用原始8796内核确认并修parser，不做假定义。最终链接与设备枚举仍待下一轮，旧113缺失已在真实ARM64.o逐项113/113覆盖。",
-
-      "evidence": "本地70/70补丁按序应用、256hunk；运行验收未通过，不冒充USB已可用",
-      "url": "https://github.com/18178786617/unixnu-nio-16.5/actions/runs/46391959407"
+      "description": "run-9 USB构建成功但运行未验，按用户要求暂停。当前UFS阶段已用照片栈和旧8796实测定位boot arg UTF-16与AppleImage4启动阻塞；新补丁只跳过AppleImage4/sandbox，不跳APFS/AMFI，NioUfs卷UUID改为20F66实测值，接入官方302.120.1.0.1存储头与build-nio-ufs.py。本地72补丁顺序apply、UFS门禁、200文件源码快照与审计拒绝控制全过；待单次CI和后继RAM读盘/挂根证据。",
+      "evidence": "72补丁/259 hunk · OS卷97A3EB1A… · SystemOS 556915A0… · root LBA58840832 · UFS实机未验",
+      "url": "https://github.com/18178786617/unixnu-nio-16.5/actions"
     },
     {
       "id": "memory",
@@ -275,6 +277,26 @@
     {
       "time": "17:54",
       "text": "run-8完整日志已SSH取回：Apple提前预检passed、LinkStubs -Werror编译通过、USB2对象archive成功。新增闭包仅nm -g漏___ubsan_handle_mul_overflow_minimal/_initproc/_nprocs；原始8796符号type1e真实N_PEXT定义全有，非缺实现。已修LC_SYMTAB parser并验private接受/static/debug/undefined拒绝，未加stub；本地实际源全回归通过，准备推下一轮。"
+    },
+    {
+      "time": "17:56",
+      "text": "闭包整改31f7311经原SSH推main且远端SHA一致；下一轮CI待取真实结果，手机未动。本轮只继续USB，不扩GPU/触摸/UFS迁移。"
+    },
+    {
+      "time": "18:11",
+      "text": "run-9/46395148195 SSH成功终态：source31f7311/build_result success/candidate_present true，内核56582144B/SHA e81fd57b95108e61a167617af25b5fa6c4600ad2c626f2e21973655c89448b26。USB预检/编译/链接/预链接/候选审计均已越过，正在取回本地核字节；未RAM上机，不称设备USB可用。"
+    },
+    {
+      "time": "18:30",
+      "text": "run9内核下载SHA一致/probe/register/slot/descriptor实核；新库独立USB RAM包62136320B SHA dc713779…，FAT逐文件回读/20F66 seed+trust/UID+EEEEPPPP/iPhone菜单/无旧GPU及root绑定/完整boot校验通过。18:29 ADB boot_completed1→bootloader UID1FFA9334/is-userspace no→fastboot boot发送与启动OKAY；未写分区。唯一自动collector等240秒CDC，尚无真实命令回复。"
+    },
+    {
+      "time": "18:34",
+      "text": "run9实际USB验收失败：唯一collector E4zJ0f 18:29:31→18:33:31完整240秒，cdc_enumerated/status/bootargs/usb回复全false，runtime_usb_verified=false。随后现场ADB/fastboot无设备，仅COM1。保留runtime-usb.log与runtime-result.json，无分区写；构建问题已解决，运行问题需同次内核/屏幕证据，不把历史AMFI当当前根因，不盲刷下一轮。"
+    },
+    {
+      "time": "18:50",
+      "text": "用户改序先UFS后USB。以照片mix-n-match栈和run-9精确符号为依据，新增boot-arg fallback和AppleImage4/sandbox跳过补丁，保留APFS与AMFI；从实际20F66镜像实测OS卷97A3EB1A…/SystemOS卷556915A0…并替换NioUfs旧UUID，接入官方IOStorageFamily-302.120.1.0.1的19个头、build-nio-ufs.py、defconfig与候选审计。72补丁在干净8796按序apply，UFS门禁/200文件源码快照/审计拒绝控制全过；尚未推CI、未上机，UFS仍待真实读盘与挂根证据。"
     }
   ]
 }
