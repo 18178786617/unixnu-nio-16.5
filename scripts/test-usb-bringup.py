@@ -39,7 +39,8 @@ def main():
         target = ['-target', 'aarch64-ios']
     else:
         cc, cxx = ['xcrun', 'clang'], ['xcrun', 'clang++']
-        target = ['-target', 'arm64-apple-ios17.0']
+        sdk = run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'])
+        target = ['-target', 'arm64-apple-ios17.0', '-isysroot', sdk]
     flags = ['-O2', '-Wall', '-Wextra', '-Werror', '-ferror-limit=0']
     cflags = ['-std=gnu11', '-Wstrict-prototypes', *flags]
     package = DEVICE / 'package'
