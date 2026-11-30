@@ -1,13 +1,56 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-11-30 19:02 GMT+8",
-  "headline": "run-10提前预检拦住CRLF存储头哈希失配；已按Git规范字节归一并加固构建/门禁，待单次CI重验",
+  "updated": "2026-11-30 20:12 GMT+8",
+  "headline": "已按照片卡点修正安全kext补丁与UFS归档链接路径；本地72补丁apply、目标审计和UFS门禁全过，准备唯一CI",
 
 
-  "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773 source6486aed真实终态failure，唯一错误在提前UFS预检：pinned storage header changed: IOAppleLabelScheme.h。根因是Windows工作树CRLF与Git提交/blob的LF不一致，provenance记录的是CRLF哈希；完整XNU编译尚未开始、无候选内核。已将19个头归一为提交中的LF字节，并让预检和build-nio-ufs.py都按LF规范字节校验/喂给编译器。run-9 USB构建与内核SHA证据保留，但240秒无CDC的运行问题暂停；UFS控制器/DMA/块读取/挂根仍未实机验证。",
+  "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773已确认是CRLF/LF存储头哈希失配并已修复。run-11/46405709602 source670f08d真实终态failure，但完整logs.tar.gz取回在当前partial clone按需下载阶段卡住，具体错误尚未确认；因此完整XNU是否开始、是否为UFS源码/补丁/配方错误都不能猜。照片实测显示failed to get mix-n-match policy:2，精确栈落AppleImage4；本地已修正安全kext补丁变量声明位置但尚未形成新CI证据。UFS控制器/DMA/块读取/挂根未实机验证；USB暂停。",
 
 
+  "project_handoff": {
+    "goal": "新账号不要从旧iPadOS项目继续：当前唯一施工目标是Motorola Edge S / NIO（SM8250）上的手机版iOS16.5/20F66/arm64/XNU8796.101.5。用户已明确先把UFS读盘和挂根做实，再继续USB；不能把编译通过、Booting OKAY、历史892结果当运行成功。",
+    "details": {
+      "新仓库（继续施工）": "git@github.com:18178786617/unixnu-nio-16.5.git",
+      "新仓库本地目录": "E:/nio-unixnu-port/device/unixnu-nio-16.5",
+      "新仓库当前远端main": "670f08ddd590caf9fb71ec79f924d6db947b73bf",
+      "旧仓库（只作回退/历史参考）": "git@github.com:18178786617/UniXNU-nio.git",
+      "旧仓库本地目录": "E:/nio-unixnu-port/device/UniXNU-nio",
+      "旧仓库当前记录HEAD": "76508c6db3d374c0c8ca4c50ee2e949464204a04",
+      "旧仓库禁止事项": "不要向旧仓库写入新iOS16代码；不要把旧21H461/iPadOS17.7 ABI、root、镜像覆盖到新目标",
+      "源码与产物总目录": "E:/nio-unixnu-port",
+      "桌面看板": "C:/Users/Administrator/Desktop/NIO-iOS16.5-施工看板.html",
+      "原SSH密钥": "C:/Users/Administrator/.ssh/id_ed25519（私钥正文不写看板、不上传）",
+      "SSH公钥指纹": "SHA256:XlH3z9Va6iWT5whBZm3gVRrxavNaGBeKbH/aZtWIgk8（ED25519，nio-unixnu-port）",
+      "SSH连接": "Host github.com -> HostName ssh.github.com -> Port 443 -> User git -> IdentityFile ~/.ssh/id_ed25519",
+      "SSH认证实测": "ssh -T -o BatchMode=yes git@github.com 返回 Hi 18178786617，GitHub不提供shell；main读取正常"
+    },
+    "next_steps": [
+      "先运行 git -C E:/nio-unixnu-port/device/unixnu-nio-16.5 status --short --branch，保留当前未提交修复；不要丢弃patch和脚本改动。",
+      "先定位run-11/46405709602的唯一真实CI错误，再本地复现；run-10只是Windows CRLF与Git LF头文件哈希失配，已修不是当前结论。",
+      "当前本地未提交重点：nio-skip-incompatible-security-kexts.patch已修正为在OSKext::start已有局部变量之后插入；nio-boot-args-fallback.patch含native-ufs-root、nio-root-lba、j716f-usb；审计脚本/看板仍有工作区改动。",
+      "本地门禁顺序：python scripts/test-ufs-bringup.py；python scripts/check-series.py；python scripts/check-source-snapshot.py；再用干净8796副本按series真实apply。",
+      "CI成功后必须SSH核source SHA、kernel SHA和候选审计，再用prepare-ufs-ram.py打包；只用真实候选，不能使用ufs-ram-dryrun作为交付。",
+      "UFS实机验收必须看到真实NativeUfs probe、控制器/DMA/已知块读取、OS/SystemOS IOMedia发布和root mount证据；都没有就不能说UFS完成。之后才恢复USB专项。",
+      "安全边界：不改GPT、不清空userdata、不扩大持久Data写窗口、不做128GB分区变更；当前20F66 root仅在原已核实窗口，仍不是128GB交付。"
+    ]
+  },
+  "ssh_handoff": {
+    "notice": "下个账号可复用同机SSH认证；看板只记录位置、指纹和命令，不包含私钥正文。若新账号运行环境不是这台电脑，应把同一私钥安全导入目标用户的SSH目录后再测试，不能把私钥提交到仓库。",
+    "details": {
+      "密钥文件": "C:/Users/Administrator/.ssh/id_ed25519",
+      "公钥文件": "C:/Users/Administrator/.ssh/id_ed25519.pub",
+      "指纹": "SHA256:XlH3z9Va6iWT5whBZm3gVRrxavNaGBeKbH/aZtWIgk8",
+      "GitHub账号": "18178786617",
+      "Host配置": "github.com -> ssh.github.com:443，User git，IdentityFile ~/.ssh/id_ed25519",
+      "仓库SSH地址": "git@github.com:18178786617/unixnu-nio-16.5.git"
+    },
+    "commands": [
+      {"label": "验证认证（不显示私钥）", "command": "ssh -T -o BatchMode=yes -o ConnectTimeout=15 git@github.com"},
+      {"label": "验证新仓库读取", "command": "git -C E:/nio-unixnu-port/device/unixnu-nio-16.5 ls-remote origin refs/heads/main"},
+      {"label": "查看连接展开配置", "command": "ssh -G git@github.com | findstr /R \"^hostname ^port ^user ^identityfile\""}
+    ]
+  },
   "identity": {
     "设备": "Motorola Edge S / NIO",
     "系统": "iPhone X · 16.5 / 20F66",
@@ -18,7 +61,7 @@
     "传输": "沿用原SSH认证",
     "手机状态": "18:34 USB现场无ADB/fastboot/CDC；run9采集240秒无枚举/回复，未写分区",
     "实机结论": "run9 USB已编入内核并实际RAM尝试；240秒无CDC，尚无本轮内核初始化日志。前次AMFI截图仅历史证据，不能冒充本次原因。未进桌面验收。",
-    "新库源码": "6486aed7dca6bd42b0059d9696163a914db8905f · 原SSH远端一致",
+    "新库源码": "670f08ddd590caf9fb71ec79f924d6db947b73bf · 原SSH远端一致",
     "内核CI": "run-9 · 46395148195 · e81fd57b… · 56582144B · USB候选成功",
     "种子CI": "run-1 · 46363516380 · c06e16f2… · 2048MiB",
     "结果分支": "run-9/46395148195内核已下载SHA一致/USB候选审计通过"
@@ -95,7 +138,9 @@
     "配置已写入、产物已交付、消费端已解析、真实功能完成分开记录。",
     "保留旧892回退，不将iPadOS截图/触摸结论移作iOS16.5证据。",
     "全RAM与128GB为硬目标；实际保留区和分区变更须单独核验。",
-    "本页面是最后核验的快照，不后台伪造进度或连接状态。"
+    "本页面是最后核验的快照，不后台伪造进度或连接状态。",
+    "SSH私钥正文不进入看板、不进入源码仓库；换账号只复用同一台机器的密钥文件或安全导入目标账户的SSH目录。",
+    "CI日志大对象在partial clone按需下载阶段可能很慢；SSH认证和ls-remote读取main已验证正常，二者不可混为一谈。"
   ],
   "activity": [
     {
@@ -301,6 +346,18 @@
     {
       "time": "19:02",
       "text": "run-10完整日志SSH取回：USB预检通过，UFS预检唯一错误IOAppleLabelScheme.h哈希失配；非驱动编译错误。19个头已按Git LF blob重写，PROVENANCE重算；build-nio-ufs.py与test-ufs-bringup.py都按LF规范字节处理，杜绝Windows checkout再次误拒。新增prepare-ufs-ram.py/verify-ufs-ram.py准备真实UFS RAM包与ramoops/CDC证据采集，仍不写分区。待单次CI重验。"
+    },
+    {
+      "time": "19:09",
+      "text": "CRLF修复与UFS取证脚本提交670f08d已原SSH推main远端一致。用已知run9内核只做打包器干跑：out/ufs-ram-dryrun镜像62136320B/SHA25368848…全部boot结构校验通过，只读解包确认iPhone10,3、本机UID1ffa9334/chip164、root-matching=97A3EB1A…、菜单native-ufs-root=1/nio-root-lba=58840832、无GPU addon；干跑非交付、未上机。run-11完整CI仍在进行。"
+    },
+    {
+      "time": "19:52",
+      "text": "用户要求换账号前先更新看板。已在看板新增独立交接区：新/旧仓库SSH地址与本地目录、手机版iOS16.5目标、先UFS后USB顺序、当前未提交修复与下一步、安全边界；另列原SSH密钥路径/公钥指纹/443端口配置和验证命令，不暴露私钥正文。SSH认证实测通过；run-11仅确认失败，完整日志大对象取回慢，具体错误未确认。"
+    },
+    {
+      "time": "20:12",
+      "text": "用户要求从照片卡点开始修并先本地验证。run-11日志对象仍无法快速取回，因此改为按确定性源码/配方错误整改：安全kext补丁此前在OSKext::start的result声明前使用它；已把skip块移到kmodStartData声明之后。UFS开关打开时共享XNU构建强制加载build/sheng-ufs/libShengUfs.a，旧配方只产libNioUfs.a；已让构建器输出同一归档到共享路径，并从defconfig移除重复force_load。修正审计要求的实际UFS符号_native_ufs_probe_calls，并新增补丁声明顺序回归。本地72补丁在干净8796按序apply、OSKext声明顺序/boot args复核、UFS门禁/259 hunk/共享审计全过；准备唯一CI。"
     }
   ]
 }

@@ -1,11 +1,11 @@
 diff --git a/libkern/c++/OSKext.cpp b/libkern/c++/OSKext.cpp
-index 329a781..4029e34 100644
+index 329a781..7bf325b 100644
 --- a/libkern/c++/OSKext.cpp
 +++ b/libkern/c++/OSKext.cpp
-@@ -8201,6 +8201,23 @@ OSKext::OSKextLogDriverKitInfoLoad(OSKext *kext)
- OSReturn
- OSKext::start(bool startDependenciesFlag)
- {
+@@ -8206,6 +8206,23 @@ OSKext::start(bool startDependenciesFlag)
+ 	unsigned int                        i, count;
+ 	void                              * kmodStartData = NULL;
+ 
 +	/* nio: the 20F66 security family reads /chosen/manifest-properties,
 +	 * which iBoot writes but our hand-built ADT does not have.  AppleImage4
 +	 * then panics with "failed to get mix-n-match policy: 2" before any UFS
@@ -23,6 +23,6 @@ index 329a781..4029e34 100644
 +		}
 +	}
 +
- 	OSReturn                            result = kOSReturnError;
- 	kern_return_t                       (* startfunc)(kmod_info_t *, void *);
- 	unsigned int                        i, count;
+ 	if (isStarted() || isInterface() || isKernelComponent()) {
+ 		result = kOSReturnSuccess;
+ 		goto finish;

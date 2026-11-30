@@ -79,9 +79,15 @@ def inspect_config(config, switches):
     provenance = DEVICE / 'drivers/NioUfs/abi/PROVENANCE.json'
     require(provenance.is_file(), 'Pinned 20F66 storage header provenance missing')
     ld = switches.get('XNU_EXTRA_LD_ARCHIVES', '')
-    for archive in ('build/nio-ufs/libNioUfs.a', 'build/link-stubs/libLinkStubs.a',
-                    'build/usbdebug/libUsbDebug.a'):
+    for archive in ('build/link-stubs/libLinkStubs.a', 'build/usbdebug/libUsbDebug.a'):
         require(archive in ld, 'Archive not linked by CONFIG_XNU_EXTRA_LD_ARCHIVES: ' + archive)
+    # With XNU_NATIVE_UFS=y the shared XNU build force-loads build/sheng-ufs/libShengUfs.a
+    # itself. The board builder must publish the exact NioUfs archive there, and
+    # the defconfig must not force-load the same archive a second time.
+    require('build/nio-ufs/libNioUfs.a' not in ld,
+            'UFS archive force-loaded twice (shared XNU build already adds it)')
+    require('build/sheng-ufs/libShengUfs.a' in (DEVICE / 'scripts/build-nio-ufs.py').read_text(),
+            'NioUfs archive not published at the shared UFS link path')
     require(config['payload']['adt']['chip_id'] == '0x164' and
             config['payload']['adt']['unique_chip_id'] == 'required', 'Local NIO identity contract missing')
     require(not config['qualification']['runtime_qualified'] and
@@ -231,7 +237,7 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
         for marker in (b'NIOUSB InitIOKit hook', b'NIOUSB probe enable=', b'j716f-usb', b'J716FDBG01'):
             require(marker in data, 'USB candidate missing code/descriptor: ' + marker.decode())
     if require_ufs:
-        for name in ('_native_ufs_probe', '_native_ufs_root_step', '_native_ufs_store_read',
+        for name in ('_native_ufs_probe_calls', '_native_ufs_root_step', '_native_ufs_store_read',
                      '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService'):
             require(name in symbols, 'UFS candidate missing linked symbol: ' + name)
         for marker in (b'NATIVE_UFS', b'NativeUfs: published',
@@ -264,7 +270,7 @@ def main(argv=None):
         report['inputs'] = inspect_inputs(args.inputs, config, args.verify_large)
     if args.kernel:
         report['kernel'] = inspect_kernel(args.kernel, args.framework, require_usb=True,
-                                          require_ufs=switches.get('XNU_NATIVE_UFS') is True)
+                                          require_ufs=config['qualification'].get('ufs_bringup_stage') is True)
     report['phone_changed'] = False
     report['runtime_blockers'] = ['20F66 UFS archive linked; runtime controller/DMA/block-read/root-mount evidence still pending',
                                   'display/HID/AES ABI migration pending',

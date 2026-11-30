@@ -40,7 +40,14 @@ def main():
 
     defconfig = (DEVICE / 'configs/nio_defconfig').read_text()
     require('CONFIG_XNU_NATIVE_UFS=y' in defconfig, 'UFS switch not enabled')
-    require('build/nio-ufs/libNioUfs.a' in defconfig, 'UFS archive not linked')
+    require('build/nio-ufs/libNioUfs.a' not in defconfig,
+            'UFS archive force-loaded twice; shared XNU build already adds the sheng path')
+    builder = (DEVICE / 'scripts/build-nio-ufs.py').read_text()
+    require('build/sheng-ufs/libShengUfs.a' in builder,
+            'NioUfs archive not published at the shared UFS link path')
+    for symbol in ('_native_ufs_probe_calls', '_native_ufs_root_step', '_native_ufs_store_read',
+                   '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService'):
+        require(symbol in builder, 'UFS archive symbol check lost: ' + symbol)
     for name in ('NATIVE_AES', 'NATIVE_IOSTORAGE', 'NATIVE_VIRTIO_BLOCK', 'NATIVE_RAM_BLOCK',
                  'NATIVE_LEGACY_DISPLAY', 'NATIVE_MOBILE_DISPLAY', 'NATIVE_ADRENO'):
         require('CONFIG_XNU_%s=n' % name in defconfig, 'unqualified transport enabled: ' + name)
@@ -54,12 +61,17 @@ def main():
     require('nio-skip-security-extensions.patch' not in names,
             'do not skip AMFI; the trust cache requires its interface')
     fallback = (patches / 'nio-boot-args-fallback.patch').read_text()
-    for token in ('native-ufs-root=1', 'nio-root-lba=58840832', 'PE_boot_args_raw'):
+    for token in ('native-ufs-root=1', 'nio-root-lba=58840832', 'j716f-usb=1', 'PE_boot_args_raw'):
         require(token in fallback, 'boot-args fallback lost: ' + token)
     skip = (patches / 'nio-skip-incompatible-security-kexts.patch').read_text()
     require('com.apple.security.AppleImage4' in skip and 'com.apple.security.sandbox' in skip,
             'incompatible security kexts are not skipped')
     require('com.apple.filesystems.apfs' not in skip, 'APFS must remain loadable for the real root')
+    anchor_i = skip.find(' \tunsigned int                        i, count;')
+    anchor_kmod = skip.find(' \tvoid                              * kmodStartData = NULL;')
+    skip_use = skip.find('+\t\t\tresult = kOSReturnSuccess;')
+    require(anchor_i >= 0 and anchor_kmod > anchor_i and skip_use > anchor_kmod,
+            'security-kext skip must be inserted after the existing local declarations')
 
     driver = (DEVICE / 'drivers/NioUfs/NioUfs.cpp').read_text()
     for value in (OS_UUID, SYSTEMOS_UUID, 'NIO_UFS_USERDATA_LUN'):
@@ -86,7 +98,8 @@ def main():
                    'verify-ufs-ram.py'):
         ast.parse((DEVICE / 'scripts' / script).read_text())
     ram = (DEVICE / 'scripts/prepare-ufs-ram.py').read_text()
-    for token in (OS_UUID, 'native-ufs-root=1', 'nio-root-lba=58840832', 'ufs_linkage_checked'):
+    for token in (OS_UUID, 'native-ufs-root=1', 'nio-root-lba=58840832',
+                  'j716f-usb=1', 'ufs_linkage_checked'):
         require(token in ram, 'UFS RAM image recipe lost: ' + token)
     require('root_match_volume_uuid=OS_UUID' in ram, 'RAM image does not set measured root UUID')
     print(json.dumps({'profile': 'ios-16.5-20F66', 'stage': 'UFS-only bring-up',

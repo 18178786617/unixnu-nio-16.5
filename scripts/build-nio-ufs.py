@@ -107,7 +107,14 @@ def main():
     if symbols.returncode:
         raise SystemExit('NioUfs: nm failed\n' + symbols.stderr)
     names = {line.split()[0] for line in symbols.stdout.splitlines() if line.split()}
-    required = {'_native_ufs_probe', '_native_ufs_root_step', '_native_ufs_store_read',
+    # The shared XNU build sees XNU_NATIVE_UFS=1 and unconditionally force-loads
+    # build/sheng-ufs/libShengUfs.a. Publish the exact same archive at that path;
+    # do not also list it in CONFIG_XNU_EXTRA_LD_ARCHIVES, which would duplicate
+    # every strong definition.
+    linked = TREE / 'build/sheng-ufs/libShengUfs.a'
+    linked.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(archive, linked)
+    required = {'_native_ufs_probe_calls', '_native_ufs_root_step', '_native_ufs_store_read',
                 '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService'}
     missing = sorted(required - names)
     if missing:
@@ -117,6 +124,7 @@ def main():
         'component': 'NioUfs', 'target': TRIPLE, 'source_sha256': sha(source),
         'storage_headers': provenance, 'target_conditionals_sha256': sha(include / 'TargetConditionals.h'),
         'object_sha256': sha(obj), 'archive_sha256': sha(archive), 'archive_bytes': archive.stat().st_size,
+        'linked_archive': str(linked.relative_to(TREE)), 'linked_archive_sha256': sha(linked),
         'required_symbols': sorted(required), 'runtime_abi_qualified': False,
         'phone_changed': False,
     }

@@ -18,7 +18,7 @@ index c6b87b0..66033d9 100644
 +    "-v keepsyms=1 sheng-data-persist=0 nio-zh-cn=1 "
 +    "amfi_get_out_of_my_way=1 amfi_allow_any_signature=1 "
 +    "nio_skip_security_extensions=1 native-ufs-root=1 "
-+    "nio-root-lba=58840832 panic_on_crash_disabled=1";
++    "nio-root-lba=58840832 j716f-usb=1 panic_on_crash_disabled=1";
 +
 +static int
 +nio_cmdline_usable(const char *s)

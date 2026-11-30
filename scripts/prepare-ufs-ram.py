@@ -190,7 +190,7 @@ title = "XNU8796 UFS kernel run %s"
 type = "xnu"
 path = "Payloads/kernel.macho"
 initrd = "Payloads/scratch-data.img"
-args = "keepsyms=1 -v native-ufs-root=1 nio-root-lba=58840832 sheng-smp=1 sheng-data-persist=0 nio-zh-cn=1 panic_on_crash_disabled=1"
+args = "keepsyms=1 -v native-ufs-root=1 nio-root-lba=58840832 j716f-usb=1 sheng-smp=1 sheng-data-persist=0 nio-zh-cn=1 panic_on_crash_disabled=1"
 ''' % meta['run_number']
     cfg = tomllib.loads(menu)
     if any(value in cfg['entry'][0]['args'] for value in ('data-reset', 'persist=2', 'nio-gpu')):
@@ -246,7 +246,7 @@ args = "keepsyms=1 -v native-ufs-root=1 nio-root-lba=58840832 sheng-smp=1 sheng-
     (dest / 'ram-identity.json').write_text(json.dumps(report, indent=2) + '\n')
     if sha((PROJECT / 'out/Mu-nio-0-raw.img').read_bytes()) != BASELINE_SHA:
         raise ValueError('Baseline changed concurrently; do not boot')
-    print('PASS isolated USB RAM diagnostic image:', image, sha(raw), flush=True)
+    print('PASS isolated UFS root-bring-up RAM image:', image, sha(raw), flush=True)
 
 
 if __name__ == '__main__':
