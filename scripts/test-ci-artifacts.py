@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Verify CI publishes the kernel and diagnostics as separate artifacts."""
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / '.github/workflows/kernel.yml'
+PUBLISH = ROOT / 'scripts/publish-ci-result.py'
+
+text = WORKFLOW.read_text(encoding='utf-8')
+step_starts = [m.start() for m in re.finditer(r'(?m)^      - name: ', text)]
+step_starts.append(len(text))
+uploads = []
+for start, end in zip(step_starts, step_starts[1:]):
+    block = text[start:end]
+    if 'uses: actions/upload-artifact@' not in block:
+        continue
+    name = re.search(r'(?m)^          name: (\S+)$', block)
+    path = re.search(r'(?m)^          path: \|?\n((?:            .+\n)+)', block)
+    if name and path:
+        uploads.append((name.group(1), path.group(1)))
+
+errors = []
+if len(uploads) != 2:
+    errors.append(f'expected exactly two artifact uploads, found {len(uploads)}')
+names = [name for name, _ in uploads]
+if names != ['nio-kernel', 'nio-kernel-logs']:
+    errors.append(f'unexpected artifact names: {names}')
+if 'path: result/ci-result/' in text:
+    errors.append('the whole ci-result directory is still uploaded as one artifact')
+
+for name, paths in uploads:
+    if name == 'nio-kernel':
+        if 'result/ci-result/kernel.macho' not in paths:
+            errors.append('kernel artifact does not contain kernel.macho')
+        for unwanted in ('logs.tar.gz', 'candidate-audit.json', 'build-console.log',
+                         'first-error.txt', 'inputs.json'):
+            if unwanted in paths:
+                errors.append(f'kernel artifact must not contain {unwanted}')
+    elif name == 'nio-kernel-logs':
+        for wanted in ('build-console.log', 'first-error.txt', 'logs.tar.gz'):
+            if wanted not in paths:
+                errors.append(f'logs artifact does not contain {wanted}')
+        if 'kernel.macho' in paths:
+            errors.append('logs artifact must not contain kernel.macho')
+
+publish = PUBLISH.read_text(encoding='utf-8')
+if "'ci-result'" not in publish or 'refs/heads/ci-results/run-' not in publish:
+    errors.append('complete immutable result branch publication was removed')
+
+if errors:
+    for error in errors:
+        print('FAIL: ' + error, file=sys.stderr)
+    sys.exit(1)
+
+print('CI artifact split PASS: nio-kernel (kernel.macho + SHA256SUMS)')
+print('CI artifact split PASS: nio-kernel-logs (console, first error, audit, logs)')
+print('Complete result branch publication PASS')

@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-12-01 01:26 GMT+8",
-  "headline": "按用户要求整套移植旧仓库USB驱动(UsbDebugCdc.cpp/.h/UsbDebugCommands.h/UsbDebugHw.h/UsbDebugWire.h逐字节一致)，仅保留8796必需适配(MMIO归worker/boot-arg默认/constructor hook)；本地USB+UFS门禁全过，单CI待触发",
+  "updated": "2026-12-01 01:34 GMT+8",
+  "headline": "run19已由用户取消；CI产物已拆成nio-kernel与nio-kernel-logs，本地门禁通过，准备单推触发唯一新CI",
   "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773是CRLF/LF存储头哈希失配已修；run-12/46416412398 source b8a0a15真实终态failure、candidate_present=false，完整日志已取回。首个真实错误在archive-06-build-nio-ufs.log：NioUfs.cpp第2035/2041/2042/2046-2048行引用kJ716fSkipSetupPlists与kNioChinesePreferences未定义；根因是NioSkipSetupData.h的include被包在#if NATIVE_VERIFIED_BLOCK块内，而本目标未定义该宏、使用常量的j716f_skip_setup_plist()却无条件编译。已把include移到条件块外(verified_root类型仍门禁)；zig最小复现-Werror编译rc=0，常量可见无unused告警。此前'取回慢'根因是logs.tar.gz解压后kernel-bootstrap.log达325MB(压缩24MB)、链路约45KB/s，非SSH/密钥问题。照片实测failed to get mix-n-match policy:2栈落AppleImage4；run-13进步：NioUfs驱动-Werror编译已过(archive-06 audit passed)，新失败在最终链接：NativeUfsBlock依赖IOBlockStorageDevice基类符号(gMetaClass/vtable/虚函数)未定义，因手造XNU无Apple IOStorageFamily kext。修复：按官方build-sheng-source-storage.py同法，把固定IOStorageFamily-302.120.1.0.1的IOBlockStorageDevice.cpp(sha91391448…)编进libNioUfs.a，本地门禁全过待run-14。另改进collect-ci-result.py发布build-console.log与first-error.txt小文件，以后失败秒取不再下载28MB。UFS控制器/DMA/块读取/挂根未实机验证；USB暂停。",
   "latest_runtime_evidence": {
     "time": "2026-11-30 23:16 GMT+8",
@@ -486,6 +486,22 @@
     {
       "time": "01:26",
       "text": "用户明确要求把旧仓库整套USB移植过来(GPT之前精简了UE等时序且剔除UFS强制要求)。对比确认旧/新USB驱动实质差异：新版enable默认1→0、probe里usbVoteRpmhRailsOnce被删、worker里IOSleep(200)被换成usbVoteRpmhRailsOnce、多了IOKit constructor hook。按用户要求完整复制旧版5个USB文件(sha256逐字节一致)；在旧版基础上仅保留8796必需适配：(1)MMIO投票移到worker(8796门禁要求MMIO不在startup线程，test-usb-bringup.py断言)，保留旧版200ms稳定等待；(2)enable默认0+boot-arg j716f-usb=1门控(照片boot args已带此参数)；(3)constructor把probe注册到IOKit startup slot(第二触发点，与NativeUfs::start()幂等)；(4)guard改为enable检查在前、原子started在后，修掉'首次disabled消费guard导致后续enabled不启动'的真实bug；(5)失败时可重试。核对结果：硬件逻辑(RPMh投票+200ms等待+DWC3/CDC全套)与旧版一致。build-usb-debug.py保留新版链接闭包修复(8796静态内核必需，旧版会因weak_import未解析而链接失败)。本地：USB门禁PASS(exact_struct_layouts=6/consumer_declarations=163/fallbacks=15/arm64对象=3)、UFS门禁PASS、72补丁259hunk、源码快照204文件、diff --check全过。下一步单提交单推送只触发一条CI。"
+    },
+    {
+      "time": "01:29",
+      "text": "单提交ba1509cbc6cff35e84a3cb9907bef21d72a3cdce经原SSH推送main，git ls-remote确认远端逐字一致，只推一次只触发一条CI。GitHub Actions API确认run18/46463693064=completed/success；本次唯一有效CI为run19/46473499654(head=ba1509c，created 17:27:19Z，queued)。等run19真实终态：失败取first-error整改(仍单CI)，成功核SHA后打包USB RAM上机验证CDC枚举。"
+    },
+    {
+      "time": "01:31",
+      "text": "用户明确已手动取消run19，原因是当前CI产物一次30多MB、下载太久。已按用户要求停止该轮，不再读取/下载大产物。"
+    },
+    {
+      "time": "01:33",
+      "text": "定位下载慢根因：新仓库kernel.yml把整个result/ci-result/作为单一产物上传，内含kernel.macho、15MB级candidate-audit.json和24MB级logs.tar.gz；旧仓库是nio-kernel与nio-kernel-logs两个独立产物。已改新仓库workflow：nio-kernel只含kernel.macho+SHA256SUMS；nio-kernel-logs只含build-console.log/first-error.txt/summary.txt/inputs.json/candidate-audit.json/logs.tar.gz；完整不可变结果仍保留在SSH ci-results分支。新增scripts/test-ci-artifacts.py作为CI前置门禁。本地验证：产物拆分契约PASS、workflow YAML解析PASS；本轮不重复发布多个CI。"
+    },
+    {
+      "time": "01:34",
+      "text": "推送前完整本地门禁：产物拆分PASS；USB门禁PASS(精确结构体6、消费声明163、fallback执行15、arm64对象3、启动失败可重试且单例)；UFS门禁PASS(72补丁/19官方存储头/20F66卷UUID、未写分区)；git diff --check PASS。下一步只推这一笔workflow+门禁+看板更新，预期只触发一条新CI；内核/USB是否可用仍须该CI和实机证据，不提前下结论。"
     }
   ]
 }
