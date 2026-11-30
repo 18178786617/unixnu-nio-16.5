@@ -239,13 +239,25 @@ def main():
     }
     owned = [index for index, value in enumerate(slots)
              if text_va <= value < text_va + text_size]
-    for index in owned:
+    # Every inherited virtual entry must resolve, not just the kext-owned
+    # slots. run-15/run-16 failed to link because NativeUfsBlock's own vtable
+    # references base methods (requestIdle, setProperties, doGetProvisionStatus,
+    # doUnmap, getProperty) whose original implementations address into the
+    # kernel text, not into the kext's __TEXT_EXEC. The 17.7 pin had those
+    # slots inside the kext, so the owned-only filter worked there; the 20F66
+    # prelink layout does not. Bind all 190 relocated names to their measured
+    # donor addresses. The reference object is still never archived, so no
+    # duplicate OSMetaClass registration can occur.
+    for index in range(SLOTS):
         if index in pin['abstract_destructor_slots']:
             continue
         name = names[index]
-        if name == PURE_VIRTUAL:
+        if not name or name == PURE_VIRTUAL:
             continue
-        bindings.setdefault(name, slots[index])
+        addr = slots[index]
+        if addr == 0:
+            continue
+        bindings.setdefault(name, addr)
     for symbol in (CONSTRUCTOR + '1EPK11OSMetaClass', CONSTRUCTOR + '2EPK11OSMetaClass'):
         bindings.setdefault(symbol, int(pin['protected_constructor'], 16))
     if VTABLE not in bindings or METACLASS not in bindings:
@@ -299,6 +311,10 @@ def main():
         'prelink_pin': str(PIN.relative_to(DEVICE)), 'prelink_pin_sha256': sha(PIN),
         'reference_source_sha256': sha(base), 'reference_object_sha256': sha(reference),
         'reference_vtable_slots': SLOTS, 'prelink_bindings': len(bindings),
+        'kext_owned_slots': len(owned),
+        'inherited_entries_bound': sorted(bindings),
+        'base_methods_bound': sorted(name for name in bindings
+                                     if name.startswith('__Z') and CLASS in name),
         'vtable_address': pin['vtable'], 'metaclass_address': pin['metaclass'],
         'object_sha256': sha(obj), 'binding_object_sha256': sha(binding_obj),
         'archive_members': member_names,

@@ -140,6 +140,23 @@ def main():
     require('duplicate_class_source_archived' in builder_src and
             "'IOBlockStorageDevice.reference.o' in member_names" in builder_src,
             'UFS builder no longer rejects the duplicate-class reference object')
+    # run-15/run-16 both failed at link: NativeUfsBlock's own vtable references
+    # base methods that live in the kernel-text slots, not the kext-owned slots.
+    # The builder must bind every relocated slot, never an owned-only subset,
+    # and must record the inherited entry names for audit.
+    require('for index in range(SLOTS):' in builder_src and
+            'bindings.setdefault(name, addr)' in builder_src and
+            "'inherited_entries_bound': sorted(bindings)" in builder_src,
+            'UFS builder still binds only kext-owned vtable slots')
+    builder_report = DEVICE / 'build/nio-ufs/build-report.json'
+    # The 5 methods named by the real run-16 linker error must be covered once
+    # the reference object is compiled in CI; check the source names so the
+    # gate stays meaningful on a machine without xcrun.
+    reference_src = (abi / 'IOBlockStorageDevice.cpp').read_text()
+    for method in ('requestIdle', 'setProperties', 'doGetProvisionStatus',
+                   'doUnmap', 'getProperty'):
+        require(method in reference_src,
+                'pinned base source lost inherited method ' + method)
 
     for script in ('build-nio-ufs.py', 'check-ios16-target.py', 'prepare-ufs-ram.py',
                    'verify-ufs-ram.py'):
