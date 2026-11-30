@@ -56,7 +56,9 @@ def main():
     storage = include / 'IOKit/storage'
     storage.mkdir(parents=True)
     for path in sorted(headers.glob('*.h')):
-        shutil.copyfile(path, storage / path.name)
+        # Canonical blobs are LF. A Windows checkout may materialize CRLF, but
+        # the compiler input and the provenance digest must be the same bytes.
+        (storage / path.name).write_bytes(path.read_bytes().replace(b'\r\n', b'\n'))
     sdk = run('xcrun', '--sdk', 'iphoneos', '--show-sdk-path')
     if sdk.returncode:
         raise SystemExit('NioUfs: cannot resolve iPhoneOS SDK\n' + sdk.stderr)

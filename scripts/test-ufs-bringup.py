@@ -78,11 +78,17 @@ def main():
             'unexpected 20F66 storage header provenance')
     for name, digest in provenance['headers'].items():
         path = abi / 'IOKit/storage' / name
-        require(path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == digest,
+        canonical = path.read_bytes().replace(b'\r\n', b'\n') if path.is_file() else b''
+        require(hashlib.sha256(canonical).hexdigest() == digest,
                 'pinned storage header changed: ' + name)
 
-    for script in ('build-nio-ufs.py', 'check-ios16-target.py'):
+    for script in ('build-nio-ufs.py', 'check-ios16-target.py', 'prepare-ufs-ram.py',
+                   'verify-ufs-ram.py'):
         ast.parse((DEVICE / 'scripts' / script).read_text())
+    ram = (DEVICE / 'scripts/prepare-ufs-ram.py').read_text()
+    for token in (OS_UUID, 'native-ufs-root=1', 'nio-root-lba=58840832', 'ufs_linkage_checked'):
+        require(token in ram, 'UFS RAM image recipe lost: ' + token)
+    require('root_match_volume_uuid=OS_UUID' in ram, 'RAM image does not set measured root UUID')
     print(json.dumps({'profile': 'ios-16.5-20F66', 'stage': 'UFS-only bring-up',
                       'patch_count': len(names), 'storage_headers': len(provenance['headers']),
                       'root_volume': OS_UUID, 'systemos_volume': SYSTEMOS_UUID,

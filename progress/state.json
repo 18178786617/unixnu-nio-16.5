@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-11-30 18:50 GMT+8",
-  "headline": "按用户改序先UFS后USB：启动阻塞补丁、20F66实测卷UUID与官方存储ABI头已本地验证，等待唯一CI真实构建",
+  "updated": "2026-11-30 19:02 GMT+8",
+  "headline": "run-10提前预检拦住CRLF存储头哈希失配；已按Git规范字节归一并加固构建/门禁，待单次CI重验",
 
 
-  "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-9 USB构建与内核SHA证据保留，但240秒无CDC的运行问题暂停。用户照片的mix-n-match policy:2用run-9精确内核符号化为OSKext::start→load→loadSecurityExtensions→mac_policy_initmach，前3帧是AppleImage4 kext；旧8796实测证明手造ADT缺manifest-properties且DarwinBoot按字节拷UTF-16导致boot arg全死。新库已按72补丁序列加入boot-arg fallback与仅跳过AppleImage4/sandbox的kext start，不跳APFS/AMFI；NioUfs的21H461卷UUID已换成从实际20F66镜像读出的OS/SystemOS UUID，接入官方302.120.1.0.1头与8796编译记录。本地72补丁apply、UFS门禁、源码快照和审计拒绝控制通过；唯一CI尚未运行，UFS控制器/DMA/块读取/挂根均未实机验证。",
+  "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773 source6486aed真实终态failure，唯一错误在提前UFS预检：pinned storage header changed: IOAppleLabelScheme.h。根因是Windows工作树CRLF与Git提交/blob的LF不一致，provenance记录的是CRLF哈希；完整XNU编译尚未开始、无候选内核。已将19个头归一为提交中的LF字节，并让预检和build-nio-ufs.py都按LF规范字节校验/喂给编译器。run-9 USB构建与内核SHA证据保留，但240秒无CDC的运行问题暂停；UFS控制器/DMA/块读取/挂根仍未实机验证。",
 
 
   "identity": {
@@ -18,7 +18,7 @@
     "传输": "沿用原SSH认证",
     "手机状态": "18:34 USB现场无ADB/fastboot/CDC；run9采集240秒无枚举/回复，未写分区",
     "实机结论": "run9 USB已编入内核并实际RAM尝试；240秒无CDC，尚无本轮内核初始化日志。前次AMFI截图仅历史证据，不能冒充本次原因。未进桌面验收。",
-    "新库源码": "31f73112d31ac9b4bc485c6b4a64494998b20e66 · 原SSH远端一致",
+    "新库源码": "6486aed7dca6bd42b0059d9696163a914db8905f · 原SSH远端一致",
     "内核CI": "run-9 · 46395148195 · e81fd57b… · 56582144B · USB候选成功",
     "种子CI": "run-1 · 46363516380 · c06e16f2… · 2048MiB",
     "结果分支": "run-9/46395148195内核已下载SHA一致/USB候选审计通过"
@@ -57,7 +57,7 @@
       "id": "ci",
       "name": "先打通UFS：72补丁/卷UUID/存储ABI本地验证后唯一CI",
       "status": "current",
-      "description": "run-9 USB构建成功但运行未验，按用户要求暂停。当前UFS阶段已用照片栈和旧8796实测定位boot arg UTF-16与AppleImage4启动阻塞；新补丁只跳过AppleImage4/sandbox，不跳APFS/AMFI，NioUfs卷UUID改为20F66实测值，接入官方302.120.1.0.1存储头与build-nio-ufs.py。本地72补丁顺序apply、UFS门禁、200文件源码快照与审计拒绝控制全过；待单次CI和后继RAM读盘/挂根证据。",
+      "description": "run-10 source6486aed在提前UFS预检因Windows CRLF存储头哈希失配失败，完整XNU未编译、无候选。已归一19个头到Git LF字节并让预检/编译配方统一按LF处理；待单次CI重验，再以RAM读盘/挂根证据验收。",
       "evidence": "72补丁/259 hunk · OS卷97A3EB1A… · SystemOS 556915A0… · root LBA58840832 · UFS实机未验",
       "url": "https://github.com/18178786617/unixnu-nio-16.5/actions"
     },
@@ -296,7 +296,11 @@
     },
     {
       "time": "18:50",
-      "text": "用户改序先UFS后USB。以照片mix-n-match栈和run-9精确符号为依据，新增boot-arg fallback和AppleImage4/sandbox跳过补丁，保留APFS与AMFI；从实际20F66镜像实测OS卷97A3EB1A…/SystemOS卷556915A0…并替换NioUfs旧UUID，接入官方IOStorageFamily-302.120.1.0.1的19个头、build-nio-ufs.py、defconfig与候选审计。72补丁在干净8796按序apply，UFS门禁/200文件源码快照/审计拒绝控制全过；尚未推CI、未上机，UFS仍待真实读盘与挂根证据。"
+      "text": "用户改序先UFS后USB。以照片mix-n-match栈和run-9精确符号为依据，新增boot-arg fallback和AppleImage4/sandbox跳过补丁，保留APFS与AMFI；从实际20F66镜像实测OS卷97A3EB1A…/SystemOS卷556915A0…并替换NioUfs旧UUID，接入官方IOStorageFamily-302.120.1.0.1的19个头、build-nio-ufs.py、defconfig与候选审计。6486aed经原SSH推main远端一致；run-10/46404947773真实失败在提前UFS预检的CRLF/LF头哈希失配，完整XNU未编译、无候选。已按Git blob把19个头归一为LF并让预检与编译输入统一按LF校验，本地重验通过；待单次CI，UFS仍未上机。"
+    },
+    {
+      "time": "19:02",
+      "text": "run-10完整日志SSH取回：USB预检通过，UFS预检唯一错误IOAppleLabelScheme.h哈希失配；非驱动编译错误。19个头已按Git LF blob重写，PROVENANCE重算；build-nio-ufs.py与test-ufs-bringup.py都按LF规范字节处理，杜绝Windows checkout再次误拒。新增prepare-ufs-ram.py/verify-ufs-ram.py准备真实UFS RAM包与ramoops/CDC证据采集，仍不写分区。待单次CI重验。"
     }
   ]
 }
