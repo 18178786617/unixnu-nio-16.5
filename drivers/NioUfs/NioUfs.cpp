@@ -8,9 +8,12 @@
 #include <vm/vm_kern.h>
 #include <vm/vm_map.h>
 #include <sys/param.h>
+// j716f_skip_setup_plist() below is compiled unconditionally on this target and
+// consumes the static table in NioSkipSetupData.h, so its header must be present
+// regardless of NATIVE_VERIFIED_BLOCK. The verified-root-only types stay gated.
+#include "NioSkipSetupData.h"
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
 #include "verified_root.h"
-#include "NioSkipSetupData.h"
 #include "VerifiedBlockPolicy.h"
 extern "C" {
 extern const struct vr_crypto vr_xnu_crypto;

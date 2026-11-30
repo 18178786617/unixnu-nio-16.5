@@ -76,6 +76,17 @@ def main():
     driver = (DEVICE / 'drivers/NioUfs/NioUfs.cpp').read_text()
     for value in (OS_UUID, SYSTEMOS_UUID, 'NIO_UFS_USERDATA_LUN'):
         require(value in driver, 'UFS source lost: ' + value)
+    # j716f_skip_setup_plist() is compiled on every target and consumes the
+    # NioSkipSetupData.h table. That include must be unconditional: gating it
+    # behind NATIVE_VERIFIED_BLOCK broke the CI compile on run-12.
+    inc = driver.index('#include "NioSkipSetupData.h"')
+    gate = driver.index('#if defined(NATIVE_VERIFIED_BLOCK)')
+    endif = driver.index('#endif', gate)
+    require(inc < gate or inc > endif,
+            'NioSkipSetupData.h include must be outside the NATIVE_VERIFIED_BLOCK gate')
+    consts = (DEVICE / 'drivers/NioUfs/NioSkipSetupData.h').read_text()
+    for symbol in ('kJ716fSkipSetupPlists', 'kNioChinesePreferences'):
+        require(symbol in consts and symbol in driver, 'UFS skip-setup symbol unresolved: ' + symbol)
     layout = (DEVICE / 'drivers/NioUfs/RootLayout.h').read_text()
     require('0x474e4853U' in layout and '0x544f4f52U' in layout,
             'SHNGROOT manifest magic parser missing')

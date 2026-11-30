@@ -1,19 +1,15 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-11-30 20:12 GMT+8",
-  "headline": "已按照片卡点修正安全kext补丁与UFS归档链接路径；本地72补丁apply、目标审计和UFS门禁全过，准备唯一CI",
-
-
-  "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773已确认是CRLF/LF存储头哈希失配并已修复。run-11/46405709602 source670f08d真实终态failure，但完整logs.tar.gz取回在当前partial clone按需下载阶段卡住，具体错误尚未确认；因此完整XNU是否开始、是否为UFS源码/补丁/配方错误都不能猜。照片实测显示failed to get mix-n-match policy:2，精确栈落AppleImage4；本地已修正安全kext补丁变量声明位置但尚未形成新CI证据。UFS控制器/DMA/块读取/挂根未实机验证；USB暂停。",
-
-
+  "updated": "2026-11-30 20:51 GMT+8",
+  "headline": "UFS编译错误修复本地全门禁通过(72补丁apply/zig最小复现编译rc0/UFS预检/共享审计)，准备SSH推唯一CI run-13",
+  "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773是CRLF/LF存储头哈希失配已修；run-12/46416412398 source b8a0a15真实终态failure、candidate_present=false，完整日志已取回。首个真实错误在archive-06-build-nio-ufs.log：NioUfs.cpp第2035/2041/2042/2046-2048行引用kJ716fSkipSetupPlists与kNioChinesePreferences未定义；根因是NioSkipSetupData.h的include被包在#if NATIVE_VERIFIED_BLOCK块内，而本目标未定义该宏、使用常量的j716f_skip_setup_plist()却无条件编译。已把include移到条件块外(verified_root类型仍门禁)；zig最小复现-Werror编译rc=0，常量可见无unused告警。此前'取回慢'根因是logs.tar.gz解压后kernel-bootstrap.log达325MB(压缩24MB)、链路约45KB/s，非SSH/密钥问题。照片实测failed to get mix-n-match policy:2栈落AppleImage4；UFS控制器/DMA/块读取/挂根未实机验证；USB暂停。",
   "project_handoff": {
     "goal": "新账号不要从旧iPadOS项目继续：当前唯一施工目标是Motorola Edge S / NIO（SM8250）上的手机版iOS16.5/20F66/arm64/XNU8796.101.5。用户已明确先把UFS读盘和挂根做实，再继续USB；不能把编译通过、Booting OKAY、历史892结果当运行成功。",
     "details": {
       "新仓库（继续施工）": "git@github.com:18178786617/unixnu-nio-16.5.git",
       "新仓库本地目录": "E:/nio-unixnu-port/device/unixnu-nio-16.5",
-      "新仓库当前远端main": "670f08ddd590caf9fb71ec79f924d6db947b73bf",
+      "新仓库当前远端main": "b8a0a150c36214900a4798b42e9c8fdb82c91c0d",
       "旧仓库（只作回退/历史参考）": "git@github.com:18178786617/UniXNU-nio.git",
       "旧仓库本地目录": "E:/nio-unixnu-port/device/UniXNU-nio",
       "旧仓库当前记录HEAD": "76508c6db3d374c0c8ca4c50ee2e949464204a04",
@@ -46,9 +42,18 @@
       "仓库SSH地址": "git@github.com:18178786617/unixnu-nio-16.5.git"
     },
     "commands": [
-      {"label": "验证认证（不显示私钥）", "command": "ssh -T -o BatchMode=yes -o ConnectTimeout=15 git@github.com"},
-      {"label": "验证新仓库读取", "command": "git -C E:/nio-unixnu-port/device/unixnu-nio-16.5 ls-remote origin refs/heads/main"},
-      {"label": "查看连接展开配置", "command": "ssh -G git@github.com | findstr /R \"^hostname ^port ^user ^identityfile\""}
+      {
+        "label": "验证认证（不显示私钥）",
+        "command": "ssh -T -o BatchMode=yes -o ConnectTimeout=15 git@github.com"
+      },
+      {
+        "label": "验证新仓库读取",
+        "command": "git -C E:/nio-unixnu-port/device/unixnu-nio-16.5 ls-remote origin refs/heads/main"
+      },
+      {
+        "label": "查看连接展开配置",
+        "command": "ssh -G git@github.com | findstr /R \"^hostname ^port ^user ^identityfile\""
+      }
     ]
   },
   "identity": {
@@ -61,7 +66,7 @@
     "传输": "沿用原SSH认证",
     "手机状态": "18:34 USB现场无ADB/fastboot/CDC；run9采集240秒无枚举/回复，未写分区",
     "实机结论": "run9 USB已编入内核并实际RAM尝试；240秒无CDC，尚无本轮内核初始化日志。前次AMFI截图仅历史证据，不能冒充本次原因。未进桌面验收。",
-    "新库源码": "670f08ddd590caf9fb71ec79f924d6db947b73bf · 原SSH远端一致",
+    "新库源码": "b8a0a150c36214900a4798b42e9c8fdb82c91c0d · 原SSH远端一致",
     "内核CI": "run-9 · 46395148195 · e81fd57b… · 56582144B · USB候选成功",
     "种子CI": "run-1 · 46363516380 · c06e16f2… · 2048MiB",
     "结果分支": "run-9/46395148195内核已下载SHA一致/USB候选审计通过"
@@ -134,6 +139,7 @@
     }
   ],
   "notes": [
+    "用户20:18明确要求：每做一步就更新看板（本地验证、提交、CI终态、内核SHA、RAM包、实机证据、整改），不要攒到最后。",
     "先本地验证，再推唯一CI；失败读取首个真实错误，整改后才进入下一轮。",
     "配置已写入、产物已交付、消费端已解析、真实功能完成分开记录。",
     "保留旧892回退，不将iPadOS截图/触摸结论移作iOS16.5证据。",
@@ -357,7 +363,23 @@
     },
     {
       "time": "20:12",
-      "text": "用户要求从照片卡点开始修并先本地验证。run-11日志对象仍无法快速取回，因此改为按确定性源码/配方错误整改：安全kext补丁此前在OSKext::start的result声明前使用它；已把skip块移到kmodStartData声明之后。UFS开关打开时共享XNU构建强制加载build/sheng-ufs/libShengUfs.a，旧配方只产libNioUfs.a；已让构建器输出同一归档到共享路径，并从defconfig移除重复force_load。修正审计要求的实际UFS符号_native_ufs_probe_calls，并新增补丁声明顺序回归。本地72补丁在干净8796按序apply、OSKext声明顺序/boot args复核、UFS门禁/259 hunk/共享审计全过；准备唯一CI。"
+      "text": "用户要求从照片卡点开始修并先本地验证。run-11日志对象仍无法快速取回，因此改为按确定性源码/配方错误整改：安全kext补丁此前在OSKext::start的result声明前使用它；已把skip块移到kmodStartData声明之后。UFS开关打开时共享XNU构建强制加载build/sheng-ufs/libShengUfs.a，旧配方只产libNioUfs.a；已让构建器输出同一归档到共享路径，并从defconfig移除重复force_load。修正审计要求的实际UFS符号_native_ufs_probe_calls，并新增补丁声明顺序回归。本地72补丁在干净8796按序apply、OSKext声明顺序/boot args复核、UFS门禁/259 hunk/共享审计全过；b8a0a15已推main，run-12唯一CI进行中。"
+    },
+    {
+      "time": "20:19",
+      "text": "用户明确要求每做一步更新看板。已把该规则写入验收纪律和换号交接；当前步骤状态：本地验证已过、提交b8a0a15已SSH推远端一致、run-12仍在等待结果分支，未取得内核SHA，未打包RAM，未上机。"
+    },
+    {
+      "time": "20:27",
+      "text": "run-12/46416412398结果分支已取回：真实终态failure、source b8a0a15、candidate_present=false、stage=source-and-prelink-only，仍无候选内核，未取得内核SHA、未打包RAM、未上机。已定位'取回慢'根因：ci-result/logs.tar.gz约24MB(25,110,876B)、当前链路约45KB/s，SSH认证与675B inputs.json秒回，与密钥无关。已改用HTTP后台下载该日志包，下一步只读提取首个真实错误再整改，不猜、不盲改。"
+    },
+    {
+      "time": "20:49",
+      "text": "run-12完整日志取回(解压后kernel-bootstrap.log达325MB,故下载慢,非密钥)。首个真实错误在UFS驱动编译archive-06-build-nio-ufs.log：NioUfs.cpp引用kJ716fSkipSetupPlists/kNioChinesePreferences未定义；根因NioSkipSetupData.h的include被包在#if NATIVE_VERIFIED_BLOCK内而本目标未定义该宏，使用处却无条件编译。已把该include移到条件块外(verified_root类型仍门禁)；zig最小复现配合-Werror编译rc=0、常量可见、无unused告警。下一步跑完整本地门禁后推唯一CI，仍未上机。"
+    },
+    {
+      "time": "20:51",
+      "text": "修复后本地全部门禁通过：test-ufs-bringup预检(新增NioSkipSetupData.h include位置回归断言)、check-series(72文件/259hunk/0问题)、源码快照、72补丁在干净8796按序apply、OSKext声明顺序与APFS未动、共享审计72补丁/8归档、git diff --check。zig最小复现-Werror编译rc=0确认常量可见。下一步SSH提交推main触发唯一CI run-13，仍未取得内核SHA/未打包RAM/未上机。"
     }
   ]
 }
