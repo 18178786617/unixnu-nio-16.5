@@ -40,8 +40,15 @@ def inspect_config(config, switches):
     require(config['kernel']['patch_series'] == ['device:patches/xnu-8796/series'], 'Darwin23 patch leakage')
     require(set(config['components']['include']) == {'ArmDTPlatform', 'ArmCpu', 'XnuPrelink'},
             'Unqualified original-driver wrapper selected in source stage')
+    # The USB CDC diagnostic console is a user-authorized bring-up transport:
+    # j716f-usb=1 hands live kernel logs to a CDC-ACM port so boots are read
+    # over USB instead of photographed off the panel. Its two archives are
+    # board data (SM8250/kona): libLinkStubs answers the six names the driver
+    # imports, libUsbDebug is the shared DWC3 console. Both are force-loaded
+    # by CONFIG_XNU_EXTRA_LD_ARCHIVES. They add no storage/display/HID ABI.
     require(config['kernel']['archives'] == ['build-corecrypto-14.py', 'build-corecrypto-14.py --namespace',
-            'component:ArmDTPlatform', 'component:ArmCpu', 'build-libpthread-kernel.py'], 'Unexpected archive plan')
+            'component:ArmDTPlatform', 'component:ArmCpu', 'build-libpthread-kernel.py',
+            'build-link-stubs.py', 'build-usb-debug.py'], 'Unexpected archive plan')
     require(not config.get('root') and not config['payload']['adt'].get('root_match_volume_uuid') and
             not config['kernel']['prelink'].get('early_security_init'), 'Old root UUID or security address leaked')
     require(config['adt']['root']['string']['model'] == 'iPhone10,3' and
@@ -52,6 +59,13 @@ def inspect_config(config, switches):
         require(switches.get('XNU_' + name) is False, 'Unqualified source-stage switch: ' + name)
     require(not any('VOLUME_UUID' in key for key in switches), 'Old volume UUID in resolved defconfig')
     require('sheng-data-persist=0' in config['payload']['kernel_args'], 'RAM-only policy missing')
+    # A declared archive plan is not an enabled one: the two scripts must exist
+    # and the defconfig must actually force-load both archives into the link.
+    for usb_script in ('build-link-stubs.py', 'build-usb-debug.py'):
+        require((DEVICE / 'scripts' / usb_script).is_file(), 'USB bring-up archive missing: ' + usb_script)
+    ld = switches.get('XNU_EXTRA_LD_ARCHIVES', '')
+    require('build/link-stubs/libLinkStubs.a' in ld and 'build/usbdebug/libUsbDebug.a' in ld,
+            'USB bring-up archives not linked by CONFIG_XNU_EXTRA_LD_ARCHIVES')
     require(config['payload']['adt']['chip_id'] == '0x164' and
             config['payload']['adt']['unique_chip_id'] == 'required', 'Local NIO identity contract missing')
     require(not config['qualification']['runtime_qualified'] and

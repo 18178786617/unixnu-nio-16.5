@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-11-30 15:58 GMT+8",
-  "headline": "USB CDC调试驱动已移植到8796构建链(本地静态验证通过)，待CI真实编译；此前首次取证内核已跑到XNU",
-  "blocker": "端口原因已定位并着手修复：8796 CI内核无UsbDebug符号。本轮把build-link-stubs.py+build-usb-debug.py加入新库，defconfig加CONFIG_XNU_EXTRA_LD_ARCHIVES。本地TOML/Python/源码依赖验证过，但8796头文件ABI只能由CI macOS/Xcode真实编译验证。CI失败将读真实错误整改。",
+  "updated": "2026-11-30 16:04 GMT+8",
+  "headline": "run-4 CI失败(Unexpected archive plan审计基线)，已按真实错误整改审计基线+新增真实链接断言，待SSH重推run-5",
+  "blocker": "run-4(46378004319)失败真实错误=iOS16 TARGET AUDIT FAILED: Unexpected archive plan：check-ios16-target.py第43行硬编码5项archives，新增USB两项后审计拒绝。整改=更新期望列表为7项+断言两脚本真实存在+断言CONFIG_XNU_EXTRA_LD_ARCHIVES真实force-load两个archive(不放宽门禁)。本地模拟验证通过，待CI真实编译。",
   "identity": {
     "设备": "Motorola Edge S / NIO",
     "系统": "iPhone X · 16.5 / 20F66",
@@ -229,6 +229,14 @@
     {
       "time": "15:58",
       "text": "用户选移植USB+CI重编。已将link-stubs/usb-debug两脚本加入新库scripts，board.toml archives加两项，defconfig加CONFIG_XNU_EXTRA_LD_ARCHIVES链接libUsbDebug.a；本地TOML/Python/源码依赖静态验证通过，待SSH推CI真实编译。"
+    },
+    {
+      "time": "16:02",
+      "text": "SSH取回run-4(candidate_present=false,build_result=failure)。读logs.tar.gz真实错误=Unexpected archive plan审计基线未更新。"
+    },
+    {
+      "time": "16:04",
+      "text": "整改：check-ios16-target.py archives期望列表加build-link-stubs.py/build-usb-debug.py，并新增真实断言(两脚本存在+LD_ARCHIVES force-load两archive)，本地模拟通过，待SSH推run-5。"
     }
   ]
 }
