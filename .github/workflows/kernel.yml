@@ -22,7 +22,7 @@ on:
         description: macOS image (host architecture does not change the arm64 target)
         type: choice
         options: [macos-26, macos-15, macos-15-intel]
-        default: macos-26
+        default: macos-15
 
 permissions:
   contents: write
@@ -45,7 +45,7 @@ env:
 
 jobs:
   kernel:
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 180
     env:
       UNIXNU_DEVICE: ${{ github.workspace }}/device

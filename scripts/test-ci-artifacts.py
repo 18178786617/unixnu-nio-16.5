@@ -47,6 +47,8 @@ for name, paths in uploads:
 
 if 'options: [macos-26, macos-15, macos-15-intel]' not in text:
     errors.append('workflow_dispatch must expose arm64 macos-15 runner')
+if 'default: macos-15' not in text or "runs-on: ${{ inputs.runner || 'macos-15' }}" not in text:
+    errors.append('push-triggered build must default to arm64 macos-15')
 
 publish = PUBLISH.read_text(encoding='utf-8')
 if "'ci-result'" not in publish or 'refs/heads/ci-results/run-' not in publish:
