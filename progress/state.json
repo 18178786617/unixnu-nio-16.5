@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-12-01 00:05 GMT+8",
-  "headline": "run15/run16已真实失败(同一链接错误：5个基类虚方法未绑定)；根因=owned-only绑定漏掉内核text槽；已改全槽绑定，本地门禁全过，单提交单CI待触发",
+  "updated": "2026-12-01 00:38 GMT+8",
+  "headline": "run17(d25ed4d)真实失败：ld 162 duplicate symbols——全槽绑定误绑IOService/IORegistryEntry祖先类方法；已改为只绑IOBlockStorageDevice自身方法，本地门禁全过，单提交单CI待触发",
   "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773是CRLF/LF存储头哈希失配已修；run-12/46416412398 source b8a0a15真实终态failure、candidate_present=false，完整日志已取回。首个真实错误在archive-06-build-nio-ufs.log：NioUfs.cpp第2035/2041/2042/2046-2048行引用kJ716fSkipSetupPlists与kNioChinesePreferences未定义；根因是NioSkipSetupData.h的include被包在#if NATIVE_VERIFIED_BLOCK块内，而本目标未定义该宏、使用常量的j716f_skip_setup_plist()却无条件编译。已把include移到条件块外(verified_root类型仍门禁)；zig最小复现-Werror编译rc=0，常量可见无unused告警。此前'取回慢'根因是logs.tar.gz解压后kernel-bootstrap.log达325MB(压缩24MB)、链路约45KB/s，非SSH/密钥问题。照片实测failed to get mix-n-match policy:2栈落AppleImage4；run-13进步：NioUfs驱动-Werror编译已过(archive-06 audit passed)，新失败在最终链接：NativeUfsBlock依赖IOBlockStorageDevice基类符号(gMetaClass/vtable/虚函数)未定义，因手造XNU无Apple IOStorageFamily kext。修复：按官方build-sheng-source-storage.py同法，把固定IOStorageFamily-302.120.1.0.1的IOBlockStorageDevice.cpp(sha91391448…)编进libNioUfs.a，本地门禁全过待run-14。另改进collect-ci-result.py发布build-console.log与first-error.txt小文件，以后失败秒取不再下载28MB。UFS控制器/DMA/块读取/挂根未实机验证；USB暂停。",
   "latest_runtime_evidence": {
     "time": "2026-11-30 23:16 GMT+8",
@@ -466,6 +466,14 @@
     {
       "time": "00:05",
       "text": "用户明确两条规则：(1)15/16都失败已确认；(2)一次只发一个CI。取回ci-results/run-15-46450922250-a1与run-16-46451449594-a1的inputs.json+first-error.txt+build-console.log，两者build_result=failure、candidate_present=false，真实错误完全一致：Undefined symbols arm64 —— IOBlockStorageDevice的requestIdle()/setProperties(OSObject*)/doGetProvisionStatus(...)/doUnmap(...)/getProperty(OSSymbol const*) const，全部referenced from vtable for NativeUfsBlock in libShengUfs.a[2](NioUfs.o)，ld符号未找到。根因：上次PIN绑定只遍历kext-owned的14个槽，而这5个基类方法的原始实现地址在构建内核__TEXT_EXEC段(0xfffffff0077xxxxx)，20F66的vtable布局与旧仓库17.7不同(17.7这些槽在kext内)，照搬owned-only过滤就漏绑；旧仓库driver没暴露是其pin布局不同。修复：build-nio-ufs.py改为遍历全部190槽，对每个非pure-virtual、非零地址的符号都绑定绝对地址(与脚本docstring的resolve every inherited entry一致)，reference.o仍不入archive故不会duplicate class；build-report新增inherited_entries_bound/base_methods_bound审计字段；门禁新增断言强制全槽绑定并核对5个方法名在pinned基类源码内。本地py_compile、UFS门禁、72补丁259hunk、源码快照204文件、diff --check全部通过。后台等待脚本(NIO代理)持续502/404/RemoteDisconnected，非CI问题，已停止依赖，改直接SSH取结果分支。下一步：仅提交一个commit、推一次main、只触发一个CI，取真实终态；成功核SHA后单包上机。"
+    },
+    {
+      "time": "00:07",
+      "text": "单提交d25ed4dfec9576b8b3dd6fcc20426b8a745c32a2(3文件：build-nio-ufs.py全槽绑定、test-ufs-bringup.py门禁、state.json)经原SSH推送main，git ls-remote确认远端逐字一致，只推一次只触发一条CI。GitHub Actions API确认：run15/46450922250=completed/failure、run16/46451449594=completed/failure、run14=success；本次唯一有效CI为run17/46459776486(head=d25ed4d，created 16:15:30Z，queued)。未下载大日志、未上机。等run17真实终态：失败取first-error.txt继续整改(仍单CI)，成功核源码SHA/内核SHA/candidate-audit后做单包UFS RAM上机。"
+    },
+    {
+      "time": "00:38",
+      "text": "用户反馈run17失败，GitHub Actions API确认run17/46459776486=completed/failure(head=d25ed4d)。取回ci-results/run-17-46459776486-a1的inputs.json+first-error.txt+build-console.log：build_result=failure、candidate_present=false，真实错误从run15/16的5个undefined变为ld: 162 duplicate symbols，全部来自libShengUfs.a[3](original-bindings.o)与内核iokit/DEVELOPMENT/IORegistryEntry.cpo、IOService.cpo、IOServicePM.cpo重复定义，示例符号IORegistryEntry::setName/setPropertyTable/setProperty/attachToChild、IOService::copyClientWithCategory/compareProperty/maxCapabilityForDomainState。根因：上次把绑定从owned-only改成遍历全部190槽，把IOBlockStorageDevice vtable里继承的IOService/IORegistryEntry/OSObject方法也做成绝对别名，而它们已由XNU内核.cpo定义；20F66 vtable 190槽中只有14个槽在kext text内，其余大量槽指向内核text且属于祖先类。修复：build-nio-ufs.py只绑定mangled名以__ZN20IOBlockStorageDevice或__ZNK20IOBlockStorageDevice开头的符号(覆盖run15/16那5个基类方法，排除祖先类)，新增base_class_slots_bound/ancestor_slots_excluded审计字段；门禁断言同步改为检查类名边界。本地py_compile、UFS门禁、72补丁259hunk、源码快照204文件、diff --check全过。下一步仅提交一个commit、推一次main、只触发一个CI，取真实终态后再上机。"
     }
   ]
 }

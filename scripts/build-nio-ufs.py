@@ -239,25 +239,33 @@ def main():
     }
     owned = [index for index, value in enumerate(slots)
              if text_va <= value < text_va + text_size]
-    # Every inherited virtual entry must resolve, not just the kext-owned
-    # slots. run-15/run-16 failed to link because NativeUfsBlock's own vtable
-    # references base methods (requestIdle, setProperties, doGetProvisionStatus,
-    # doUnmap, getProperty) whose original implementations address into the
-    # kernel text, not into the kext's __TEXT_EXEC. The 17.7 pin had those
-    # slots inside the kext, so the owned-only filter worked there; the 20F66
-    # prelink layout does not. Bind all 190 relocated names to their measured
-    # donor addresses. The reference object is still never archived, so no
-    # duplicate OSMetaClass registration can occur.
+    # run-15/run-16: an owned-only subset left five base methods undefined
+    # (NativeUfsBlock's vtable referenced requestIdle, setProperties,
+    # doGetProvisionStatus, doUnmap and getProperty, whose donor slots point
+    # into kernel text rather than the kext's __TEXT_EXEC). run-17: binding
+    # *every* slot fixed those, but produced 162 duplicate symbols because a
+    # 190-slot IOBlockStorageDevice vtable also lists inherited IOService /
+    # IORegistryEntry / OSObject methods, which XNU already defines in its own
+    # .cpo objects. The correct boundary is the class that actually lives in
+    # IOStorageFamily: bind only symbols declared by IOBlockStorageDevice.
+    # Ancestor entries are inherited by the subclass directly from the kernel
+    # objects and must not be aliased here. The reference object is still never
+    # archived, so no duplicate OSMetaClass registration can occur.
+    owned_prefixes = ('__ZN' + MANGLED, '__ZNK' + MANGLED)
+    bound_indices = []
     for index in range(SLOTS):
         if index in pin['abstract_destructor_slots']:
             continue
         name = names[index]
         if not name or name == PURE_VIRTUAL:
             continue
+        if not name.startswith(owned_prefixes):
+            continue
         addr = slots[index]
         if addr == 0:
             continue
         bindings.setdefault(name, addr)
+        bound_indices.append(index)
     for symbol in (CONSTRUCTOR + '1EPK11OSMetaClass', CONSTRUCTOR + '2EPK11OSMetaClass'):
         bindings.setdefault(symbol, int(pin['protected_constructor'], 16))
     if VTABLE not in bindings or METACLASS not in bindings:
@@ -312,6 +320,9 @@ def main():
         'reference_source_sha256': sha(base), 'reference_object_sha256': sha(reference),
         'reference_vtable_slots': SLOTS, 'prelink_bindings': len(bindings),
         'kext_owned_slots': len(owned),
+        'base_class_slots_bound': bound_indices,
+        'ancestor_slots_excluded': [index for index in range(SLOTS)
+                                    if index not in bound_indices],
         'inherited_entries_bound': sorted(bindings),
         'base_methods_bound': sorted(name for name in bindings
                                      if name.startswith('__Z') and CLASS in name),
