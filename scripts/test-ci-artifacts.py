@@ -45,6 +45,9 @@ for name, paths in uploads:
         if 'kernel.macho' in paths:
             errors.append('logs artifact must not contain kernel.macho')
 
+if 'options: [macos-26, macos-15, macos-15-intel]' not in text:
+    errors.append('workflow_dispatch must expose arm64 macos-15 runner')
+
 publish = PUBLISH.read_text(encoding='utf-8')
 if "'ci-result'" not in publish or 'refs/heads/ci-results/run-' not in publish:
     errors.append('complete immutable result branch publication was removed')
