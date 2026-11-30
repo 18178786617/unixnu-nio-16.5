@@ -121,8 +121,8 @@ jobs:
         run: |
           set -euo pipefail
           ./unixnu ipsw fetch KernelCache --local-module "driver:ArmCpu=$ARMCPU_SOURCE" 2>&1 | tee ../out/ci/donor.log
-          python3 ../device/scripts/check-ios16-target.py --framework . --donor ../out/ipsw/20F66/kernelcache.decompressed --output ../out/ci/target-audit.json
-          python3 ../device/scripts/test-ios16-target.py --framework . --donor ../out/ipsw/20F66/kernelcache.decompressed
+          python3 ../device/scripts/check-ios16-target.py --framework . --donor ../out/ipsw/20F66/kernelcache.decompressed --output ../out/ci/target-audit.json 2>&1 | tee ../out/ci/target-audit.log
+          python3 ../device/scripts/test-ios16-target.py --framework . --donor ../out/ipsw/20F66/kernelcache.decompressed 2>&1 | tee ../out/ci/target-tests.log
       - name: Build once and verify the resulting kernel
         working-directory: framework
         env:
@@ -130,7 +130,7 @@ jobs:
         run: |
           set -euo pipefail
           ./unixnu build kernel --local-module "driver:ArmCpu=$ARMCPU_SOURCE" 2>&1 | tee ../out/ci/build-console.log
-          python3 ../device/scripts/check-ios16-target.py --framework . --donor ../out/ipsw/20F66/kernelcache.decompressed --kernel ../out/nio/ios-16.5-20F66/nio/kernel/kernel.macho --output ../out/ci/candidate-audit.json
+          python3 ../device/scripts/check-ios16-target.py --framework . --donor ../out/ipsw/20F66/kernelcache.decompressed --kernel ../out/nio/ios-16.5-20F66/nio/kernel/kernel.macho --output ../out/ci/candidate-audit.json 2>&1 | tee ../out/ci/candidate-audit.log
       - name: Collect exact-source result and complete diagnostics
         if: ${{ !cancelled() }}
         env:

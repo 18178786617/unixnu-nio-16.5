@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-11-30 12:19 GMT+8",
-  "headline": "源码、70项补丁与CI本地预检已通过，准备首轮推送",
+  "updated": "2026-11-30 13:21 GMT+8",
+  "headline": "首轮整改完成本地验证，准备SSH单轮推送",
   "blocker": "当前仅为源码与预链接资格阶段。20F66存储、显示、HID、AES接口及root/Data尚待适配；全RAM和128GB永久存储未验收，不能拿新内核搭旧892根直接上机。",
   "identity": {
     "设备": "Motorola Edge S / NIO",
@@ -13,7 +13,9 @@
     "补丁": "70项 · 干净8796顺序验证",
     "传输": "沿用原SSH认证",
     "手机状态": "安卓boot_completed=1，未写分区",
-    "实机结论": "iOS16.5尚未上机"
+    "实机结论": "iOS16.5尚未上机",
+    "新库源码": "5c22c508 · 独立main",
+    "当前CI": "#1 · 46353268723 · failure / 无合格产物"
   },
   "phases": [
     {
@@ -43,14 +45,15 @@
       "name": "整体迁移NIO源码，隔离旧接口与产物",
       "status": "done",
       "description": "保留UFS、显示、SPI触摸、USB及UEFI平台源码；旧ABI配方移入reference，仅启用已核基础组件。旧CI历史、系统镜像、密钥不入main。",
-      "evidence": "183项源码检查 · 无旧系统镜像或凭证"
+      "evidence": "184项源码 · 提交5c22c508 · 已删除旧21H461 ABI目录"
     },
     {
       "id": "ci",
       "name": "唯一CI：编译、预链接、核源与摘要",
-      "status": "todo",
-      "description": "首轮尚未推送/未启动，不显示假运行状态；成功或失败均保留当前源码对应的完整日志。",
-      "evidence": "等待提交并推送main"
+      "status": "failed",
+      "description": "固定结果6f14f786已读：首轮failure、candidate_present=false。先查完整日志、修复并复现对应本地验证，不直接重跑或连续推送。",
+      "evidence": "Run46353268723 · source5c22c508 · failure",
+      "url": "https://github.com/18178786617/unixnu-nio-16.5/actions/runs/46353268723"
     },
     {
       "id": "memory",
@@ -112,6 +115,38 @@
     {
       "time": "12:19",
       "text": "CI语法、官方status解析、错源产物拒绝与看板结构检查通过；待提交与新仓库首轮CI。"
+    },
+    {
+      "time": "12:27",
+      "text": "新main经原SSH推送完成；旧892未改动。正在确认实际Actions运行状态。"
+    },
+    {
+      "time": "12:33",
+      "text": "已读真实Actions页面：仅1轮CI，run46353268723正在运行，与首提交5c22c508匹配。"
+    },
+    {
+      "time": "12:57",
+      "text": "已核首轮failure/无合格产物；真实build-console到预链接结束并产89fb2ab5…，失败在随后候选审计，正取步骤异常；不直接重跑。"
+    },
+    {
+      "time": "13:12",
+      "text": "新仓库已删除reference/abi-21H461；当前OS profile与构建目录均为ios-16.5-20F66，不含iPadOS17.7活动目录。"
+    },
+    {
+      "time": "13:17",
+      "text": "首轮日志包经Git blob SHA1完整校验并解出：编译/prelink成功，失败点是随后候选审计；GitHub查询已改为仅SSH。"
+    },
+    {
+      "time": "13:17",
+      "text": "SSH结果日志完整校验：编译与预链接成功，候选审计失败；正在核版本符号条件。"
+    },
+    {
+      "time": "13:17",
+      "text": "完整日志确认预链接产出56,455,168B候选；真实版本串无xnu标签，审计需改。"
+    },
+    {
+      "time": "13:21",
+      "text": "版本标签补丁70/70真实应用、候选审计12项拒绝控制通过；GitHub操作只走SSH。"
     }
   ]
 }

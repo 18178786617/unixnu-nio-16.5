@@ -1,3 +1,16 @@
+diff --git a/config/version.c b/config/version.c
+--- a/config/version.c
++++ b/config/version.c
+@@ -35,7 +35,7 @@ VERSION_TEMPLATE
+ 
+ #include <libkern/version.h>
+ 
+ // for what(1):
+-const char __kernelVersionString[] __attribute__((used)) = "@(#)VERSION: " OSTYPE " Kernel Version ###KERNEL_VERSION_LONG###: ###KERNEL_BUILD_DATE###; ###KERNEL_BUILDER###:###KERNEL_BUILD_OBJROOT###";
+-const char version[] = OSTYPE " Kernel Version ###KERNEL_VERSION_LONG###: ###KERNEL_BUILD_DATE###; ###KERNEL_BUILDER###:###KERNEL_BUILD_OBJROOT###";
++const char __kernelVersionString[] __attribute__((used)) = "@(#)VERSION: " OSTYPE " Kernel Version ###KERNEL_VERSION_LONG### (xnu-8796.101.5): ###KERNEL_BUILD_DATE###; ###KERNEL_BUILDER###:###KERNEL_BUILD_OBJROOT###";
++const char version[] = OSTYPE " Kernel Version ###KERNEL_VERSION_LONG### (xnu-8796.101.5): ###KERNEL_BUILD_DATE###; ###KERNEL_BUILDER###:###KERNEL_BUILD_OBJROOT###";
+ const int  version_major = VERSION_MAJOR;
 diff --git a/osfmk/kern/kalloc.c b/osfmk/kern/kalloc.c
 index e08348b..671469d 100644
 --- a/osfmk/kern/kalloc.c

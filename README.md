@@ -29,7 +29,7 @@ Apple 原供体报告 `8796.122.4 / Darwin 22.5.0`，用户指定的公开源码
 - `board.toml`、`feeds.toml`、`configs/`、`os-profiles/ios-16.5-20F66/`：唯一启用的目标。
 - `patches/xnu-8796/`：70 项按原顺序重基的基础/SoC/预链接补丁。不导入旧 235 项实验链。
 - `drivers/NioUfs/`、`package/`：保留 NIO 的 UFS、A650、实体 SPI 触摸与 USB 实现；尚未通过 20F66 ABI 迁移的部分不进入当前归档计划。
-- `reference/abi-21H461/`：明确隔离的旧构建配方/ABI 表，不作为新目标默认值。该目录按来源分类保存，不表示其中每个文件都只适用于一个版本。
+- 旧 `reference/abi-21H461/` 已从新仓库移除；iPadOS 21H461 的绝对地址与配方仅保留在旧仓库的历史记录中，不进入本目标目录。
 - `firmware/nioPkg/`：NIO UEFI 平台源码。排除生成的 PayloadBlob、PayloadVolumeBlob；完整 Mu-Silicium 依赖和新系统负载仍需构建。
 - `migration-provenance.json`：源仓库、源提交、文件摘要和排除项；不把旧提交历史、CI 结果分支混入新 main。
 - `progress/state.json`、`tools/render-progress.py`：中文施工看板的数据及生成器。

@@ -15,7 +15,8 @@
     "235-patch historical experiments",
     "SSH keys and personal logs",
     "generated UEFI PayloadBlob/PayloadVolumeBlob C arrays",
-    "vendor firmware data arrays (kept external)"
+    "vendor firmware data arrays (kept external)",
+    "reference/abi-21H461 legacy directory and iPadOS17.7 absolute ABI recipes"
   ],
   "copied_files": [
     {
@@ -269,64 +270,14 @@
       "sha256": "520ecc65f67c7cc51d6892df4c19d901639cc2a760d6cba554291a06ec8f6a5c"
     },
     {
-      "path": "reference/abi-21H461/package/unixnu.toml",
-      "source": "package/unixnu.toml",
-      "sha256": "970bba0aafc3a07eb51cb7f19e8f3f43d9377eebd01518caeac5e009757efdf7"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/build-adreno650.py",
-      "source": "scripts/build-adreno650.py",
-      "sha256": "81584594fabe381271312430bf7df385f74d27340776611da931026b9aebc066"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/build-gop-legacy-display.py",
-      "source": "scripts/build-gop-legacy-display.py",
-      "sha256": "6f18f2d52b8b092c3beb20ba1f4f254246cefc71af9ddf95a332894d6294d91a"
-    },
-    {
       "path": "scripts/build-libpthread-kernel.py",
       "source": "scripts/build-libpthread-kernel.py",
       "sha256": "36583b291553e0de3eefb77d2f56a85559c6fc387d72d12de3b073edb5f1d95f"
     },
     {
-      "path": "reference/abi-21H461/scripts/build-link-stubs.py",
-      "source": "scripts/build-link-stubs.py",
-      "sha256": "88318bb596d6e4a75b137941a083b2733df867d51a196518f54df09291923f7e"
-    },
-    {
       "path": "scripts/build-nio-armcpu.py",
       "source": "scripts/build-nio-armcpu.py",
       "sha256": "f97259720a4f6337cc8482eb93e6a4c018db0c2186e0714a7208162af33e5abc"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/build-nio-ufs-archive.py",
-      "source": "scripts/build-nio-ufs-archive.py",
-      "sha256": "794c5a58ce30162568f3c490bbc611ff356ba58a64ac6baabae41445b885ee43"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/build-storage-bindings.py",
-      "source": "scripts/build-storage-bindings.py",
-      "sha256": "a9cde50659e35a862424c2103ff2273ca52379f17c5e083266433d077db7725d"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/build-usb-debug.py",
-      "source": "scripts/build-usb-debug.py",
-      "sha256": "f064279da7a568f74e3f7309be404567b69949054a8d1f0a042421e93af5ebdb"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/build-verified-root.py",
-      "source": "scripts/build-verified-root.py",
-      "sha256": "27ebca490514947029d611ec5c0999a6594b8869c24389d568da22512f4e3b20"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/check-driver-order.py",
-      "source": "scripts/check-driver-order.py",
-      "sha256": "7dadd0c5d3d56a1ddef8be18847e1c9d23b4e9480730ea113db1014a450db980"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/check-packaging-inputs.sh",
-      "source": "scripts/check-packaging-inputs.sh",
-      "sha256": "e2ad343e4dd51500de9e5af040049ee3c42a50610e1d9e920059526a7936b9f1"
     },
     {
       "path": "scripts/check-series.py",
@@ -339,29 +290,9 @@
       "sha256": "e239d08747da2b5b513ca360467b3558ef7886685d85b07d351692239017debb"
     },
     {
-      "path": "reference/abi-21H461/scripts/gop-abi.json",
-      "source": "scripts/gop-abi.json",
-      "sha256": "90f738d11f1e111d55347cfbff42b9c637e1d9dc3a6be0179c81a456cca4945a"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/install-console-blob.py",
-      "source": "scripts/install-console-blob.py",
-      "sha256": "dc9434d1013fa9f0e0a068b12e587ba7caec81ccdf6d8cc6a0fa4f583baa52ab"
-    },
-    {
       "path": "scripts/make-nio-adt.py",
       "source": "scripts/make-nio-adt.py",
       "sha256": "ca52bb6e125b4d68bf850d2e240f1068de8b79578169c949e60fa13f1a96afbb"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/make-qemu-adt.py",
-      "source": "scripts/make-qemu-adt.py",
-      "sha256": "e886aed50cbfc772c040ca0bed99a23743523cac001308c4fdedf6bafe96c3a4"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/merge-kernel-args.py",
-      "source": "scripts/merge-kernel-args.py",
-      "sha256": "32c19cebad6c8e5945c76818802fe6c9de2ea1ccd91cd7f5b19ed99d91a6e02e"
     },
     {
       "path": "scripts/nio_adt.py",
@@ -369,34 +300,9 @@
       "sha256": "603c1bd2d3132ec720b38c60e3e8e6cebb86c12a2a5d660bb01f92e71220224d"
     },
     {
-      "path": "reference/abi-21H461/scripts/package.sh",
-      "source": "scripts/package.sh",
-      "sha256": "f7b8e3ea043058b9c61d5b45c32b8e7669a85737c89d55d404957c3b43ec4aab"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/pin-prelink-storage.py",
-      "source": "scripts/pin-prelink-storage.py",
-      "sha256": "2e0844d5c48b893a97c9bbc2bfef94130f450956063ede423d80bbc617642034"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/prelink-storage-bindings.json",
-      "source": "scripts/prelink-storage-bindings.json",
-      "sha256": "5b8150b6de1aae1375ef39a2849cd47627f51809a9f9edfce9dbd7f8c8709174"
-    },
-    {
       "path": "scripts/read-console.py",
       "source": "scripts/read-console.py",
       "sha256": "de6d48a47635e2d822b621bfb518e7c323d31c6e9e9813083ffc7c61d6c371ea"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/reference/pthread-shims-10063.h",
-      "source": "scripts/reference/pthread-shims-10063.h",
-      "sha256": "73b96fa8b585bcc1e2261a2da59d92aac4cb6acbfdc1b2b4b23824881e0e27a5"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/xnu-kernel-symbols.txt",
-      "source": "scripts/xnu-kernel-symbols.txt",
-      "sha256": "c59145f3e29c461c384a743b4c67f2d374120562599ee46e6fdca5e3bf53dc38"
     },
     {
       "path": "scripts/check-ios16-target.py",
@@ -764,7 +670,7 @@
       "sha256": "9a4f23e4553d03c42f756acb60d1f1a5303b2f0c04359a2e98532ac579189076"
     }
   ],
-  "updated_at": "2026-11-30T12:25:48.006516+08:00",
+  "updated_at": "2026-11-30T13:22:22.177114+08:00",
   "import_snapshot_basis": "source_commit plus audited local ios16 migration delta; current source hashes below",
   "current_source_files": [
     {
@@ -773,7 +679,7 @@
     },
     {
       "path": ".github/workflows/kernel.yml",
-      "sha256": "9557aa1879869b75598af8fa5b74020b17736b8721f646c321b46822519ca17f"
+      "sha256": "f9d3cb0f297f0d2e67479e4225f22f3066f4d1e116c1fa9613404b24e5248fba"
     },
     {
       "path": ".gitignore",
@@ -781,7 +687,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "72b267b3c088d2cbb265c5b5cfc822e325ced9a1699a1105c70363abbc6e3257"
+      "sha256": "6fcd9b42e80f7c26abc74d0abd1c178477e11d3ec77c1ef2b4734f41853078b8"
     },
     {
       "path": "board.toml",
@@ -966,6 +872,10 @@
     {
       "path": "licenses/UniXNU-BSD-2-Clause-Patent.txt",
       "sha256": "5b1d3d911103cb0f41641ec0964c5ac1f7e229f57aa072b6ac38bae913a1307b"
+    },
+    {
+      "path": "migration-provenance.json",
+      "sha256": "6696461246fa1e4f4d2591e028ecd8035805390729b14b498552d6f9342e94ad"
     },
     {
       "path": "os-profiles/ios-16.5-20F66/configs/ios.config",
@@ -1317,7 +1227,7 @@
     },
     {
       "path": "patches/xnu-8796/xnu-8796.101.5-sparse-index.patch",
-      "sha256": "8697e1abd5dfe006278ff66b93e4140eecd7e705518abb8485201ebabfa6eb65"
+      "sha256": "d7cdac723d5f289959a7a3c5819706118058aadee2a2091d36a2365ad5131447"
     },
     {
       "path": "patches/xnu-8796/zzw-native-adreno-sandbox-grant.patch",
@@ -1353,83 +1263,7 @@
     },
     {
       "path": "progress/state.json",
-      "sha256": "d037659e1786f9b4a1419c4c0c571511c4ca1cbac3e6d7b43fb0dd975fa50060"
-    },
-    {
-      "path": "reference/abi-21H461/package/unixnu.toml",
-      "sha256": "4fbc7715f82174890a6a0e3ee647e7b5bb2e9046b5bf76c1b2aa5dc54abfd0fc"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/build-adreno650.py",
-      "sha256": "81584594fabe381271312430bf7df385f74d27340776611da931026b9aebc066"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/build-gop-legacy-display.py",
-      "sha256": "6f18f2d52b8b092c3beb20ba1f4f254246cefc71af9ddf95a332894d6294d91a"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/build-link-stubs.py",
-      "sha256": "88318bb596d6e4a75b137941a083b2733df867d51a196518f54df09291923f7e"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/build-nio-ufs-archive.py",
-      "sha256": "794c5a58ce30162568f3c490bbc611ff356ba58a64ac6baabae41445b885ee43"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/build-storage-bindings.py",
-      "sha256": "a9cde50659e35a862424c2103ff2273ca52379f17c5e083266433d077db7725d"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/build-usb-debug.py",
-      "sha256": "f064279da7a568f74e3f7309be404567b69949054a8d1f0a042421e93af5ebdb"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/build-verified-root.py",
-      "sha256": "27ebca490514947029d611ec5c0999a6594b8869c24389d568da22512f4e3b20"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/check-driver-order.py",
-      "sha256": "7dadd0c5d3d56a1ddef8be18847e1c9d23b4e9480730ea113db1014a450db980"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/check-packaging-inputs.sh",
-      "sha256": "e2ad343e4dd51500de9e5af040049ee3c42a50610e1d9e920059526a7936b9f1"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/gop-abi.json",
-      "sha256": "90f738d11f1e111d55347cfbff42b9c637e1d9dc3a6be0179c81a456cca4945a"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/install-console-blob.py",
-      "sha256": "dc9434d1013fa9f0e0a068b12e587ba7caec81ccdf6d8cc6a0fa4f583baa52ab"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/make-qemu-adt.py",
-      "sha256": "e886aed50cbfc772c040ca0bed99a23743523cac001308c4fdedf6bafe96c3a4"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/merge-kernel-args.py",
-      "sha256": "32c19cebad6c8e5945c76818802fe6c9de2ea1ccd91cd7f5b19ed99d91a6e02e"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/package.sh",
-      "sha256": "f7b8e3ea043058b9c61d5b45c32b8e7669a85737c89d55d404957c3b43ec4aab"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/pin-prelink-storage.py",
-      "sha256": "2e0844d5c48b893a97c9bbc2bfef94130f450956063ede423d80bbc617642034"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/prelink-storage-bindings.json",
-      "sha256": "5b8150b6de1aae1375ef39a2849cd47627f51809a9f9edfce9dbd7f8c8709174"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/reference/pthread-shims-10063.h",
-      "sha256": "73b96fa8b585bcc1e2261a2da59d92aac4cb6acbfdc1b2b4b23824881e0e27a5"
-    },
-    {
-      "path": "reference/abi-21H461/scripts/xnu-kernel-symbols.txt",
-      "sha256": "e3de8c7d995b7cce22d80cfeaae3474f95e3805ad09ed42cf3bf793653becbac"
+      "sha256": "3cf56af1cea48c3474502a5fa7df0b97349f7b2e829a4549df5ddeb091e5efc7"
     },
     {
       "path": "scripts/build-libpthread-kernel.py",
@@ -1485,7 +1319,7 @@
     },
     {
       "path": "scripts/test-ios16-target.py",
-      "sha256": "dddb6ff70483fa8983b4a4e59e2b651b4fa0eb0756f31f1a91764da2fe3f30c7"
+      "sha256": "9069e341878cbe081be6a5c88be1793db2e9eac25afd8064b859a92e6831e6fd"
     },
     {
       "path": "source-lock.json",
@@ -1506,5 +1340,6 @@
     "official_config_parsed": true,
     "apple_os_and_systemos_sha384_matched": true,
     "runtime_qualified": false
-  }
+  },
+  "legacy_ipados_dir_removed": true
 }

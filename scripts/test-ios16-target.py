@@ -6,10 +6,59 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
+import tempfile
 
 DEVICE = Path(__file__).resolve().parents[1]
+
+
+def synthetic_kernel(version):
+    """Build a minimal ARM64 MH_EXECUTE with two exported constants for audit tests."""
+    header = struct.pack('<8I', 0xfeedfacf, 0x0100000c, 0, 2, 2, 96, 0, 0)
+    segment = struct.pack('<2I16s4Q4I', 0x19, 72, b'__TEXT\0' + b'\0' * 10,
+                          0xfffffff007000000, 0x2000, 0, 0x2000, 5, 5, 0, 0)
+    version_at = 0x1000
+    marker_at = 0x1100
+    symbol_at = 0x2000
+    string_at = 0x2100
+    names = b'\0_version\0_kalloc_sparse_prelink_index_version\0'
+    symtab = struct.pack('<6I', 0x2, 24, symbol_at, 2, string_at, len(names))
+    header_and_commands = header + segment + symtab
+    image = bytearray(0x3000)
+    image[:len(header_and_commands)] = header_and_commands
+    encoded = version.encode() + b'\0'
+    image[version_at:version_at + len(encoded)] = encoded
+    struct.pack_into('<I', image, marker_at, 1)
+    first = names.index(b'_version')
+    second = names.index(b'_kalloc_sparse_prelink_index_version')
+    image[symbol_at:symbol_at + 16] = struct.pack('<IBBHQ', first, 0x0f, 1, 0, 0xfffffff007000000 + version_at)
+    image[symbol_at + 16:symbol_at + 32] = struct.pack('<IBBHQ', second, 0x0f, 1, 0, 0xfffffff007000000 + marker_at)
+    image[string_at:string_at + len(names)] = names
+    return bytes(image)
+
+
+def candidate_controls(audit, framework, refused):
+    good = ('Darwin Kernel Version 22.4.0 (xnu-8796.101.5): '
+            'Mon Nov 30 04:35:45 UTC 2026; runner:ios-obj/DEVELOPMENT_ARM64_BCM2837')
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / 'kernel.macho'
+        path.write_bytes(synthetic_kernel(good))
+        result = audit.inspect_kernel(path, framework)
+        if result['sparse_prelink_marker'] != 1 or 'xnu-8796.101.5' not in result['version_symbol']:
+            raise AssertionError('Valid tagged candidate was not accepted')
+        for name, bad in (
+            ('candidate without source tag', good.replace(' (xnu-8796.101.5)', '')),
+            ('candidate without ARM64', good.replace('DEVELOPMENT_ARM64_BCM2837', 'DEVELOPMENT')),
+        ):
+            path.write_bytes(synthetic_kernel(bad))
+            try:
+                audit.inspect_kernel(path, framework)
+            except ValueError:
+                refused.append(name)
+            else:
+                raise AssertionError('Control was incorrectly accepted: ' + name)
 
 
 def load(name, path):
@@ -82,6 +131,7 @@ def main():
     if result.returncode != 3:
         raise AssertionError('Deployment guard did not fail closed: ' + result.stderr)
     refused.append('source-only deployment')
+    candidate_controls(audit, args.framework, refused)
     if args.armcpu:
         adapter = load('armcpu_adapter', DEVICE / 'scripts/build-nio-armcpu.py')
         original = args.armcpu.read_text()
