@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-11-30 16:04 GMT+8",
-  "headline": "run-4 CI失败(Unexpected archive plan审计基线)，已按真实错误整改审计基线+新增真实链接断言，待SSH重推run-5",
-  "blocker": "run-4(46378004319)失败真实错误=iOS16 TARGET AUDIT FAILED: Unexpected archive plan：check-ios16-target.py第43行硬编码5项archives，新增USB两项后审计拒绝。整改=更新期望列表为7项+断言两脚本真实存在+断言CONFIG_XNU_EXTRA_LD_ARCHIVES真实force-load两个archive(不放宽门禁)。本地模拟验证通过，待CI真实编译。",
+  "updated": "2026-11-30 16:35 GMT+8",
+  "headline": "run-5：USB两archive编译成功(PASS)，但内核链接缺113个诊断符号；已自动生成weak stub全覆盖，待CI run-6验证",
+  "blocker": "run-5(46378550955)真实错误：archive-06 link-stubs PASS、archive-07 usb-debug PASS(2 objects+symbols resolved，证明USB驱动在8796头文件下编译通过)，但最终内核链接undefined 113个诊断符号(USB状态命令引用GPU/touch/HID/swap counters，新库全关这些组件)。整改=从UsbDebugCdc.cpp的weak_import声明自动生成111个weak定义(+2已存在)补进LinkStubs.c，静态核验113/113全覆盖，待CI真实链接。",
   "identity": {
     "设备": "Motorola Edge S / NIO",
     "系统": "iPhone X · 16.5 / 20F66",
@@ -237,6 +237,18 @@
     {
       "time": "16:04",
       "text": "整改：check-ios16-target.py archives期望列表加build-link-stubs.py/build-usb-debug.py，并新增真实断言(两脚本存在+LD_ARCHIVES force-load两archive)，本地模拟通过，待SSH推run-5。"
+    },
+    {
+      "time": "16:28",
+      "text": "用户质问CI问题。明确答复：真屏=内核首次跑到XNU但卡AMFI mix-n-match；run-4审计基线已修；run-5待查。"
+    },
+    {
+      "time": "16:30",
+      "text": "取回run-5完整日志(28MB)：USB两archive编译PASS(8796头文件下OK)，内核链接undefined 113个诊断符号。"
+    },
+    {
+      "time": "16:35",
+      "text": "从UsbDebugCdc.cpp weak_import声明自动生成111个weak stub补进LinkStubs.c，静态核验113/113 undefined全覆盖，清理weak_import残留，待推CI run-6。"
     }
   ]
 }

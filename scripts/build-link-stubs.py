@@ -97,7 +97,11 @@ subprocess.run(['xcrun', 'ar', 'rcs', str(archive), str(obj)], check=True)
 # The archive has to answer for every name the kernel link asks of it, and answer with a
 # definition: an undefined symbol in here would move the failure back to the kernel link.
 REQUIRED = ['_boot_log_export_put', '_native_gop_handoff_call', '_native_gop_handoff_memory',
-            '_native_gpu_dcvs', '_native_pmap_user_mappings', '_qcom_usb_debug_write']
+            '_native_gpu_dcvs', '_native_pmap_user_mappings', '_qcom_usb_debug_write',
+            # USB CDC console status counters (run-5 kernel link found these
+            # undefined). No GPU addon / skip-setup component here, so the
+            # zero/failed answers live in LinkStubs.c.
+            '_native_gpu_addon_failed', '_nio_skip_setup_failed']
 # When a display component is selected, its NativeGOPPresenter archive defines
 # the hand-off pair itself and LinkStubs.c compiles them out (#if above).  The
 # kernel link then gets them from that archive, so they must not be required

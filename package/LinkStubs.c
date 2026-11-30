@@ -269,3 +269,127 @@ __attribute__((weak)) volatile unsigned native_ufs_dpu_state;
 __attribute__((weak)) uintptr_t native_ufs_smmu_base(void) { return 0; }
 __attribute__((weak)) int qcom_usb_debug_register_framebuffer(const void *fb) { (void)fb; return 0; }
 __attribute__((weak)) void sheng_cpufreq_probe(void) {}
+
+// 2026-11-30: the USB CDC console's status command reads these two counters
+// too. This board selects no GPU addon and no j716f skip-setup path, so a
+// zero/failed value is the truthful answer. Without definitions the static
+// kernel link refuses the weak_import references (run-5: undefined
+// _native_gpu_addon_failed / _nio_skip_setup_failed).
+__attribute__((weak)) volatile int native_gpu_addon_failed;
+__attribute__((weak)) volatile unsigned nio_skip_setup_failed;
+
+// 2026-11-30: weak answers for the USB CDC console status counters.
+// This board selects no GPU/touch/HID/swap/display addon components, so
+// zero/empty is the truthful value. Generated from UsbDebugCdc.cpp
+// weak_import declarations; all names the run-5 kernel link asked for.
+__attribute__((weak)) struct nio_metal_client_usb native_adreno_client_log[16];
+__attribute__((weak)) struct nio_metal_text_usb native_adreno_client_text[8];
+__attribute__((weak)) struct nio_metal_asker_usb native_adreno_metal_askers[12];
+__attribute__((weak)) struct nio_metal_diag_usb native_adreno_metal_diag;
+__attribute__((weak)) struct nio_metal_open_usb native_adreno_open_log[16];
+__attribute__((weak)) volatile uint32_t native_adreno_open_log_count;
+__attribute__((weak)) volatile uint64_t native_data_persist_errors;
+__attribute__((weak)) volatile uint32_t native_data_persist_header;
+__attribute__((weak)) volatile uint64_t native_data_persist_loaded;
+__attribute__((weak)) volatile uint64_t native_data_persist_pages;
+__attribute__((weak)) volatile uint64_t native_data_persist_present;
+__attribute__((weak)) volatile uint32_t native_data_persist_state;
+__attribute__((weak)) volatile uint64_t native_data_persist_writes;
+__attribute__((weak)) volatile int native_gpu_addon2_stage;
+__attribute__((weak)) volatile int native_gpu_addon2_status;
+__attribute__((weak)) volatile int native_gpu_addon3_stage;
+__attribute__((weak)) volatile int native_gpu_addon3_status;
+__attribute__((weak)) volatile int native_gpu_addon_error;
+__attribute__((weak)) volatile int native_gpu_addon_files;
+__attribute__((weak)) volatile int native_gpu_addon_same;
+__attribute__((weak)) volatile int native_gpu_addon_stage;
+__attribute__((weak)) volatile int native_gpu_addon_status;
+__attribute__((weak)) volatile int native_gpu_addon_written;
+__attribute__((weak)) volatile uint32_t native_legacy_attach_result;
+__attribute__((weak)) volatile uint32_t native_legacy_backlight_found;
+__attribute__((weak)) volatile uint32_t native_legacy_client_calls;
+__attribute__((weak)) char native_legacy_client_class[64];
+__attribute__((weak)) volatile int native_legacy_client_pid;
+__attribute__((weak)) volatile uint32_t native_legacy_copy_n;
+__attribute__((weak)) volatile uint32_t native_legacy_dt_attached;
+__attribute__((weak)) volatile uint32_t native_legacy_frame_count;
+__attribute__((weak)) volatile uint64_t native_legacy_guard_caller;
+__attribute__((weak)) volatile uint64_t native_legacy_guard_object;
+__attribute__((weak)) volatile uint32_t native_legacy_guard_slot;
+__attribute__((weak)) volatile uint32_t native_legacy_init_result;
+__attribute__((weak)) volatile int native_legacy_meta_status;
+__attribute__((weak)) volatile uint32_t native_legacy_object_size;
+__attribute__((weak)) volatile uint32_t native_legacy_parent_match;
+__attribute__((weak)) volatile uint32_t native_legacy_pm_calls;
+__attribute__((weak)) volatile uint32_t native_legacy_pm_ordinal;
+__attribute__((weak)) volatile uint32_t native_legacy_pm_stage;
+__attribute__((weak)) volatile int native_legacy_pm_status;
+__attribute__((weak)) volatile uint32_t native_legacy_prepare_calls;
+__attribute__((weak)) volatile uint32_t native_legacy_prepare_failures;
+__attribute__((weak)) volatile uint32_t native_legacy_probe_match;
+__attribute__((weak)) char native_legacy_properties[4096];
+__attribute__((weak)) volatile uint32_t native_legacy_properties_length;
+__attribute__((weak)) char native_legacy_reg_class[64];
+__attribute__((weak)) char native_legacy_reg_name[64];
+__attribute__((weak)) char native_legacy_reg_path[160];
+__attribute__((weak)) volatile uint32_t native_legacy_registration_calls;
+__attribute__((weak)) char native_legacy_rej_class[32];
+__attribute__((weak)) volatile uint32_t native_legacy_rej_size[2];
+__attribute__((weak)) volatile uint64_t native_legacy_rej_surface[7];
+__attribute__((weak)) volatile uint32_t native_legacy_released;
+__attribute__((weak)) volatile uint32_t native_legacy_start_result;
+__attribute__((weak)) volatile uint32_t native_legacy_surface_found;
+__attribute__((weak)) volatile int native_legacy_surface_status;
+__attribute__((weak)) volatile uint32_t native_legacy_swap_accepted_count;
+__attribute__((weak)) volatile uint32_t native_legacy_swap_rejected_count;
+__attribute__((weak)) volatile uint32_t native_legacy_swap_validation_calls;
+__attribute__((weak)) volatile uint32_t native_legacy_swap_validation_reason;
+__attribute__((weak)) volatile int native_legacy_transfer_status;
+__attribute__((weak)) volatile uint32_t native_legacy_unit_scale_calls;
+__attribute__((weak)) volatile int native_legacy_unit_scale_status;
+__attribute__((weak)) volatile uint64_t native_legacy_video_base;
+__attribute__((weak)) volatile int native_owner_cache_stage;
+__attribute__((weak)) volatile int native_owner_cache_status;
+__attribute__((weak)) volatile int native_owner_data_readonly;
+__attribute__((weak)) volatile int native_owner_data_stage;
+__attribute__((weak)) volatile int native_owner_data_status;
+__attribute__((weak)) volatile uint64_t native_ram_block_bytes;
+__attribute__((weak)) int native_ram_block_gpu_addon(const uint8_t **, uint64_t *) { return 0; }
+__attribute__((weak)) void native_ufs_progress_text(char *out, size_t size) {  }
+__attribute__((weak)) unsigned native_ufs_store_mode() { return 0; }
+__attribute__((weak)) volatile uint64_t nio_addon_handoff[12];
+__attribute__((weak)) volatile uint32_t nio_aks_calls;
+__attribute__((weak)) volatile uint32_t nio_aks_opens;
+__attribute__((weak)) void nio_data_vfs_report(char *, size_t) {  }
+__attribute__((weak)) void nio_desktop_process_report(char *, size_t) {  }
+__attribute__((weak)) struct nio_exit_rec_usb nio_exit_log[32];
+__attribute__((weak)) volatile uint32_t nio_exit_wr;
+__attribute__((weak)) volatile uint32_t nio_gpu_fallbacks;
+__attribute__((weak)) volatile int nio_gpu_last_status;
+__attribute__((weak)) volatile int nio_hid_event_status;
+__attribute__((weak)) volatile int nio_hid_family_status;
+__attribute__((weak)) volatile uint32_t nio_hid_stage;
+__attribute__((weak)) volatile uint32_t nio_keyevents_stage;
+__attribute__((weak)) volatile int nio_keyevents_status;
+__attribute__((weak)) void nio_nvt_matrix_report(char *, size_t, bool) {  }
+__attribute__((weak)) void nio_nvt_report(char *, size_t, bool) {  }
+__attribute__((weak)) void nio_nvt_select_read_profile(unsigned) {  }
+__attribute__((weak)) void nio_physical_hid_report(char *, size_t, bool) {  }
+__attribute__((weak)) void nio_service_handshake_report(char *, size_t) {  }
+__attribute__((weak)) void nio_service_user_pid_report(char *, size_t, unsigned) {  }
+__attribute__((weak)) void nio_service_user_refresh_report(char *, size_t) {  }
+__attribute__((weak)) void nio_service_user_report(char *, size_t) {  }
+__attribute__((weak)) void nio_service_wait_report(char *, size_t) {  }
+__attribute__((weak)) volatile unsigned nio_skip_setup_passes;
+__attribute__((weak)) volatile unsigned nio_skip_setup_written;
+__attribute__((weak)) volatile uint32_t nio_swap_count;
+__attribute__((weak)) volatile uint64_t nio_swap_first_submitted;
+__attribute__((weak)) volatile uint64_t nio_swap_last_done;
+__attribute__((weak)) volatile uint64_t nio_swap_last_submitted;
+__attribute__((weak)) void nio_touch_edge_report(char *, size_t) {  }
+__attribute__((weak)) void nio_touch_test_report(char *, size_t, bool) {  }
+__attribute__((weak)) void nio_touch_tree_report(char *, size_t) {  }
+__attribute__((weak)) void nio_virtual_home_report(char *, size_t, bool) {  }
+__attribute__((weak)) volatile uint64_t nio_vsync_events[6];
+__attribute__((weak)) volatile unsigned nio_vsync_hz;
+__attribute__((weak)) volatile uint64_t nio_xr_plane_records[14];
