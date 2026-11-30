@@ -1,0 +1,28 @@
+ld: 162 duplicate symbols
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+build-xnu-4k-baseline.sh: line 829: make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64 MACHINE_CONFIGS=BCM2837 KERNEL_CONFIGS=DEVELOPMENT ARCH_STRING_FOR_CURRENT_MACHINE_CONFIG="$XNU_ARCH_STRING" LARGE_MEMORY_DEFINE=-UARM_LARGE_MEMORY ARM64_LINK_ADDR=0xfffffff007004000 ARM64_PLKSEG_ADDR=0xfffffff004004000 DEPLOYMENT_TARGET_FLAGS="-miphoneos-version-min=$IOS_VERSION -DXNU_TARGET_OS_IOS" DEPLOYMENT_LINKER_FLAGS="-Wl,-ios_version_min,$IOS_VERSION" RC_DARWIN_KERNEL_VERSION="$XNU_DARWIN" RC_ProjectSourceVersion="$XNU_VERSION" BUILD_LTO=0 BOUND_CHECKS=0 BUILD_WERROR="${XNU_BUILD_WERROR:-0}" MAKEJOBS=-j"${JOBS:-4}" CFLAGS_EXTRA="$EXTRA_CFLAGS" "${EXTRA_MAKE_ARGS[@]}" ${XNU_HOST_MAKE_ARGS[@]+"${XNU_HOST_MAKE_ARGS[@]}"} OBJROOT="$ROOT/build/xnu/ios-obj" SYMROOT="$ROOT/build/xnu/ios-sym" DSTROOT="$ROOT/build/xnu/ios-dst" failed
+unixnu: bash failed (2); full log: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/logs/kernel.log
+  SERT(x)     _Static_assert(x, "compile-time assertion failed")
+   65 | #defin  629 |         uint8_t         __ape _CASSERT(x)     _Static_assert(x, "compile-time assertion failed")
+   65 | #define _CASSERT(x)     _Static_assert(x, "compile-time assertion failed")
+  361 | struct __paime assertion failed")
+  CASSERT(x)     _Static_assert(x, "compile-time assertion failed")
+   _Static_assert(x, "compile-time assertion failed")
+, "compile-time assertion failed")
+x)     _Static_assert(x, "compile-time assertion failed")
+compile-time assertion failed")
+  805 |         _CASSERT(sizeassert(x, "compile-time of(PKassertion failedT_ADDR(ph)->pkt_co")
+  871 | __packet_get_traffic_class(const uint64   65 | #define _CASSERT(x)     _Static_assert(x, "compile-time assertion_t p failed")
+/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/bsd/arm/_types.h:24:33x)     _Static_assert(x, "compile-time assertion failed")
+e assertion failed")
+assen_va_lirtion failed" 1690 | __packet_get_tx_nx_port_id(const uint64_t ph, uint32st       __darwin_v)
+len-time assertion failed")
+ert(x, "compile-t   69 | ime assertion failed")
+In file included from /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/bsd/skywalk/nexus/nexus_adapter.h:60ion failed")
+l 1931 | __buflet_get_gro_len(const void *e-time assertion failed")
+rt(x, "compile-time assertion failed")
+ _CASSERT(x)     _Static_assert(x, "compile-time assertion failed")
+   73 | __nosan_strlcpy(cassertiohar *__sized_by(sz)dst, const char *n failed")
+ "compile-time assertion failed")
+time assertion failed")
