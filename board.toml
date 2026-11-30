@@ -29,6 +29,12 @@ archives = [
   "component:ArmDTPlatform",
   "component:ArmCpu",
   "build-libpthread-kernel.py",
+  # Live USB CDC-ACM diagnostic console (j716f-usb=1). Built from the same
+  # SM8250/kona DWC3 source the 892 baseline used; link stubs come first so
+  # the six imported names are answered. Both archives are force-loaded by
+  # CONFIG_XNU_EXTRA_LD_ARCHIVES in nio_defconfig.
+  "build-link-stubs.py",
+  "build-usb-debug.py",
 ]
 
 [kernel.prelink]

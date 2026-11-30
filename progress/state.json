@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-11-30 14:45 GMT+8",
-  "headline": "4个CI结果已SSH取回；当前main同源内核run-3+20F66 Data种子run-1已配对，进入打包上机",
-  "blocker": "内核与Data种子均通过CI同源审计，但20F66可启动root镜像、存储/显示/HID/AES接口及全RAM、128GB永久存储仍未打包和验收；RAM上机只为取证，不写分区。",
+  "updated": "2026-11-30 15:58 GMT+8",
+  "headline": "USB CDC调试驱动已移植到8796构建链(本地静态验证通过)，待CI真实编译；此前首次取证内核已跑到XNU",
+  "blocker": "端口原因已定位并着手修复：8796 CI内核无UsbDebug符号。本轮把build-link-stubs.py+build-usb-debug.py加入新库，defconfig加CONFIG_XNU_EXTRA_LD_ARCHIVES。本地TOML/Python/源码依赖验证过，但8796头文件ABI只能由CI macOS/Xcode真实编译验证。CI失败将读真实错误整改。",
   "identity": {
     "设备": "Motorola Edge S / NIO",
     "系统": "iPhone X · 16.5 / 20F66",
@@ -12,8 +12,8 @@
     "原供体XNU": "8796.122.4（非精确同版）",
     "补丁": "70项 · 干净8796顺序验证",
     "传输": "沿用原SSH认证",
-    "手机状态": "安卓boot_completed=1 · ZY22DC5C7D · 未写分区",
-    "实机结论": "iOS16.5尚未上机；本轮目标是同源内核+种子首次RAM取证",
+    "手机状态": "安卓boot_completed=1 · ZY22DC5C7D · 取证启动后已回安卓 · 未写分区",
+    "实机结论": "首次真机取证：8796内核跑到XNU(UEFI/DarwinBoot/nio探测/AMFI)，console blob真屏出日志；未进桌面，卡AMFI mix-n-match。USB日志因内核缺UsbDebug组件不可用。",
     "新库源码": "ea959ad · 独立main",
     "内核CI": "run-3 · 46363516474 · 24fca14f… · 56455168B",
     "种子CI": "run-1 · 46363516380 · c06e16f2… · 2048MiB",
@@ -185,6 +185,50 @@
     {
       "time": "14:45",
       "text": "手机现场ZY22DC5C7D在安卓boot_completed=1，未写分区；下一步取回同源产物并打包RAM镜像上机取证。"
+    },
+    {
+      "time": "15:06",
+      "text": "用户指令：把21H461 root移植到E盘备份，把iOS16.5放进去做UFS对齐。设备现场LBA58840832确为SHNGROOT(OS)，主机11-24旧备份SHA与设备现场不一致，必须先现场回读。"
+    },
+    {
+      "time": "15:10",
+      "text": "开始从设备现场回读9382658048B root到E盘新文件userdata-root-21H461-live-20261130.img；同时用20F66 profile本地重建SHNGROOT镜像(dry-run:8357150720B,OS5628790272B+SystemOS2726297600B)。"
+    },
+    {
+      "time": "15:12",
+      "text": "设备现场root SHA=d5163313...（与11-24主机旧备份fd43ee70不同，现场已变化）。20F66镜像本地重建完成，SHA=818e4e37...逐字节可复现。"
+    },
+    {
+      "time": "15:23",
+      "text": "adb shell/exec-out直传二进制经Windows重定向被CRLF污染(多34MB)，两份损坏备份已删除；改用设备内dd成文件再adb pull的二进制安全通道。"
+    },
+    {
+      "time": "15:29",
+      "text": "用户确认方案：21H461 root移出到E盘后，把20F66放到它原位置。精确备份完成：E盘userdata-root-21H461-live-20261130.img，9382658048B，SHA fd43ee70...与设备现场一致。"
+    },
+    {
+      "time": "15:30",
+      "text": "开始把20F66 SHNGROOT镜像(8357150720B,SHA818e4e37...)写入设备LBA58840832；deploy脚本含备份核对/F2FS不重叠/回读SHA/两窗口校验门禁。"
+    },
+    {
+      "time": "15:35",
+      "text": "部署成功：pass备份精确/F2FS不重叠(间隔261扇区)/push8357150720B/dd写入2040320块15.9s/回读SHA=818e4e37...一致/SHNGROOT magic确认。20F66 root已放到21H461原UFS位置。"
+    },
+    {
+      "time": "15:48",
+      "text": "取证镜像打包完成：8796 CI内核注入console blob(4b03e602…)、iPhone10,3/D22 ADT真实chip-id 1ffa9334、20F66 trust bundle、20F66 Data种子；刷机前拦截GPU addon/iPad身份/旧trust三处污染并修正。boot.img raw 77f09e0b…/gzip ef304d81…校验全过。下一步重启fastboot做RAM取证启动。"
+    },
+    {
+      "time": "15:52",
+      "text": "用户真屏确认首次启动：Exiting boot services→KERNEL_CMDLINE(native-ufs-root/j716f-usb)→nio:1/2/4→failed to get mix-n-match policy:2→UIOLog/Log queue初始化后重启回安卓。内核确已跑到XNU。"
+    },
+    {
+      "time": "15:53",
+      "text": "诊断USB自动读取不可用：8796 CI内核UsbDebug/UIOLog符号为0，j716f-usb=1无驱动消费；UsbDebugCdc.cpp源码在新库但无构建配方。需移植build-usb-debug.py到新库toolchain并CI重编。"
+    },
+    {
+      "time": "15:58",
+      "text": "用户选移植USB+CI重编。已将link-stubs/usb-debug两脚本加入新库scripts，board.toml archives加两项，defconfig加CONFIG_XNU_EXTRA_LD_ARCHIVES链接libUsbDebug.a；本地TOML/Python/源码依赖静态验证通过，待SSH推CI真实编译。"
     }
   ]
 }
