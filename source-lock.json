@@ -1,0 +1,10 @@
+{
+  "UniXNU": "04573c510c5fd4892ca6948739389141cc9e05f5",
+  "UniXNU-sm8250-common": "a6e7e36caab58f5b9a5625dbdb8da2bf290fa5cc",
+  "ArmCpu": "a9c4585dbb1b75b8594dd0ae54962cc59969d98f",
+  "xnu": "aca3beaa3dfbd42498b42c5e5ce20a938e6554e5",
+  "xnu-driverkit": "aca3beaa3dfbd42498b42c5e5ce20a938e6554e5",
+  "xnu-trustcache": "aca3beaa3dfbd42498b42c5e5ce20a938e6554e5",
+  "corecrypto-2023": "11fba65b12d8830630e248dfa8344caf8b065f26",
+  "libpthread": "c0e60fb5ecfc54cf379c261d3f9572cc22ded891"
+}

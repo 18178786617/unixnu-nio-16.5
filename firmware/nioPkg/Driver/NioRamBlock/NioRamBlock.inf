@@ -1,0 +1,47 @@
+## @file
+#  NioRamBlockDxe -- expose the Android-ABL ramdisk as a read-only block
+#  device so EnhancedFatDxe can mount the FAT payload volume inside it.
+#
+#  The ABL loads the boot image's ramdisk into memory and describes it in
+#  the device tree's /chosen node (android,ramdisk-base / android,ramdisk-size,
+#  both 64-bit big-endian). This driver reads those properties from the FDT
+#  configuration table, then installs EFI_BLOCK_IO_PROTOCOL over the RAM
+#  range. DiskIoDxe/PartitionDxe/EnhancedFatDxe take it from there and a
+#  SimpleFileSystem handle appears -- the "RAM payload volume".
+#
+#  Without a ramdisk in /chosen the driver installs nothing and is harmless.
+#
+#  Copyright (c) 2026, nio bring-up.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = NioRamBlockDxe
+  FILE_GUID                      = 11111111-2222-3333-4444-555555555555
+  MODULE_TYPE                    = UEFI_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = NioRamBlockEntryPoint
+
+[Sources]
+  NioRamBlock.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiLib
+  DevicePathLib
+
+[Protocols]
+  gEfiBlockIoProtocolGuid               ## PRODUCES
+  gEfiDevicePathProtocolGuid            ## PRODUCES
+
+[Guids]
+  gFdtTableGuid                         ## SOMETIMES_CONSUMES

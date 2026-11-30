@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "repository": "https://github.com/18178786617/unixnu-nio-16.5",
+  "updated": "2026-11-30 12:19 GMT+8",
+  "headline": "源码、70项补丁与CI本地预检已通过，准备首轮推送",
+  "blocker": "当前仅为源码与预链接资格阶段。20F66存储、显示、HID、AES接口及root/Data尚待适配；全RAM和128GB永久存储未验收，不能拿新内核搭旧892根直接上机。",
+  "identity": {
+    "设备": "Motorola Edge S / NIO",
+    "系统": "iPhone X · 16.5 / 20F66",
+    "架构": "arm64（非arm64e）",
+    "源码XNU": "8796.101.5 · aca3beaa",
+    "原供体XNU": "8796.122.4（非精确同版）",
+    "补丁": "70项 · 干净8796顺序验证",
+    "传输": "沿用原SSH认证",
+    "手机状态": "安卓boot_completed=1，未写分区",
+    "实机结论": "iOS16.5尚未上机"
+  },
+  "phases": [
+    {
+      "id": "target",
+      "name": "确认手机版目标与独立仓库",
+      "status": "done",
+      "description": "完整目标为iOS16.5/20F66/arm64；新仓库SSH可读，空仓库已独立克隆，旧仓库及892保持不动。",
+      "evidence": "github.com/18178786617/unixnu-nio-16.5",
+      "url": "https://github.com/18178786617/unixnu-nio-16.5"
+    },
+    {
+      "id": "inputs",
+      "name": "核验原始固件与官方配置解析",
+      "status": "done",
+      "description": "Apple清单、OS、SystemOS、kernelcache、设备树和两份trust cache全部核对；实际选中iPhone10,3而非iPad。",
+      "evidence": "20F66 · arm64供体50888704 B · SHA256 e6fa7559…"
+    },
+    {
+      "id": "patches",
+      "name": "复验70项8796补丁与错误输入拒绝",
+      "status": "done",
+      "description": "在全新aca3beaa源码中逐项check/apply；错误OS、架构、供体、旧root、未资格驱动及伪运行成功均被拒绝。",
+      "evidence": "70 / 70 · 正向输入+10项拒绝控制通过"
+    },
+    {
+      "id": "migrate",
+      "name": "整体迁移NIO源码，隔离旧接口与产物",
+      "status": "done",
+      "description": "保留UFS、显示、SPI触摸、USB及UEFI平台源码；旧ABI配方移入reference，仅启用已核基础组件。旧CI历史、系统镜像、密钥不入main。",
+      "evidence": "183项源码检查 · 无旧系统镜像或凭证"
+    },
+    {
+      "id": "ci",
+      "name": "唯一CI：编译、预链接、核源与摘要",
+      "status": "todo",
+      "description": "首轮尚未推送/未启动，不显示假运行状态；成功或失败均保留当前源码对应的完整日志。",
+      "evidence": "等待提交并推送main"
+    },
+    {
+      "id": "memory",
+      "name": "全可用RAM映射与VM验收",
+      "status": "blocked",
+      "description": "用户要求全部可用RAM。安卓MemTotal约7.49GiB，旧表仅6GiB/旧申请3GiB；已移除固定3GiB默认，实际保留区及XNU页数待验。",
+      "evidence": "7852856 KiB · 不是2GiB RAM Data盘"
+    },
+    {
+      "id": "abi",
+      "name": "迁移20F66存储、显示、实体HID接口",
+      "status": "todo",
+      "description": "重新核对应原Family元类/虚表/构造及实际调用。不能直接复用21H461的207/220/37槽或固定地址。",
+      "evidence": "驱动源码已保留，当前未声称运行"
+    },
+    {
+      "id": "rom",
+      "name": "128GB永久ROM布局与安全落盘",
+      "status": "blocked",
+      "description": "安卓空间不优先保留。列出实际GPT/数据影响、完成备份并确认明确范围后施工；不将12GiB测试窗口当最终容量。",
+      "evidence": "目标128GB · 未改GPT / userdata / 持久Data"
+    },
+    {
+      "id": "runtime",
+      "name": "RAM上机：中文桌面、实体触摸、GPU、Wi-Fi",
+      "status": "todo",
+      "description": "逐项用本轮USB日志与CRC真屏验收；主屏后先完整触摸（含底边返回），再GPU，最后Wi-Fi。",
+      "evidence": "boot OKAY、服务数、编译成功均不等于功能通过"
+    }
+  ],
+  "notes": [
+    "先本地验证，再推唯一CI；失败读取首个真实错误，整改后才进入下一轮。",
+    "配置已写入、产物已交付、消费端已解析、真实功能完成分开记录。",
+    "保留旧892回退，不将iPadOS截图/触摸结论移作iOS16.5证据。",
+    "全RAM与128GB为硬目标；实际保留区和分区变更须单独核验。",
+    "本页面是最后核验的快照，不后台伪造进度或连接状态。"
+  ],
+  "activity": [
+    {
+      "time": "11:51",
+      "text": "用户指定新仓库，继续原SSH；要求桌面施工看板。"
+    },
+    {
+      "time": "11:59",
+      "text": "源码按清单迁移，排除旧CI分支、镜像、密钥与235项实验链。"
+    },
+    {
+      "time": "12:04",
+      "text": "官方解析与Apple全部输入摘要复核通过。"
+    },
+    {
+      "time": "12:06",
+      "text": "新增验收要求：全部可用RAM、iOS128GB永久ROM，安卓空间非优先。"
+    },
+    {
+      "time": "12:11",
+      "text": "新快照70项补丁在干净8796全部check/apply通过，10项拒绝控制通过。"
+    },
+    {
+      "time": "12:19",
+      "text": "CI语法、官方status解析、错源产物拒绝与看板结构检查通过；待提交与新仓库首轮CI。"
+    }
+  ]
+}

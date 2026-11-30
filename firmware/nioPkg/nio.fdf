@@ -1,0 +1,129 @@
+##
+#  Motorola Edge S (nio) flash device layout.
+#
+#  FD_BASE / FD_SIZE / FD_BLOCKS come from Resources/Configs/nio.toml, which
+#  in turn comes from nio's uefiplat.cfg: "UEFI FD 0x9FC00000, 0x00300000".
+#
+#  Unlike caprip there is no `INF RuleOverride = ACPITABLE` line: nio has no
+#  ACPI tables yet. Everything else is the stock Silicium layout.
+#
+#  Copyright (c) 2018, Linaro Limited. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[FD.SILICIUM_UEFI]
+BaseAddress   = $(FD_BASE)|gArmTokenSpaceGuid.PcdFdBaseAddress
+Size          = $(FD_SIZE)|gArmTokenSpaceGuid.PcdFdSize
+ErasePolarity = 1
+
+BlockSize     = 0x1000
+NumBlocks     = $(FD_BLOCKS)
+
+0x00000000|$(FD_SIZE)
+gArmTokenSpaceGuid.PcdFvBaseAddress|gArmTokenSpaceGuid.PcdFvSize
+FV = FVMAIN_COMPACT
+
+[FV.FvMain]
+FvNameGuid         = CA9A6C9A-6E01-449F-B854-3047CE049DE3
+BlockSize          = 0x1000
+NumBlocks          = 0
+FvAlignment        = 8
+ERASE_POLARITY     = 1
+MEMORY_MAPPED      = TRUE
+STICKY_WRITE       = TRUE
+LOCK_CAP           = TRUE
+LOCK_STATUS        = TRUE
+WRITE_DISABLED_CAP = TRUE
+WRITE_ENABLED_CAP  = TRUE
+WRITE_STATUS       = TRUE
+WRITE_LOCK_CAP     = TRUE
+WRITE_LOCK_STATUS  = TRUE
+READ_DISABLED_CAP  = TRUE
+READ_ENABLED_CAP   = TRUE
+READ_STATUS        = TRUE
+READ_LOCK_CAP      = TRUE
+READ_LOCK_STATUS   = TRUE
+
+  # Dispatch order overrides (empty for now; depex ordering is enough).
+  !include Include/APRIORI.inc
+
+  # Every compiled module, generated from the shared dsc.inc files.
+  !include Include/DXE.inc
+
+  # Raw blobs shipped in the FD (uefipil.cfg etc.). Empty for nio so far.
+  !include Include/RAW.inc
+
+  #
+  #  No hand-written INF list here on purpose. The [Components] section that
+  #  comes in through KonaPkg -> QcomPkg -> SiliciumPkg already builds
+  #  RamManagerDxe, SmbiosDxe, SmBiosTableDxe, AcpiTableDxe and
+  #  AcpiPlatformDxe, and DXE.inc re-emits all of them. Listing any of them a
+  #  second time is not harmless: GenFv stops with
+  #      "the 37th file and 48th file have the same file GUID".
+  #
+  #
+  #  QcomPkg/Extra.fdf.inc is not included: everything it lists except one
+  #  module is already in DXE.inc (it only repeats MassStorage, SetupBrowserDxe,
+  #  BootManagerMenuApp, MsBootPolicy, UFPLoader and
+  #  BootGraphicsResourceTableDxe), and a second listing makes GenFv fail with
+  #  a duplicate file GUID. ufpdevicefw is the one module it contributes that
+  #  is *not* in [Components], so it is named here directly.
+  #
+  INF SiliciumPkg/Applications/UFP/ufpdevicefw.inf
+
+  # G5: the ramdisk hunt lives in NioBoot (the application), NOT a DXE driver.
+  # R12-R15 froze the DXE dispatcher in five different places (AcpiPlatform
+  # abort, console stack not ready, dispatch order coin-flip) chasing a ramdisk
+  # driver, so the hunt moved into NioBoot, which runs in an application
+  # context with a working console. NioRamBlockDxe stays out of the FV on
+  # purpose; NioBoot reads the ABL ramdisk range from the DTB /chosen itself.
+  # INF nioPkg/Driver/NioRamBlock/NioRamBlock.inf
+
+  # UniXNU's XNU loader. Dispatched with the rest of the DXE drivers; its entry
+  # point only installs gUniXNULoaderProtocolGuid, so it costs nothing when the
+  # menu is not asked to boot an "xnu" entry.
+  #
+  # R39: this MUST stay ABOVE NioBoot.inf. The DXE dispatcher walks the FV in
+  # physical order, and NioBoot's UefiMain never returns (it runs the UniXNU
+  # menu for the whole session). Placed below NioBoot, DarwinBoot was never
+  # dispatched: the menu's "xnu" entry then failed LocateProtocol with
+  # EFI_NOT_FOUND ("'iPadOS 17.7.11 kernel' returned: Not Found") even though
+  # every file in the payload volume was readable. Verified by parsing the
+  # built FV: DarwinBoot sat after NioBoot in dispatch order for R12-R38.
+  INF DarwinBootPkg/Driver/DarwinBoot.inf
+
+  # nio's own payload launcher: last UEFI image the dispatcher runs (anything
+  # listed after it would never be dispatched, see the DarwinBoot note above).
+  INF nioPkg/Application/NioBoot/NioBoot.inf
+
+  # NioKeyDxe removed for R33: its entry point touches unmapped TLMM
+  # (0x0f10e000) and wedges dispatch. See nio.dsc for the full story.
+  # INF nioPkg/Driver/NioKey/NioKeyDxe.inf
+
+[FV.FVMAIN_COMPACT]
+FvAlignment        = 8
+ERASE_POLARITY     = 1
+MEMORY_MAPPED      = TRUE
+STICKY_WRITE       = TRUE
+LOCK_CAP           = TRUE
+LOCK_STATUS        = TRUE
+WRITE_DISABLED_CAP = TRUE
+WRITE_ENABLED_CAP  = TRUE
+WRITE_STATUS       = TRUE
+WRITE_LOCK_CAP     = TRUE
+WRITE_LOCK_STATUS  = TRUE
+READ_DISABLED_CAP  = TRUE
+READ_ENABLED_CAP   = TRUE
+READ_STATUS        = TRUE
+READ_LOCK_CAP      = TRUE
+READ_LOCK_STATUS   = TRUE
+
+  INF SiliciumPkg/Sec/Sec.inf
+
+  FILE FV_IMAGE = 9E21FD93-9C72-4c15-8C4B-E77F1DB2D792 {
+    SECTION GUIDED EE4E5898-3914-4259-9D6E-DC7BD79403CF PROCESSING_REQUIRED = TRUE {
+      SECTION FV_IMAGE = FVMAIN
+    }
+  }
+
+  !include SiliciumPkg/Common.fdf.inc

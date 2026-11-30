@@ -1,0 +1,156 @@
+name: Build NIO iOS16.5 arm64
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/kernel.yml'
+      - 'board.toml'
+      - 'configs/**'
+      - 'feeds.toml'
+      - 'unixnu.lock'
+      - 'source-lock.json'
+      - 'os-profiles/**'
+      - 'patches/**'
+      - 'scripts/**'
+      - 'drivers/**'
+      - 'package/**'
+      - 'dts/**'
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS image (host architecture does not change the arm64 target)
+        type: choice
+        options: [macos-26, macos-15-intel]
+        default: macos-26
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nio-ios165-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  HOMEBREW_NO_INSTALL_CLEANUP: '1'
+  HOMEBREW_NO_ENV_HINTS: '1'
+  PYTHONUNBUFFERED: '1'
+  UNIXNU_DRIVERKIT_TAG: xnu-8796.101.5
+  UNIXNU_TRUSTCACHE_TAG: xnu-8796.101.5
+
+jobs:
+  kernel:
+    runs-on: ${{ inputs.runner || 'macos-26' }}
+    timeout-minutes: 180
+    env:
+      UNIXNU_DEVICE: ${{ github.workspace }}/device
+      UNIXNU_OUT: ${{ github.workspace }}/out
+      DEFCONFIG: nio_defconfig
+      ARMCPU_SOURCE: ${{ github.workspace }}/dependencies/ArmCpu
+    steps:
+      - name: Check out the exact device source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: device
+          persist-credentials: false
+      - name: Check out the pinned UniXNU framework
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/UniXNU
+          ref: 04573c510c5fd4892ca6948739389141cc9e05f5
+          path: framework
+          persist-credentials: false
+      - name: Check out the pinned SM8250 ArmCpu source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: xVanTuring/ArmCpu
+          ref: a9c4585dbb1b75b8594dd0ae54962cc59969d98f
+          path: dependencies/ArmCpu
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.13'
+      - name: Record source identity and select Xcode
+        run: |
+          set -euo pipefail
+          test "$(git -C device rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p out/ci
+          python3 - <<'PY'
+          from pathlib import Path
+          import json, os, subprocess
+          app = Path(subprocess.check_output(['xcode-select', '-p'], text=True).strip())
+          if not (app / 'usr/bin/xcodebuild').is_file():
+              candidates = sorted(Path('/Applications').glob('Xcode*.app'))
+              if not candidates:
+                  raise SystemExit('No installed Xcode')
+              app = candidates[-1] / 'Contents/Developer'
+          with open(os.environ['GITHUB_ENV'], 'a') as stream:
+              stream.write('DEVELOPER_DIR=' + str(app) + '\n')
+          record = {key: os.environ[key] for key in ('GITHUB_REPOSITORY', 'GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_NUMBER', 'GITHUB_RUN_ATTEMPT')}
+          record.update(runtime_qualified=False, phone_changed=False)
+          Path('out/ci/source.json').write_text(json.dumps(record, indent=2) + '\n')
+          PY
+      - name: Install host build tools
+        run: |
+          set -euo pipefail
+          brew install llvm lld mtools dtc unifdef
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Prepare the iOS16 framework adapter
+        run: |
+          set -euo pipefail
+          python3 device/scripts/prepare-ios16-ci.py --framework framework
+          python3 device/scripts/check-series.py
+          python3 device/scripts/check-source-snapshot.py
+      - name: Fetch pinned source dependencies
+        working-directory: framework
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ./unixnu defconfig "$DEFCONFIG" --local-module "driver:ArmCpu=$ARMCPU_SOURCE"
+          ./unixnu fetch --local-module "driver:ArmCpu=$ARMCPU_SOURCE" 2>&1 | tee ../out/ci/fetch.log
+          ./unixnu status --json --local-module "driver:ArmCpu=$ARMCPU_SOURCE" > ../out/ci/status.json
+      - name: Fetch and verify the external Apple20F66 donor
+        working-directory: framework
+        run: |
+          set -euo pipefail
+          ./unixnu ipsw fetch KernelCache --local-module "driver:ArmCpu=$ARMCPU_SOURCE" 2>&1 | tee ../out/ci/donor.log
+          python3 ../device/scripts/check-ios16-target.py --framework . --donor ../out/ipsw/20F66/kernelcache.decompressed --output ../out/ci/target-audit.json
+          python3 ../device/scripts/test-ios16-target.py --framework . --donor ../out/ipsw/20F66/kernelcache.decompressed
+      - name: Build once and verify the resulting kernel
+        working-directory: framework
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ./unixnu build kernel --local-module "driver:ArmCpu=$ARMCPU_SOURCE" 2>&1 | tee ../out/ci/build-console.log
+          python3 ../device/scripts/check-ios16-target.py --framework . --donor ../out/ipsw/20F66/kernelcache.decompressed --kernel ../out/nio/ios-16.5-20F66/nio/kernel/kernel.macho --output ../out/ci/candidate-audit.json
+      - name: Collect exact-source result and complete diagnostics
+        if: ${{ !cancelled() }}
+        env:
+          BUILD_RESULT: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          python3 device/scripts/collect-ci-result.py --out out --stage result
+          cat result/ci-result/summary.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish this run for SSH retrieval
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 device/scripts/publish-ci-result.py --stage result
+      - name: Upload this run's result
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nio-ios165-run-${{ github.run_number }}
+          path: result/ci-result/
+          if-no-files-found: error
+          retention-days: 7

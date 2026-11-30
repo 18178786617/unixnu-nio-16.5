@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Audit the NIO phone iOS16 arm64 target; never authorize deployment by compilation alone."""
+import argparse
+import os
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import plistlib
+import struct
+import subprocess
+import sys
+import tomllib
+
+DEVICE = Path(__file__).resolve().parents[1]
+PROFILE = 'ios-16.5-20F66'
+XNU = 'aca3beaa3dfbd42498b42c5e5ce20a938e6554e5'
+DONOR = 'e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5'
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def read_toml(path):
+    return tomllib.loads(Path(path).read_text(encoding='utf-8'))
+
+
+def inspect_config(config, switches):
+    require(config['board']['os_profile'] == PROFILE, 'Wrong OS profile')
+    require((config['os']['arch'], config['os']['xnu_version'], config['os']['xnu_revision']) ==
+            ('arm64', '8796.101.5', XNU), 'Expected the selected arm64 public8796 source')
+    require((config['ipsw']['product'], config['ipsw']['version'], config['ipsw']['build'],
+             config['ipsw']['device_class'], config['ipsw']['chip_id'], config['ipsw']['board_id']) ==
+            ('iPhone10,3', '16.5', '20F66', 'd22ap', 0x8015, 6), 'Wrong iPhone donor identity')
+    require(config['kernel']['prelink']['kernelcache_sha256'] == DONOR, 'Wrong donor pin')
+    require(config['kernel']['prelink']['tool'] == 'scripts/emit-prelink-nio.py', 'Wrong prelink entry')
+    require(config['kernel']['prelink']['kernel'].endswith('.unstripped'), '8796 has no .unstripped.noctf output')
+    require(config['kernel']['patch_series'] == ['device:patches/xnu-8796/series'], 'Darwin23 patch leakage')
+    require(set(config['components']['include']) == {'ArmDTPlatform', 'ArmCpu', 'XnuPrelink'},
+            'Unqualified original-driver wrapper selected in source stage')
+    require(config['kernel']['archives'] == ['build-corecrypto-14.py', 'build-corecrypto-14.py --namespace',
+            'component:ArmDTPlatform', 'component:ArmCpu', 'build-libpthread-kernel.py'], 'Unexpected archive plan')
+    require(not config.get('root') and not config['payload']['adt'].get('root_match_volume_uuid') and
+            not config['kernel']['prelink'].get('early_security_init'), 'Old root UUID or security address leaked')
+    require(config['adt']['root']['string']['model'] == 'iPhone10,3' and
+            config['adt']['product']['string']['artwork-device-idiom'] == 'phone', 'Wrong phone ADT identity')
+    for name in ('NATIVE_UFS', 'NATIVE_AES', 'NATIVE_IOSTORAGE', 'NATIVE_LEGACY_DISPLAY', 'NATIVE_MOBILE_DISPLAY',
+                 'NATIVE_ADRENO', 'NATIVE_VIRTIO_BLOCK', 'NATIVE_RAM_BLOCK', 'OWNER_ROOT_TRUST',
+                 'OWNER_ROOT_AUDIT', 'OWNER_CACHE_MOUNT', 'OWNER_DATA_MOUNT', 'OWNER_BOOT_MANIFEST'):
+        require(switches.get('XNU_' + name) is False, 'Unqualified source-stage switch: ' + name)
+    require(not any('VOLUME_UUID' in key for key in switches), 'Old volume UUID in resolved defconfig')
+    require('sheng-data-persist=0' in config['payload']['kernel_args'], 'RAM-only policy missing')
+    require(config['payload']['adt']['chip_id'] == '0x164' and
+            config['payload']['adt']['unique_chip_id'] == 'required', 'Local NIO identity contract missing')
+    require(not config['qualification']['runtime_qualified'] and
+            not config['qualification']['phone_write_allowed'], 'Input qualification is not a runtime verdict')
+    require('owned_memory_size' not in config['payload']['adt'], 'A fixed legacy memory ceiling must not be a production default')
+    memory, storage = config['acceptance']['memory'], config['acceptance']['storage']
+    require(not memory['fixed_2gib_limit_allowed'] and not memory['runtime_verified'], 'Full RAM requires current VM evidence')
+    require(storage['requested_capacity_gb'] == 128 and storage['permanent_required'] and
+            not storage['android_free_space_is_priority'], 'User storage acceptance contract changed')
+
+
+def inspect_source(path):
+    def git(*args):
+        return subprocess.check_output(['git', '-C', str(path), *args], text=True).strip()
+    require(git('rev-parse', 'HEAD') == XNU, 'Local XNU commit mismatch')
+    require(not git('status', '--porcelain'), 'The reference XNU source must remain immutable')
+    return {'path': str(path), 'commit': XNU, 'clean': True,
+            'master_version': (path / 'config/MasterVersion').read_text().splitlines()[0]}
+
+
+def load_shared(framework, soc=None, source=None):
+    sys.path.insert(0, str(framework / 'scripts'))
+    from unixnu.cli import parser
+    from unixnu.config import Context, parse_config
+    from unixnu import components, feeds, kernel, patches, profiles
+    out = Path(os.environ.get('UNIXNU_OUT', str(DEVICE / 'out/qualification')))
+    args = ['status', '--json', '-D', str(DEVICE), '--out', str(out)]
+    if soc:
+        args += ['--local-module', 'soc:sm8250=' + str(soc)]
+    if source:
+        args += ['--local-module', 'refer:xnu=' + str(source)]
+    armcpu = os.environ.get('ARMCPU_SOURCE')
+    if armcpu:
+        require(subprocess.check_output(['git', '-C', armcpu, 'rev-parse', 'HEAD'], text=True).strip() ==
+                'a9c4585dbb1b75b8594dd0ae54962cc59969d98f', 'ArmCpu override commit mismatch')
+        args += ['--local-module', 'driver:ArmCpu=' + armcpu]
+    ctx = Context(parser().parse_args(args))
+    modules = feeds.resolve(ctx)
+    ctx.component_specs = components.selected(ctx, modules)
+    switches = {}
+    for entry in ctx.board['kernel']['config_fragments']:
+        switches.update(parse_config(profiles.resolve_path(ctx, entry).read_text()))
+    switches.update(parse_config((DEVICE / 'configs' / ctx.board['kernel']['defconfig']).read_text()))
+    inspect_config(ctx.board, switches)
+    order = patches.plan(ctx, modules)
+    require(len(order) == 70 and len(set(order)) == 70, 'Expected70 unique active8796 patches')
+    env = kernel.version_env(modules, ctx)
+    require(env['UNIXNU_XNU_ARCH'] == 'arm64' and env['UNIXNU_XNU_COMMIT'] == XNU and
+            env['UNIXNU_XNU_TAG'] == 'xnu-8796.101.5' and env['UNIXNU_IPSW_BUILD'] == '20F66',
+            'Shared build environment disagrees with selected target')
+    for key in ('UNIXNU_DRIVERKIT_TAG', 'UNIXNU_TRUSTCACHE_TAG'):
+        require(env[key] == 'xnu-8796.101.5', 'Header source mismatch: ' + key)
+    sources, _ = feeds.read_sources(ctx)
+    require(sources[('refer', 'xnu')]['commit'] == XNU, 'Shared feed/source-lock override mismatch')
+    lock = feeds.lock_read(ctx)
+    for name in ('xnu', 'xnu-driverkit', 'xnu-trustcache'):
+        require(lock.get(name) == XNU, 'Stale committed source lock: ' + name)
+    selected_source = source or getattr(modules.get(('refer', 'xnu')), 'path', None)
+    report = {'profile': PROFILE, 'architecture': 'arm64', 'build_environment': env,
+              'patch_count': len(order), 'patches': [{'name': p.name, 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()} for p in order],
+              'archives': [entry if kind == 'script' else entry['id'] for kind, entry in kernel.archive_plan(ctx)],
+              'source_inspected': bool(selected_source), 'runtime_qualified': False}
+    if selected_source:
+        report['source'] = inspect_source(Path(selected_source))
+    return ctx.board, report
+
+
+def inspect_donor(data, config, framework):
+    require(hashlib.sha256(data).hexdigest() == DONOR, 'Actual arm64 donor SHA256 mismatch')
+    require(struct.unpack_from('<4I', data) == (0xfeedfacf, 0x100000c, 0, 2), 'Expected arm64 MH_EXECUTE donor')
+    sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
+    import native_prelink as np
+    image = np.macho(data)
+    seg = next(s for s in image['segments'] if s['name'] == '__PRELINK_INFO')
+    at = np.backed_offset(image['segments'], seg['va'], seg['filesize'], len(data))
+    entries = {e['CFBundleIdentifier']: e for e in np.unserialize_xml(data[at:at + seg['filesize']])['_PrelinkInfoDictionary']}
+    require(set(config['kernel']['prelink']['roots']) <= entries.keys(), 'Selected root absent from actual20F66 metadata')
+    event = entries['com.apple.iokit.IOHIDEventDriver']
+    require(event.get('IOKitPersonalities') and not event.get('_PrelinkExecutableLoadAddr'), 'Expected codeless event-driver bundle')
+    spec = importlib.util.spec_from_file_location('nio_ios16_prelink', DEVICE / 'scripts/emit-prelink-nio.py')
+    adapter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(adapter)
+    adapter.verify_pool(data, np)
+    return {'sha256': DONOR, 'architecture': 'arm64', 'format': 'MH_EXECUTE', 'bytes': len(data),
+            'selected_roots': len(config['kernel']['prelink']['roots']), 'libm_pool_verified': True,
+            'hid_event_driver': 'codeless-personality-bundle',
+            'families': {name: entries[name].get('CFBundleVersion') for name in (
+                'com.apple.iokit.IOHIDFamily', 'com.apple.iokit.IOStorageFamily',
+                'com.apple.iokit.IOMobileGraphicsFamily', 'com.apple.iokit.IOSurface', 'com.apple.iokit.IOGPUFamily')}}
+
+
+def inspect_inputs(directory, config, verify_large):
+    raw = (directory / 'BuildManifest.plist').read_bytes()
+    manifest = plistlib.loads(raw)
+    require((manifest['ProductVersion'], manifest['ProductBuildVersion']) == ('16.5', '20F66') and
+            'iPhone10,3' in manifest['SupportedProductTypes'], 'Wrong actual Apple manifest')
+    rows = [r for r in manifest['BuildIdentities'] if r['Info'].get('DeviceClass') == 'd22ap' and
+            r['Info'].get('RestoreBehavior') == 'Erase' and int(r['ApChipID'], 16) == 0x8015 and int(r['ApBoardID'], 16) == 6]
+    require(len(rows) == 1, 'Ambiguous Apple donor identity')
+    result = {}
+    for name in ('KernelCache', 'DeviceTree', 'StaticTrustCache', 'Cryptex1,SystemTrustCache', 'OS', 'Cryptex1,SystemOS'):
+        entry = rows[0]['Manifest'][name]
+        member = entry['Info']['Path']
+        path = directory / member
+        require(path.is_file(), 'Missing actual input: ' + member)
+        checked = path.stat().st_size < (100 << 20) or verify_large
+        result[name] = {'member': member, 'bytes': path.stat().st_size, 'digest_checked': checked}
+        if checked:
+            sha256, sha384 = hashlib.sha256(), hashlib.sha384()
+            with path.open('rb') as stream:
+                for block in iter(lambda: stream.read(16 << 20), b''):
+                    sha256.update(block)
+                    sha384.update(block)
+            require(sha384.digest() == entry['Digest'], 'Apple manifest digest mismatch: ' + member)
+            require(sha256.hexdigest() == config['ipsw']['sha256'][Path(member).name], 'Immutable input pin mismatch: ' + member)
+            result[name]['sha256'] = sha256.hexdigest()
+    return {'manifest_sha256': hashlib.sha256(raw).hexdigest(), 'components': result}
+
+
+def inspect_kernel(path, framework):
+    data = path.read_bytes()
+    require(struct.unpack_from('<4I', data) == (0xfeedfacf, 0x100000c, 0, 2), 'Candidate is not arm64 MH_EXECUTE')
+    sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
+    import native_prelink as np
+    image = np.macho(data)
+    symbols = {name: address for address, names in np.exports(data, image).items() for name in names}
+    address = symbols['_version']
+    at = np.backed_offset(image['segments'], address, 1, len(data))
+    end = data.find(b'\0', at, at + 512)
+    require(end > at, 'Kernel version symbol bounds')
+    version = data[at:end].decode('ascii')
+    require('xnu-8796.101.5' in version and 'ARM64' in version, 'Candidate _version is not the current public8796 build')
+    marker = symbols['_kalloc_sparse_prelink_index_version']
+    at = np.backed_offset(image['segments'], marker, 4, len(data))
+    require(struct.unpack_from('<I', data, at)[0] == 1, 'Missing source sparse-prelink implementation')
+    return {'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data), 'version_symbol': version,
+            'sparse_prelink_marker': 1, 'runtime_qualified': False}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--framework', type=Path, required=True)
+    parser.add_argument('--soc', type=Path)
+    parser.add_argument('--source', type=Path)
+    parser.add_argument('--inputs', type=Path)
+    parser.add_argument('--donor', type=Path, help='External, decoded Apple20F66 arm64 input; never committed')
+    parser.add_argument('--verify-large', action='store_true')
+    parser.add_argument('--kernel', type=Path)
+    parser.add_argument('--output', type=Path)
+    parser.add_argument('--require-runtime', action='store_true')
+    args = parser.parse_args(argv)
+    config, report = load_shared(args.framework.resolve(), args.soc, args.source)
+    donor_path = args.donor or (Path(os.environ['UNIXNU_KERNELCACHE']) if os.environ.get('UNIXNU_KERNELCACHE') else None)
+    require(donor_path is not None and donor_path.is_file(), 'Pass --donor or UNIXNU_KERNELCACHE; proprietary inputs are external')
+    report['donor'] = inspect_donor(donor_path.read_bytes(), config, args.framework)
+    if args.inputs:
+        report['inputs'] = inspect_inputs(args.inputs, config, args.verify_large)
+    if args.kernel:
+        report['kernel'] = inspect_kernel(args.kernel, args.framework)
+    report['phone_changed'] = False
+    report['runtime_blockers'] = ['20F66 storage/display/HID/AES ABI migration pending',
+                                  '20F66 root/SystemOS/Data images and safe deployment range not yet qualified',
+                                  'No current iOS16 USB/CRC-screen runtime evidence']
+    text = json.dumps(report, indent=2, ensure_ascii=False) + '\n'
+    print(text)
+    if args.output:
+        require(args.output.suffix == '.json' and args.output.parent.is_dir(), 'Output must be an existing-parent JSON audit path')
+        args.output.write_text(text, encoding='utf-8')
+    if args.require_runtime:
+        print('BLOCKED: source/input qualification is not authorization to deploy or reuse the892 root.', file=sys.stderr)
+        return 3
+    return 0
+
+
+if __name__ == '__main__':
+    try:
+        raise SystemExit(main())
+    except (ValueError, KeyError, OSError, struct.error, subprocess.CalledProcessError) as error:
+        print('iOS16 TARGET AUDIT FAILED: ' + str(error), file=sys.stderr)
+        raise SystemExit(2)

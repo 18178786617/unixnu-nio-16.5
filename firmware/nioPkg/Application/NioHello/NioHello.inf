@@ -1,0 +1,24 @@
+## @file
+#  NioHello -- proof that an EFI image can be loaded out of the payload volume.
+#
+#  NioBoot reads NIOHELLO.EFI from the RAM FAT volume with its own FAT16
+#  reader, LoadImage()s those exact bytes and StartImage()s them. When this
+#  application's banner reaches the panel, the DarwinBoot road is open.
+#
+#  Copyright (c) 2026, nio bring-up.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = NioHello
+  FILE_GUID                      = 4b2e7c11-9a03-4f6d-b1c8-2f5a6d90e314
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = NioHelloEntryPoint
+[Sources]
+  NioHello.c
+[Packages]
+  MdePkg/MdePkg.dec
+[LibraryClasses]
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib

@@ -1,0 +1,1510 @@
+{
+  "created_at": "2026-11-30T11:59:36.620415+08:00",
+  "repository": "18178786617/unixnu-nio-16.5",
+  "source_repository": "18178786617/UniXNU-nio",
+  "source_commit": "76508c6db3d374c0c8ca4c50ee2e949464204a04",
+  "patch_recovery_commit": "efa00ace1054fdad03aed3c56c97e92371dad670",
+  "active_patches": 70,
+  "reference_bindings_qualified_for_ios16": false,
+  "old_history_imported": false,
+  "excluded": [
+    "IPSW and donor kernel binaries",
+    "root/Data images",
+    "CI output and old run branches",
+    "iPadOS OS profile",
+    "235-patch historical experiments",
+    "SSH keys and personal logs",
+    "generated UEFI PayloadBlob/PayloadVolumeBlob C arrays",
+    "vendor firmware data arrays (kept external)"
+  ],
+  "copied_files": [
+    {
+      "path": ".gitattributes",
+      "source": ".gitattributes",
+      "sha256": "ecc552a8aec0c25703440a174052ed5de6709004d5b0f715afa8b7a02d84e6e3"
+    },
+    {
+      "path": ".gitignore",
+      "source": ".gitignore",
+      "sha256": "b1a9265c8ca6fec66b0d07aae724960ec789d15f4f6143a190824d3b44cbb68c"
+    },
+    {
+      "path": "README.md",
+      "source": "README.md",
+      "sha256": "f24db7bb26552d8e3cacd1cf06760b122dba5793b05407e10bc779521f3bbb15"
+    },
+    {
+      "path": "board.toml",
+      "source": "board.toml",
+      "sha256": "629b35923f280941cca9e09db18a438b400ebfb929c97c7bfc61b97cadf745a5"
+    },
+    {
+      "path": "configs/nio_defconfig",
+      "source": "configs/nio_defconfig",
+      "sha256": "30ce65875ceedc98ebe282f3c4f288bc91d86d239ec21cb144baf6af8bda2d4e"
+    },
+    {
+      "path": "drivers/NioUfs/GccUfs.h",
+      "source": "drivers/NioUfs/GccUfs.h",
+      "sha256": "58b388d0e2419c0f3666037c3919a40687fa5ae0e8c7d081a12b03366005afaf"
+    },
+    {
+      "path": "drivers/NioUfs/Info.plist",
+      "source": "drivers/NioUfs/Info.plist",
+      "sha256": "dcf090b744cd5c3043a76385628791db48544d97497646ff0093388ca3eda05a"
+    },
+    {
+      "path": "drivers/NioUfs/J716FNativeUfsHost.inc",
+      "source": "drivers/NioUfs/J716FNativeUfsHost.inc",
+      "sha256": "d1f7c579e7f5070c19e84c7bac3499f8ae687d3cd958bb615d985f729ec9f3ea"
+    },
+    {
+      "path": "drivers/NioUfs/J716FSmmuTakeover.h",
+      "source": "drivers/NioUfs/J716FSmmuTakeover.h",
+      "sha256": "018a3913af2ab578c86c0886ebc9e8682d9ac8e6134d23da9a47b22a1264413d"
+    },
+    {
+      "path": "drivers/NioUfs/NioFont8x16.h",
+      "source": "drivers/NioUfs/NioFont8x16.h",
+      "sha256": "ac3c5ab60c5372642be4e04c2eb1aa02b5dd6f12d49a5d5aec708ed2903398f0"
+    },
+    {
+      "path": "drivers/NioUfs/NioSkipSetupData.h",
+      "source": "drivers/NioUfs/NioSkipSetupData.h",
+      "sha256": "1ddf06fc6bc38837a2529633ee063846d8cf9d5119f57ed3f33f81ea5693142a"
+    },
+    {
+      "path": "drivers/NioUfs/NioUfs.cpp",
+      "source": "drivers/NioUfs/NioUfs.cpp",
+      "sha256": "4be23bfaa075dafe74d62aab1ee2367d6cccb2c3006aa6c0baa23ca7eee73033"
+    },
+    {
+      "path": "drivers/NioUfs/RootCommands.h",
+      "source": "drivers/NioUfs/RootCommands.h",
+      "sha256": "b631827eacb4099f7165387727ec3f60feacbae898c220f448a06c0147236323"
+    },
+    {
+      "path": "drivers/NioUfs/RootDiagnostics.h",
+      "source": "drivers/NioUfs/RootDiagnostics.h",
+      "sha256": "4ccb8ad4a72b5c0de25cdbf1c34f51de0a08fe770df81b7b83cdd473f58508ff"
+    },
+    {
+      "path": "drivers/NioUfs/RootLayout.h",
+      "source": "drivers/NioUfs/RootLayout.h",
+      "sha256": "534d18407a8ac7f287cde1b055c95d9ccbd0b04e63eb256cd83d4d1c680e3b19"
+    },
+    {
+      "path": "drivers/NioUfs/RootPublication.h",
+      "source": "drivers/NioUfs/RootPublication.h",
+      "sha256": "3c4821946837c6cfbe8da88a252faa33119ee796e1015c1323de443870ed2682"
+    },
+    {
+      "path": "drivers/NioUfs/RootQueue.h",
+      "source": "drivers/NioUfs/RootQueue.h",
+      "sha256": "7e8842a03942072d4052fbe724c90e03accd58e0163c405a67f76d6de6604776"
+    },
+    {
+      "path": "drivers/NioUfs/RootTransportLayout.h",
+      "source": "drivers/NioUfs/RootTransportLayout.h",
+      "sha256": "241daaacc414de0b792037dbe043257a2e71807e87ef1a596e6929559a237149"
+    },
+    {
+      "path": "drivers/NioUfs/RootWindowRead.h",
+      "source": "drivers/NioUfs/RootWindowRead.h",
+      "sha256": "410f3717db910f16131b689681d4371a9e65f63f5b9b582cc084ab126a242c42"
+    },
+    {
+      "path": "drivers/NioUfs/SmmuTakeover.h",
+      "source": "drivers/NioUfs/SmmuTakeover.h",
+      "sha256": "5d157ec2e9ec7c3132cce3bd8aa3805f824b4af57fc163e6c32f114a10d4366b"
+    },
+    {
+      "path": "drivers/NioUfs/TransferPoll.h",
+      "source": "drivers/NioUfs/TransferPoll.h",
+      "sha256": "92bb473174a8d6fe4ef8507576e6d4c8cac771c2518b3fde441d88d4c6b56cbe"
+    },
+    {
+      "path": "drivers/NioUfs/VerifiedBlockPolicy.h",
+      "source": "drivers/NioUfs/VerifiedBlockPolicy.h",
+      "sha256": "2b30945804c638e789661bf7d655013a4da99b6400c762ee0d96880381477a94"
+    },
+    {
+      "path": "dts/nio.dts",
+      "source": "dts/nio.dts",
+      "sha256": "d902bc54ad8226cc1d509a997580f93a955e409c823a443d1909349150c086c8"
+    },
+    {
+      "path": "feeds.toml",
+      "source": "feeds.toml",
+      "sha256": "94fd06eed832279032d7a11ba8a6cf3fc39f0d81b2e793a260edc571fffbc1ad"
+    },
+    {
+      "path": "os-profiles/ios-16.5-20F66/configs/ios.config",
+      "source": "os-profiles/ios-16.5-20F66/configs/ios.config",
+      "sha256": "8d7a9125186f6e3f539e077a6663d38d8e7b013a1a20223fdf1142e254659069"
+    },
+    {
+      "path": "os-profiles/ios-16.5-20F66/patches/xnu/series",
+      "source": "os-profiles/ios-16.5-20F66/patches/xnu/series",
+      "sha256": "d9a6f47e3f12c2235b4749bb1fa2d0b0eab8be12c64610388673bbff03c71bad"
+    },
+    {
+      "path": "os-profiles/ios-16.5-20F66/profile.toml",
+      "source": "os-profiles/ios-16.5-20F66/profile.toml",
+      "sha256": "4b03e559da09563aa11b47cea0b6fe6abb589c623a125e166eb6b46279076fd3"
+    },
+    {
+      "path": "package/AdrenoMetal/OriginalAcceleratorABI.h",
+      "source": "package/AdrenoMetal/OriginalAcceleratorABI.h",
+      "sha256": "b38738ba5d01c864f8a82ead2fde28e581f5a773c10fa799ffb74401ecf50b3d"
+    },
+    {
+      "path": "package/GpuFirmwareA650.c",
+      "source": "package/GpuFirmwareA650.c",
+      "sha256": "39f7d3d64d483c973f8e9b0541ffe94a1467e85265b9fa88c693ceb00f655e1a"
+    },
+    {
+      "path": "package/GpuPowerBoard.h",
+      "source": "package/GpuPowerBoard.h",
+      "sha256": "55b37e7264076da9241973b988e83712b5fbfacada92a3ef16e1aaa59c27113d"
+    },
+    {
+      "path": "package/GpuProbe.cpp",
+      "source": "package/GpuProbe.cpp",
+      "sha256": "fc9f5296418a8c1d08a0386c923cf6c491bc0af0517de352e41ff4f5e5c80578"
+    },
+    {
+      "path": "package/Kit.toml",
+      "source": "package/Kit.toml",
+      "sha256": "a554162612debf427bf41aa4ee312505cedccfc17095d1a3bde7e590187652e9"
+    },
+    {
+      "path": "package/LegacyDisplayProbe.cpp",
+      "source": "package/LegacyDisplayProbe.cpp",
+      "sha256": "e3415e1867e4cc0667188b8371bb8dc856009defa50083e036d2551dc75ebecd"
+    },
+    {
+      "path": "package/LinkStubs.c",
+      "source": "package/LinkStubs.c",
+      "sha256": "df958753142199302d1d71e9685b616494e94093e34d237ab2b27334c9e154cd"
+    },
+    {
+      "path": "package/NioKeyStoreProbe.cpp",
+      "source": "package/NioKeyStoreProbe.cpp",
+      "sha256": "f7f74036c56bd3e9dd619c7595e8ff7cce388c3a38ef507e18d8260ab9c8f5d0"
+    },
+    {
+      "path": "package/NioNovatekTouch.cpp",
+      "source": "package/NioNovatekTouch.cpp",
+      "sha256": "501b94c8bffc82cd05d29c974f7269c0c610d439d9b5969fec1f515b88495162"
+    },
+    {
+      "path": "package/NioTouchSnapshot.h",
+      "source": "package/NioTouchSnapshot.h",
+      "sha256": "462149715da3f298d89ff00b5b5e08e113fa64f9c8d79a79bde7fe8b103b0aaa"
+    },
+    {
+      "path": "package/OriginalMobileFramebufferABI16_5.h",
+      "source": "package/OriginalMobileFramebufferABI16_5.h",
+      "sha256": "3b3ebee6fbaafd965c96a31124c2c6a56e8e07207f0a34d668023bfec963fffc"
+    },
+    {
+      "path": "package/QcomRpmh.c",
+      "source": "package/QcomRpmh.c",
+      "sha256": "7ad0e876a79d7699a5d3b81b53aea60b69c1b11d0a0046d4c584b10404e143c9"
+    },
+    {
+      "path": "package/QcomRpmh.h",
+      "source": "package/QcomRpmh.h",
+      "sha256": "d2252340ccf91b5e876f54bf1155020dda666210646c2e09eb6cb0e23edb3b34"
+    },
+    {
+      "path": "package/SmmuBypass.h",
+      "source": "package/SmmuBypass.h",
+      "sha256": "cc79959b91e04df41bcb491e4da4b3fa5fd6d63aca9f83f2c44444e550d4a99b"
+    },
+    {
+      "path": "package/UsbDebugCdc.cpp",
+      "source": "package/UsbDebugCdc.cpp",
+      "sha256": "7e72292128c504498f2e81ceee94c7f846839b9c77ffeff4fd06ec64a4d809a8"
+    },
+    {
+      "path": "package/UsbDebugCdc.h",
+      "source": "package/UsbDebugCdc.h",
+      "sha256": "2265e2468b121d2e0a1e97bb427e3d4c8ca92e459af078f2d9df81f132993b25"
+    },
+    {
+      "path": "package/UsbDebugCommands.h",
+      "source": "package/UsbDebugCommands.h",
+      "sha256": "b1d170b175c7dfdcc8b431f09ff138860c93c5ef97887ebf93bc48d33590dffa"
+    },
+    {
+      "path": "package/UsbDebugHw.h",
+      "source": "package/UsbDebugHw.h",
+      "sha256": "14ecd9dade19ea29b6296068a8c8e371c2b054ece21aeaa5fd3ba2c07db0d310"
+    },
+    {
+      "path": "package/UsbDebugWire.h",
+      "source": "package/UsbDebugWire.h",
+      "sha256": "68af5d07280a9bf32e096c050a8276621d522fd9234f3ac2208afb23d3e7719a"
+    },
+    {
+      "path": "package/nio-hardware.json",
+      "source": "package/nio-hardware.json",
+      "sha256": "cc460d0b49d52103e5049c40f3fdd52b29ff2a9e9412aff1a48e6f205a031709"
+    },
+    {
+      "path": "package/nio-qemu-hardware.json",
+      "source": "package/nio-qemu-hardware.json",
+      "sha256": "c8af38750884cb9d1c8abd79c6092cfb250818b721125622dec787c7251d07de"
+    },
+    {
+      "path": "package/pipa/A650Gmu.c",
+      "source": "package/pipa/A650Gmu.c",
+      "sha256": "91e5ed90486832a467f08e683cf2302de515d4aa4f401ef7aeec8c4571894ba3"
+    },
+    {
+      "path": "package/pipa/A650Gmu.h",
+      "source": "package/pipa/A650Gmu.h",
+      "sha256": "520ecc65f67c7cc51d6892df4c19d901639cc2a760d6cba554291a06ec8f6a5c"
+    },
+    {
+      "path": "reference/abi-21H461/package/unixnu.toml",
+      "source": "package/unixnu.toml",
+      "sha256": "970bba0aafc3a07eb51cb7f19e8f3f43d9377eebd01518caeac5e009757efdf7"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/build-adreno650.py",
+      "source": "scripts/build-adreno650.py",
+      "sha256": "81584594fabe381271312430bf7df385f74d27340776611da931026b9aebc066"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/build-gop-legacy-display.py",
+      "source": "scripts/build-gop-legacy-display.py",
+      "sha256": "6f18f2d52b8b092c3beb20ba1f4f254246cefc71af9ddf95a332894d6294d91a"
+    },
+    {
+      "path": "scripts/build-libpthread-kernel.py",
+      "source": "scripts/build-libpthread-kernel.py",
+      "sha256": "36583b291553e0de3eefb77d2f56a85559c6fc387d72d12de3b073edb5f1d95f"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/build-link-stubs.py",
+      "source": "scripts/build-link-stubs.py",
+      "sha256": "88318bb596d6e4a75b137941a083b2733df867d51a196518f54df09291923f7e"
+    },
+    {
+      "path": "scripts/build-nio-armcpu.py",
+      "source": "scripts/build-nio-armcpu.py",
+      "sha256": "f97259720a4f6337cc8482eb93e6a4c018db0c2186e0714a7208162af33e5abc"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/build-nio-ufs-archive.py",
+      "source": "scripts/build-nio-ufs-archive.py",
+      "sha256": "794c5a58ce30162568f3c490bbc611ff356ba58a64ac6baabae41445b885ee43"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/build-storage-bindings.py",
+      "source": "scripts/build-storage-bindings.py",
+      "sha256": "a9cde50659e35a862424c2103ff2273ca52379f17c5e083266433d077db7725d"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/build-usb-debug.py",
+      "source": "scripts/build-usb-debug.py",
+      "sha256": "f064279da7a568f74e3f7309be404567b69949054a8d1f0a042421e93af5ebdb"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/build-verified-root.py",
+      "source": "scripts/build-verified-root.py",
+      "sha256": "27ebca490514947029d611ec5c0999a6594b8869c24389d568da22512f4e3b20"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/check-driver-order.py",
+      "source": "scripts/check-driver-order.py",
+      "sha256": "7dadd0c5d3d56a1ddef8be18847e1c9d23b4e9480730ea113db1014a450db980"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/check-packaging-inputs.sh",
+      "source": "scripts/check-packaging-inputs.sh",
+      "sha256": "e2ad343e4dd51500de9e5af040049ee3c42a50610e1d9e920059526a7936b9f1"
+    },
+    {
+      "path": "scripts/check-series.py",
+      "source": "scripts/check-series.py",
+      "sha256": "b2cbdb90cce82f071c6db6fbf7898cf7314835bb0b0fe16bf098b787e000268d"
+    },
+    {
+      "path": "scripts/emit-prelink-nio.py",
+      "source": "scripts/emit-prelink-nio.py",
+      "sha256": "e239d08747da2b5b513ca360467b3558ef7886685d85b07d351692239017debb"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/gop-abi.json",
+      "source": "scripts/gop-abi.json",
+      "sha256": "90f738d11f1e111d55347cfbff42b9c637e1d9dc3a6be0179c81a456cca4945a"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/install-console-blob.py",
+      "source": "scripts/install-console-blob.py",
+      "sha256": "dc9434d1013fa9f0e0a068b12e587ba7caec81ccdf6d8cc6a0fa4f583baa52ab"
+    },
+    {
+      "path": "scripts/make-nio-adt.py",
+      "source": "scripts/make-nio-adt.py",
+      "sha256": "ca52bb6e125b4d68bf850d2e240f1068de8b79578169c949e60fa13f1a96afbb"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/make-qemu-adt.py",
+      "source": "scripts/make-qemu-adt.py",
+      "sha256": "e886aed50cbfc772c040ca0bed99a23743523cac001308c4fdedf6bafe96c3a4"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/merge-kernel-args.py",
+      "source": "scripts/merge-kernel-args.py",
+      "sha256": "32c19cebad6c8e5945c76818802fe6c9de2ea1ccd91cd7f5b19ed99d91a6e02e"
+    },
+    {
+      "path": "scripts/nio_adt.py",
+      "source": "scripts/nio_adt.py",
+      "sha256": "603c1bd2d3132ec720b38c60e3e8e6cebb86c12a2a5d660bb01f92e71220224d"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/package.sh",
+      "source": "scripts/package.sh",
+      "sha256": "f7b8e3ea043058b9c61d5b45c32b8e7669a85737c89d55d404957c3b43ec4aab"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/pin-prelink-storage.py",
+      "source": "scripts/pin-prelink-storage.py",
+      "sha256": "2e0844d5c48b893a97c9bbc2bfef94130f450956063ede423d80bbc617642034"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/prelink-storage-bindings.json",
+      "source": "scripts/prelink-storage-bindings.json",
+      "sha256": "5b8150b6de1aae1375ef39a2849cd47627f51809a9f9edfce9dbd7f8c8709174"
+    },
+    {
+      "path": "scripts/read-console.py",
+      "source": "scripts/read-console.py",
+      "sha256": "de6d48a47635e2d822b621bfb518e7c323d31c6e9e9813083ffc7c61d6c371ea"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/reference/pthread-shims-10063.h",
+      "source": "scripts/reference/pthread-shims-10063.h",
+      "sha256": "73b96fa8b585bcc1e2261a2da59d92aac4cb6acbfdc1b2b4b23824881e0e27a5"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/xnu-kernel-symbols.txt",
+      "source": "scripts/xnu-kernel-symbols.txt",
+      "sha256": "c59145f3e29c461c384a743b4c67f2d374120562599ee46e6fdca5e3bf53dc38"
+    },
+    {
+      "path": "scripts/check-ios16-target.py",
+      "source": "scripts/check-ios16-target.py",
+      "sha256": "2dcb205fe59141569366849c43879d9fb63dd23bee47175b0af887410a9eb31c"
+    },
+    {
+      "path": "tools/render-progress.py",
+      "source": "tools/render-progress.py",
+      "sha256": "5bd2587915d60fadca74c83ef071d14a73989f8f4c999050b4e57d22c0da4e64"
+    },
+    {
+      "path": "patches/xnu-8796/series",
+      "source": "patches/xnu-8796/series",
+      "sha256": "d87df02a30e0b9ebcebd3c644727174c16051a17c7a663748533ecdf0355f17a"
+    },
+    {
+      "path": "patches/xnu-8796/apple-only-cpu-tunables.patch",
+      "source": "patches/xnu-8796/apple-only-cpu-tunables.patch",
+      "sha256": "a8b572445bad5ff671d3f20cf39cecc834a1f08186ea8e153c3a729bedf20b09"
+    },
+    {
+      "path": "patches/xnu-8796/architectural-timer-entry.patch",
+      "source": "patches/xnu-8796/architectural-timer-entry.patch",
+      "sha256": "bb58c5233f54d1a598804f931310df3c3019ace55fc2386cc2ad53a04aa0355f"
+    },
+    {
+      "path": "patches/xnu-8796/armvirt-platform-personality.patch",
+      "source": "patches/xnu-8796/armvirt-platform-personality.patch",
+      "sha256": "c933d5fd9c623c98ee5d7e69ebddc73cb5e3afa17c80a825532d20c12bac58bc"
+    },
+    {
+      "path": "patches/xnu-8796/cxx-flag-dependencies.patch",
+      "source": "patches/xnu-8796/cxx-flag-dependencies.patch",
+      "sha256": "323a0342b78c327baf9a2c38616f994987eb2d0fa5292c7e3193509379a08ce8"
+    },
+    {
+      "path": "patches/xnu-8796/disabled-deferred-reclaim.patch",
+      "source": "patches/xnu-8796/disabled-deferred-reclaim.patch",
+      "sha256": "82771938680aef242bcd22d41ddfb8853e10e2fa221e54b02830ea0d47c3a4a2"
+    },
+    {
+      "path": "patches/xnu-8796/external-archive-dependencies.patch",
+      "source": "patches/xnu-8796/external-archive-dependencies.patch",
+      "sha256": "9b7be8e42b15c932966e212a51e59697a594acb1694455b8a0e3157c1ed71f04"
+    },
+    {
+      "path": "patches/xnu-8796/kernel-sdk-root.patch",
+      "source": "patches/xnu-8796/kernel-sdk-root.patch",
+      "sha256": "35234919aaab53637e56838530f3a2ac3a46f7902734467c35d7b7e322d5d563"
+    },
+    {
+      "path": "patches/xnu-8796/xnu-8796-compile-records.patch",
+      "source": "patches/xnu-8796/xnu-8796-compile-records.patch",
+      "sha256": "0c806affe1e25aa38022c0c3065868bfe3fee579a053302c3ba90afb28f189db"
+    },
+    {
+      "path": "patches/xnu-8796/local-availability.patch",
+      "source": "patches/xnu-8796/local-availability.patch",
+      "sha256": "0fd2c90be46717296edf9f09f6787d4a5411dade19320cbe29a2c437de7814d3"
+    },
+    {
+      "path": "patches/xnu-8796/mockfs-intermediate-lookup.patch",
+      "source": "patches/xnu-8796/mockfs-intermediate-lookup.patch",
+      "sha256": "dd114d6a250ce4900c605e8e7aac4e3af6aeef6cdd443be3c7f69d343cb5ff89"
+    },
+    {
+      "path": "patches/xnu-8796/mockfs-memory-device-width.patch",
+      "source": "patches/xnu-8796/mockfs-memory-device-width.patch",
+      "sha256": "506f4ba36e30a700f0d27370d07abbde6e2c689d13fbad3400a6b940569ae30a"
+    },
+    {
+      "path": "patches/xnu-8796/mockfs-statfs.patch",
+      "source": "patches/xnu-8796/mockfs-statfs.patch",
+      "sha256": "cd1f265780103310e981c9b67e6f52ac8ab947b9b89ae4497796ac5ff55dc23f"
+    },
+    {
+      "path": "patches/xnu-8796/mockfs-test-file.patch",
+      "source": "patches/xnu-8796/mockfs-test-file.patch",
+      "sha256": "ccaf9d0dc02b42231154f9848c655dc692edfbc71a67b64ce7935bab54f405df"
+    },
+    {
+      "path": "patches/xnu-8796/mockfs-typed-allocation.patch",
+      "source": "patches/xnu-8796/mockfs-typed-allocation.patch",
+      "sha256": "85ce1e6b2c6f488a890c32c4df847811eedc10df4eaf7c57f8aff02fbdc82f9b"
+    },
+    {
+      "path": "patches/xnu-8796/native-4k-bootstrap-capacity.patch",
+      "source": "patches/xnu-8796/native-4k-bootstrap-capacity.patch",
+      "sha256": "5ef6095cd7e1713dba3f4777eab1756adf7c64dfe3b94c409594cc392e960ece"
+    },
+    {
+      "path": "patches/xnu-8796/native-4k-signature-hash-cache.patch",
+      "source": "patches/xnu-8796/native-4k-signature-hash-cache.patch",
+      "sha256": "5762d13c82f1073bad51c03edaf2de819be43332706a2f34866037df64289343"
+    },
+    {
+      "path": "patches/xnu-8796/native-4k-user-abi.patch",
+      "source": "patches/xnu-8796/native-4k-user-abi.patch",
+      "sha256": "3d219802f4a3135605e8e0dee3db3fd2fffdaf0952e36b069fb2aafd0ba7f8f6"
+    },
+    {
+      "path": "patches/xnu-8796/native-aes-personality.patch",
+      "source": "patches/xnu-8796/native-aes-personality.patch",
+      "sha256": "7d9ea61389a3945eb444a4c004a13fb95debddd44b4e18c15dcb6d65c9422028"
+    },
+    {
+      "path": "patches/xnu-8796/native-arm-pan.patch",
+      "source": "patches/xnu-8796/native-arm-pan.patch",
+      "sha256": "238a122e7f6756dface066ba683021fd523b4cff7e62e1d112857edd909c007b"
+    },
+    {
+      "path": "patches/xnu-8796/native-dt-panic-region.patch",
+      "source": "patches/xnu-8796/native-dt-panic-region.patch",
+      "sha256": "0248cb3f06cf9e0c52bd8b52699a0069ec911eb7ce132c925bbdfa7261405228"
+    },
+    {
+      "path": "patches/xnu-8796/native-lookup-trace.patch",
+      "source": "patches/xnu-8796/native-lookup-trace.patch",
+      "sha256": "19855b5423f85b2b744ea0bac14b109c4087f4c5e74994a31f8cde5bacd67824"
+    },
+    {
+      "path": "patches/xnu-8796/native-priv-work-interval.patch",
+      "source": "patches/xnu-8796/native-priv-work-interval.patch",
+      "sha256": "6250b487e67dd35e97da59cc79040aa5d73f11106fbe5bc07e81047c4c33e2ed"
+    },
+    {
+      "path": "patches/xnu-8796/native-quiet-managed-page-report.patch",
+      "source": "patches/xnu-8796/native-quiet-managed-page-report.patch",
+      "sha256": "bfb69dbcbf25c409792cd5a36e9471ba07040e64bdd383b14b20519b965af988"
+    },
+    {
+      "path": "patches/xnu-8796/native-text-fixup.patch",
+      "source": "patches/xnu-8796/native-text-fixup.patch",
+      "sha256": "564902d773c1d4208004a69c027c1a9732902957413ad067728b52b32c07ba4d"
+    },
+    {
+      "path": "patches/xnu-8796/native-trust-cache-runtime.patch",
+      "source": "patches/xnu-8796/native-trust-cache-runtime.patch",
+      "sha256": "99e5db4c9da7fe22de1b37e8bcfe8ec01581c1351f2fa4e1a034e58019c58ac1"
+    },
+    {
+      "path": "patches/xnu-8796/native-union-getattrlistbulk.patch",
+      "source": "patches/xnu-8796/native-union-getattrlistbulk.patch",
+      "sha256": "b08bd4e61d2eaecf7a9ce3df5b893d9078c2445845ebf5737c94c37386d39be0"
+    },
+    {
+      "path": "patches/xnu-8796/native-union-lower-directory.patch",
+      "source": "patches/xnu-8796/native-union-lower-directory.patch",
+      "sha256": "5f8fe869056a24a49b81b58d040cff40fcd09949e72aaeb512dda9ccdbbd6e4b"
+    },
+    {
+      "path": "patches/xnu-8796/native-work-interval-soft-fail.patch",
+      "source": "patches/xnu-8796/native-work-interval-soft-fail.patch",
+      "sha256": "466897048883df1392b468228b926d3c1efd2eef15a13b6c36361399235a72a0"
+    },
+    {
+      "path": "patches/xnu-8796/native-work-interval-trace.patch",
+      "source": "patches/xnu-8796/native-work-interval-trace.patch",
+      "sha256": "f2c11511c172929572c3b075b0b0f3b8ae2c63d6f229c489c0339acc4f39815c"
+    },
+    {
+      "path": "patches/xnu-8796/native-work-interval-instance.patch",
+      "source": "patches/xnu-8796/native-work-interval-instance.patch",
+      "sha256": "7d84ec4cf1b52e51039a99a07643ff051306e5ee4d0bde1a3b1c86761db9bc8c"
+    },
+    {
+      "path": "patches/xnu-8796/non-apple-cache-monitor.patch",
+      "source": "patches/xnu-8796/non-apple-cache-monitor.patch",
+      "sha256": "f0221d96ecd1e0e96361852d78128d2e42f8dcddf3e6acad616dd0e13768b6e9"
+    },
+    {
+      "path": "patches/xnu-8796/non-apple-iommu-bootstrap.patch",
+      "source": "patches/xnu-8796/non-apple-iommu-bootstrap.patch",
+      "sha256": "c79f6cfb674ce568674d09c50183106d19f5ea340c810fe6f40e802e712ec03b"
+    },
+    {
+      "path": "patches/xnu-8796/non-apple-pmap-field.patch",
+      "source": "patches/xnu-8796/non-apple-pmap-field.patch",
+      "sha256": "977d53cd96410bc2cbf206d4426e01b42ac25fab81f8cf499b7eee377636d516"
+    },
+    {
+      "path": "patches/xnu-8796/null-root-media.patch",
+      "source": "patches/xnu-8796/null-root-media.patch",
+      "sha256": "432f691e702002cacbe01d50145d46e777f3d627dd13c8e59f905b8bd8d0950f"
+    },
+    {
+      "path": "patches/xnu-8796/nio-iokit-registry-trace.patch",
+      "source": "patches/xnu-8796/nio-iokit-registry-trace.patch",
+      "sha256": "3a4763ecd6a91a1c77e8642be8e48178ccfa804024e4d082c061e0a5410048e7"
+    },
+    {
+      "path": "patches/xnu-8796/nio-cpu-interrupt-controller-attach.patch",
+      "source": "patches/xnu-8796/nio-cpu-interrupt-controller-attach.patch",
+      "sha256": "283f0aadff15532a54b415330c5f98942c3bc329a8280482a5ae04a49b28e9c7"
+    },
+    {
+      "path": "patches/xnu-8796/offline-component-load-probes.patch",
+      "source": "patches/xnu-8796/offline-component-load-probes.patch",
+      "sha256": "b4ca080431fcf6da3f13da99d682e7c41460bfa442d0fa4c8fdf48a2f32da11e"
+    },
+    {
+      "path": "patches/xnu-8796/offline-legacy-start.patch",
+      "source": "patches/xnu-8796/offline-legacy-start.patch",
+      "sha256": "cf14fec709fb1665a12a4d67a0805ed39375bf3d66d4f5afee8a26081c3dd7d0"
+    },
+    {
+      "path": "patches/xnu-8796/gpu-probe-start.patch",
+      "source": "patches/xnu-8796/gpu-probe-start.patch",
+      "sha256": "36dd672f7ae23b6a124c23726a60b68788d2532be6cde70d991b69c0a791e0d9"
+    },
+    {
+      "path": "patches/xnu-8796/offline-native-gpu-broker.patch",
+      "source": "patches/xnu-8796/offline-native-gpu-broker.patch",
+      "sha256": "1db8d808a519fb6c3120fda5174756302c728cca2655cd75dadc45ee31a8eb1f"
+    },
+    {
+      "path": "patches/xnu-8796/offline-owner-boot-manifest.patch",
+      "source": "patches/xnu-8796/offline-owner-boot-manifest.patch",
+      "sha256": "246dea8c751f994ca1fc52c61054f5a54ded8571b6bc41f3ea1edc5ebd90f13f"
+    },
+    {
+      "path": "patches/xnu-8796/offline-owner-cache-carrier.patch",
+      "source": "patches/xnu-8796/offline-owner-cache-carrier.patch",
+      "sha256": "8b6574b957d568c6dea03aa68c9be6cd72d93623b4ab6816d85572ad6d7b6d5b"
+    },
+    {
+      "path": "patches/xnu-8796/offline-owner-root-binding-audit.patch",
+      "source": "patches/xnu-8796/offline-owner-root-binding-audit.patch",
+      "sha256": "0c7b6528322e9f262be82c4cbb6bd762eff6b29cbe910498c8462cecfb8d72b8"
+    },
+    {
+      "path": "patches/xnu-8796/offline-owner-root-crypto-probe.patch",
+      "source": "patches/xnu-8796/offline-owner-root-crypto-probe.patch",
+      "sha256": "934f76992cb6fb30f370ab223de77d5a3fa5a4b3a579b3800c062f005b2715eb"
+    },
+    {
+      "path": "patches/xnu-8796/offline-owner-systemos-mount.patch",
+      "source": "patches/xnu-8796/offline-owner-systemos-mount.patch",
+      "sha256": "2abceb70d979f1f8d8e78a36405e96ee2d827a668b7791d3b8105c198b3cfa2f"
+    },
+    {
+      "path": "patches/xnu-8796/offline-owner-z-air-init.patch",
+      "source": "patches/xnu-8796/offline-owner-z-air-init.patch",
+      "sha256": "26c2e770cca3dc84449cfed79513ce68d39ceb667ebfd09ef5b7df78bb139305"
+    },
+    {
+      "path": "patches/xnu-8796/offline-pgz-alignment-probe.patch",
+      "source": "patches/xnu-8796/offline-pgz-alignment-probe.patch",
+      "sha256": "cae9a1335a1cfa3e632502cd347a5f42fa165e047c36e7dbe70208adb80cf94c"
+    },
+    {
+      "path": "patches/xnu-8796/public-entitlements-header.patch",
+      "source": "patches/xnu-8796/public-entitlements-header.patch",
+      "sha256": "ff4ca93bf834f750f9f1442733cd94995b1b08d9a509d1a956e71a97ffa804c3"
+    },
+    {
+      "path": "patches/xnu-8796/source-corecrypto14-bootstrap.patch",
+      "source": "patches/xnu-8796/source-corecrypto14-bootstrap.patch",
+      "sha256": "041f0d0627e83f5c276cfa87130cec04907cdd02682428d069af2a9af2a16ebd"
+    },
+    {
+      "path": "patches/xnu-8796/source-machine-layer.patch",
+      "source": "patches/xnu-8796/source-machine-layer.patch",
+      "sha256": "6528daad199f0181397a3732190d808ca030be80aa467af1e4e370ba67bcec34"
+    },
+    {
+      "path": "patches/xnu-8796/source-pthread-bootstrap.patch",
+      "source": "patches/xnu-8796/source-pthread-bootstrap.patch",
+      "sha256": "d271fb814ff7ff37cc644114c1e19efabadf8e84ee31162f3e525de8ffd8a0da"
+    },
+    {
+      "path": "patches/xnu-8796/nio-early-boot-landmarks.patch",
+      "source": "patches/xnu-8796/nio-early-boot-landmarks.patch",
+      "sha256": "81265db6d52fa342f02716b0e9a9656b43f495dfb320ac5f36011eb0ca60d549"
+    },
+    {
+      "path": "patches/xnu-8796/zzw-native-adreno-sandbox-grant.patch",
+      "source": "patches/xnu-8796/zzw-native-adreno-sandbox-grant.patch",
+      "sha256": "e437c81f904b4b5637bd2fb1c03e3d49e6a0df0d848dafd491c8680b2e81d9b5"
+    },
+    {
+      "path": "patches/xnu-8796/zzwb-native-sandbox-grant-set-properties.patch",
+      "source": "patches/xnu-8796/zzwb-native-sandbox-grant-set-properties.patch",
+      "sha256": "e24e7c5aa9860e89832f5deff3cb81dc0fb02f69580848d202c344a0d9615d05"
+    },
+    {
+      "path": "patches/xnu-8796/zzx-pmap-sync-64bit-pa.patch",
+      "source": "patches/xnu-8796/zzx-pmap-sync-64bit-pa.patch",
+      "sha256": "b5445f2ed07c06d07df2c61c55f3bcc0221202164ec7409e663293e5b2a7d35f"
+    },
+    {
+      "path": "patches/xnu-8796/zzy-native-gpu-addon-mount.patch",
+      "source": "patches/xnu-8796/zzy-native-gpu-addon-mount.patch",
+      "sha256": "958dbc09e61fecbb71523a186fc5f2802749ad33ac225fc251b39af75e8ac53a"
+    },
+    {
+      "path": "patches/xnu-8796/zzy-staged-system-apps.patch",
+      "source": "patches/xnu-8796/zzy-staged-system-apps.patch",
+      "sha256": "ff129f02861e2a7db7eb69391e4c31f4f5b0c0d19596d55a2c24b9414cc6e992"
+    },
+    {
+      "path": "patches/xnu-8796/zzyb-native-cryptex-os-view.patch",
+      "source": "patches/xnu-8796/zzyb-native-cryptex-os-view.patch",
+      "sha256": "510fdf563f736aa358b8fd293d2fec3c2ee328b459570efc4fd5a52929e4162e"
+    },
+    {
+      "path": "patches/xnu-8796/zzyc-owner-skip-launch-constraints.patch",
+      "source": "patches/xnu-8796/zzyc-owner-skip-launch-constraints.patch",
+      "sha256": "97413fd0e15cf90f5646f3bd5e2b6e6535d30bcafe69e74c1d4cc4628c07cb1b"
+    },
+    {
+      "path": "patches/xnu-8796/native-smp-secondary.patch",
+      "source": "patches/xnu-8796/native-smp-secondary.patch",
+      "sha256": "bce4970c314f82a2c7fea859afc3bb36d3612a26552c8ac3f3a51b5c8682db3b"
+    },
+    {
+      "path": "patches/xnu-8796/native-smp-type-clusters.patch",
+      "source": "patches/xnu-8796/native-smp-type-clusters.patch",
+      "sha256": "7b3b57e1bba75fa9d8a3b826af4a30a143d012121019e6e025a31dc5c7a6ceae"
+    },
+    {
+      "path": "patches/xnu-8796/sheng-platform-power.patch",
+      "source": "patches/xnu-8796/sheng-platform-power.patch",
+      "sha256": "d8320fc9c3bc123b821966857406d58803f84319c7b6ceefecc99076c857c45a"
+    },
+    {
+      "path": "patches/xnu-8796/zzz-boot-progress.patch",
+      "source": "patches/xnu-8796/zzz-boot-progress.patch",
+      "sha256": "a02c48a697db6bdf56699bb77398285f2c63e6d823520a3f3eeaadb168d01150"
+    },
+    {
+      "path": "patches/xnu-8796/xnu-8796.101.5-security-init.patch",
+      "source": "patches/xnu-8796/xnu-8796.101.5-security-init.patch",
+      "sha256": "56cb9cb84e2699c2bf3a4bd20274a4081de1e93330139916adf62af303da5e8f"
+    },
+    {
+      "path": "patches/xnu-8796/xnu-8796.101.5-sparse-index.patch",
+      "source": "patches/xnu-8796/xnu-8796.101.5-sparse-index.patch",
+      "sha256": "8697e1abd5dfe006278ff66b93e4140eecd7e705518abb8485201ebabfa6eb65"
+    },
+    {
+      "path": "patches/xnu-8796/linux-clang-auto-var-init.patch",
+      "source": "patches/xnu-8796/linux-clang-auto-var-init.patch",
+      "sha256": "0e4421b809c5736bc1c8bd04fdcbb2b61a54e2c1f32e6ed1d70b87017e9144ad"
+    },
+    {
+      "path": "patches/xnu-8796/linux-clang-uio-stackbuf-align.patch",
+      "source": "patches/xnu-8796/linux-clang-uio-stackbuf-align.patch",
+      "sha256": "6a7a57f0d62967c3545a9adf331035a66ffced1d081f0413163ac3a404848bf2"
+    },
+    {
+      "path": "patches/xnu-8796/linux-clang-kalloc-pointee-type.patch",
+      "source": "patches/xnu-8796/linux-clang-kalloc-pointee-type.patch",
+      "sha256": "a3c041cb5cf450a85e956b606d0242441b39dafecb374130633fe5f7565c23ea"
+    },
+    {
+      "path": "patches/xnu-8796/linux-clang-iorpc-kernel-content.patch",
+      "source": "patches/xnu-8796/linux-clang-iorpc-kernel-content.patch",
+      "sha256": "ba44ad5c52715b4a24cbb227b6bbd2da40f99df059e022462f47e8bad5ebba27"
+    },
+    {
+      "path": "patches/xnu-8796/xnu-8796-arm64-kpc-backend.patch",
+      "source": "patches/xnu-8796/xnu-8796-arm64-kpc-backend.patch",
+      "sha256": "9a4f23e4553d03c42f756acb60d1f1a5303b2f0c04359a2e98532ac579189076"
+    }
+  ],
+  "updated_at": "2026-11-30T12:25:48.006516+08:00",
+  "import_snapshot_basis": "source_commit plus audited local ios16 migration delta; current source hashes below",
+  "current_source_files": [
+    {
+      "path": ".gitattributes",
+      "sha256": "ceaf5918076d1c72cf5bb28940dda5c3d27d0da997a0afdb03857d209eb65f62"
+    },
+    {
+      "path": ".github/workflows/kernel.yml",
+      "sha256": "9557aa1879869b75598af8fa5b74020b17736b8721f646c321b46822519ca17f"
+    },
+    {
+      "path": ".gitignore",
+      "sha256": "af45f61a98ab037ccb73b093b814b0d1464b14e69a689907b39def814d846a70"
+    },
+    {
+      "path": "README.md",
+      "sha256": "72b267b3c088d2cbb265c5b5cfc822e325ced9a1699a1105c70363abbc6e3257"
+    },
+    {
+      "path": "board.toml",
+      "sha256": "485e98b15ce98497aed3022b5b704cf4f256e30e98145fd9e0f76c3f9185deec"
+    },
+    {
+      "path": "configs/nio_defconfig",
+      "sha256": "30ce65875ceedc98ebe282f3c4f288bc91d86d239ec21cb144baf6af8bda2d4e"
+    },
+    {
+      "path": "drivers/NioUfs/GccUfs.h",
+      "sha256": "9c2a43581c373b7538bb877d60d9351ba87cb9565c45319476461e9199a89a7a"
+    },
+    {
+      "path": "drivers/NioUfs/Info.plist",
+      "sha256": "d4be49be430a2eddc613bebe3a173cdb7769283cd1bbfc436eead04ceafd1224"
+    },
+    {
+      "path": "drivers/NioUfs/J716FNativeUfsHost.inc",
+      "sha256": "7565ffaab5d1a8c21f07bbbb9bdff142c7f36ee336e7a21d65c8e0d1e40507bc"
+    },
+    {
+      "path": "drivers/NioUfs/J716FSmmuTakeover.h",
+      "sha256": "845a6a2e4d521c7feb830d88b997a9dd74b27fe1f89b060bce7ab793922dcf1d"
+    },
+    {
+      "path": "drivers/NioUfs/NioFont8x16.h",
+      "sha256": "0d5f6bac0eac60a5eb382bd1caf9563241ceba8c0281e65066d579573c1e4a17"
+    },
+    {
+      "path": "drivers/NioUfs/NioSkipSetupData.h",
+      "sha256": "2e3887d9f659d2cb96bd6af7258c36d15b65445fc93e358e6394d6af80513289"
+    },
+    {
+      "path": "drivers/NioUfs/NioUfs.cpp",
+      "sha256": "6d56fda16a9b7d105910b38fab17a609b42ffc25b1581398525c4c0c390b4faa"
+    },
+    {
+      "path": "drivers/NioUfs/RootCommands.h",
+      "sha256": "2fb9b43353ddf7e2f827efc27604d018b35b4da27731a25f118ed2a72b7f78c8"
+    },
+    {
+      "path": "drivers/NioUfs/RootDiagnostics.h",
+      "sha256": "0ad96da909e87d161b17694e32768a9d84500da96f975dcc6913535c413fde29"
+    },
+    {
+      "path": "drivers/NioUfs/RootLayout.h",
+      "sha256": "ad73151ccbfdcf7b61e3566fcdca5f47122b9dfc54cb263f5973459e04ad93ea"
+    },
+    {
+      "path": "drivers/NioUfs/RootPublication.h",
+      "sha256": "3c289b44f4d7c082b3f214eda2d4225f53860dd007f4a89402bdc910f268aeda"
+    },
+    {
+      "path": "drivers/NioUfs/RootQueue.h",
+      "sha256": "001d06dcc4c3c7073704cffa3105a28d11e3e97985e7fcb49b8cc107216248bf"
+    },
+    {
+      "path": "drivers/NioUfs/RootTransportLayout.h",
+      "sha256": "77699362f09e103ceda0d5f216d0be7749cdc1e88c6143ddd15ceb11dfd42e91"
+    },
+    {
+      "path": "drivers/NioUfs/RootWindowRead.h",
+      "sha256": "e8d98556290cf540204227f863b043eb09996bb87d38e1d6894b83b351c8d112"
+    },
+    {
+      "path": "drivers/NioUfs/SmmuTakeover.h",
+      "sha256": "967e15c397ad469845b90d0e857a5d2b4b2190e4a124b17fc61d1500aa1cee9b"
+    },
+    {
+      "path": "drivers/NioUfs/TransferPoll.h",
+      "sha256": "742df51cdce6d06df6bf93294176f01305c9d1359c8ffdfb99daff7b76a1ece3"
+    },
+    {
+      "path": "drivers/NioUfs/VerifiedBlockPolicy.h",
+      "sha256": "b3e641b27e92f81112724a848ed05b45e24bcc14af72781de7c54f442425cee7"
+    },
+    {
+      "path": "dts/nio.dts",
+      "sha256": "d902bc54ad8226cc1d509a997580f93a955e409c823a443d1909349150c086c8"
+    },
+    {
+      "path": "feeds.toml",
+      "sha256": "94fd06eed832279032d7a11ba8a6cf3fc39f0d81b2e793a260edc571fffbc1ad"
+    },
+    {
+      "path": "firmware/nioPkg/Application/NioBoot/NioBoot.c",
+      "sha256": "6999b330507cd4c05e27c519a5abfb306db43df18f04c4d1323fea238b0ef832"
+    },
+    {
+      "path": "firmware/nioPkg/Application/NioBoot/NioBoot.inf",
+      "sha256": "070d220d4abdb7fb5127244d263f55021731970f41cec5d97feb6b53629ede4b"
+    },
+    {
+      "path": "firmware/nioPkg/Application/NioHello/NioHello.c",
+      "sha256": "d0352559a7912a5a3ac42d32f3ac3263f721d6f9937d474005fec710822c169c"
+    },
+    {
+      "path": "firmware/nioPkg/Application/NioHello/NioHello.inf",
+      "sha256": "576a4242805469538d5f223874cd09dfc97fb6a4e251b32ea82332eb7b40edc8"
+    },
+    {
+      "path": "firmware/nioPkg/DeviceBuild.py",
+      "sha256": "e9831c171f7766caf49a9128b4371d67981d914453d40a77b4205f1e0331389f"
+    },
+    {
+      "path": "firmware/nioPkg/Driver/Common/NioStatusBar.h",
+      "sha256": "ce701319b495678df06ea24df118c4d92c9207d919edb865075dd37ec3c9bb45"
+    },
+    {
+      "path": "firmware/nioPkg/Driver/NioKey/NioKeyDxe.c",
+      "sha256": "a123728ccde962b970b753e9688c68a815fac8ebd2837b0759cf3c5ce3c52701"
+    },
+    {
+      "path": "firmware/nioPkg/Driver/NioKey/NioKeyDxe.inf",
+      "sha256": "de59414276f176dd1d86425899f8dbee3ba1068e5e5f8d8c4cd4b882a6e61540"
+    },
+    {
+      "path": "firmware/nioPkg/Driver/NioRamBlock/NioRamBlock.c",
+      "sha256": "b8b086cf07ede8b19bd2b451e2eb8b53439484469562e361be2d3c5b638568c2"
+    },
+    {
+      "path": "firmware/nioPkg/Driver/NioRamBlock/NioRamBlock.inf",
+      "sha256": "3cd7361a9da7dbd825b8736504b397b45e84465ba94bdbe76274f3f4ce4c3d60"
+    },
+    {
+      "path": "firmware/nioPkg/Driver/NioTouch/NioTouchDxe.c",
+      "sha256": "d1f6e2a23fd752bdcef0ce6dfac9aba078b4b254dbe1952078de834d2813eddb"
+    },
+    {
+      "path": "firmware/nioPkg/Driver/NioTouch/NioTouchDxe.inf",
+      "sha256": "58882349647f62043a6e68e3550718255e7af935f1354dac96dd18b231776551"
+    },
+    {
+      "path": "firmware/nioPkg/Include/APRIORI.inc",
+      "sha256": "2e2f5f4d04c91fc0b89ba27b0d380185efede275fb71d5759f78bbb543148dba"
+    },
+    {
+      "path": "firmware/nioPkg/Include/DXE.inc",
+      "sha256": "b4b8008ae3a1212a3f5dce727e922f40bce2840c95374f00e846649dd543ea83"
+    },
+    {
+      "path": "firmware/nioPkg/Include/NioBootInfo.h",
+      "sha256": "25a902bd5021c4d9c93e26e0e9bc642ccec7d5eac7bc0902ea19ee8e7510f478"
+    },
+    {
+      "path": "firmware/nioPkg/Include/RAW.inc",
+      "sha256": "30372898f92c03c51b4012e2bb0e5c738a12ef461d9fc18f3d54278c6301c246"
+    },
+    {
+      "path": "firmware/nioPkg/Library/ConfigurationMapLib/ConfigurationMapLib.c",
+      "sha256": "5b3fd18782bc37e3c56ef32fd5db96ee31f7753dd4b64b6cf0511e320a4a2b7a"
+    },
+    {
+      "path": "firmware/nioPkg/Library/ConfigurationMapLib/ConfigurationMapLib.inf",
+      "sha256": "73de3d5e090730b28b7be7c8ea679907b6f3cbeeecc61da28b01eaa071a39e0f"
+    },
+    {
+      "path": "firmware/nioPkg/Library/MemoryMapLib/MemoryMapLib.c",
+      "sha256": "e0f8b9c1bd0ffc63d3aa79f98d4d0795d0beff9e757d5bd0650b707d0e750ab2"
+    },
+    {
+      "path": "firmware/nioPkg/Library/MemoryMapLib/MemoryMapLib.inf",
+      "sha256": "dbd08620270ec8c2ece7726f0aefb24b5edd7edec318a702968a07bff13be906"
+    },
+    {
+      "path": "firmware/nioPkg/nio.dec",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "firmware/nioPkg/nio.dsc",
+      "sha256": "b055fa8ca3c0ba58ed20d2813ea2897b61b59743c7ed8733c952a52760deed78"
+    },
+    {
+      "path": "firmware/nioPkg/nio.fdf",
+      "sha256": "ddef18fa6fcf854eccc56e4314970bf25be9781b47ae419f4fc8e77140858832"
+    },
+    {
+      "path": "licenses/ArmCpu-BSD-2-Clause-Patent.txt",
+      "sha256": "9e18e2c43ae4e51da2d11fd777b5b11056476d6ba395e5e2270467dbf02d0adf"
+    },
+    {
+      "path": "licenses/UniXNU-BSD-2-Clause-Patent.txt",
+      "sha256": "5b1d3d911103cb0f41641ec0964c5ac1f7e229f57aa072b6ac38bae913a1307b"
+    },
+    {
+      "path": "os-profiles/ios-16.5-20F66/configs/ios.config",
+      "sha256": "8d7a9125186f6e3f539e077a6663d38d8e7b013a1a20223fdf1142e254659069"
+    },
+    {
+      "path": "os-profiles/ios-16.5-20F66/patches/xnu/series",
+      "sha256": "d9a6f47e3f12c2235b4749bb1fa2d0b0eab8be12c64610388673bbff03c71bad"
+    },
+    {
+      "path": "os-profiles/ios-16.5-20F66/profile.toml",
+      "sha256": "4b03e559da09563aa11b47cea0b6fe6abb589c623a125e166eb6b46279076fd3"
+    },
+    {
+      "path": "package/AdrenoMetal/OriginalAcceleratorABI.h",
+      "sha256": "f09d9ba88f4a72155e3c2a2a363c71a271a08e2d72dd9a4204685e12b9017bf5"
+    },
+    {
+      "path": "package/GpuPowerBoard.h",
+      "sha256": "5f93516e58e51d12818abec8b2245f82aafd035aa230bb18921374f06fe6dba4"
+    },
+    {
+      "path": "package/GpuProbe.cpp",
+      "sha256": "ffb667731d401be066b1893a979a7b392e7609b0ef36c05d69779371a904feb0"
+    },
+    {
+      "path": "package/Kit.toml",
+      "sha256": "a554162612debf427bf41aa4ee312505cedccfc17095d1a3bde7e590187652e9"
+    },
+    {
+      "path": "package/LegacyDisplayProbe.cpp",
+      "sha256": "81244773a2009c4f2556da91d0cb526a1cb6bfb007bd8960290534f860841962"
+    },
+    {
+      "path": "package/LinkStubs.c",
+      "sha256": "21918d46fd775744f75ee1f7a5145d61bd90f077e7b29433611b431e6c22afa6"
+    },
+    {
+      "path": "package/NioKeyStoreProbe.cpp",
+      "sha256": "079277be163c6fd9a69f36b57d852a36e42afe0057046c28ab2c1e1463c36938"
+    },
+    {
+      "path": "package/NioNovatekTouch.cpp",
+      "sha256": "bf5cef9c317c8ca8918db70b0900aa0f79603cb311972017391672b344fe26c1"
+    },
+    {
+      "path": "package/NioTouchSnapshot.h",
+      "sha256": "efa6d3dee287ec1d66bca102fa5e91d05f979ec1c467a7d436f39650cc2473f1"
+    },
+    {
+      "path": "package/OriginalMobileFramebufferABI16_5.h",
+      "sha256": "845e454504c6a2136d09205b9a96e0dd222fb81ac72304b9ced2b811594ba7fb"
+    },
+    {
+      "path": "package/QcomRpmh.c",
+      "sha256": "679a55467e6ed4c7e75a8191f1d6da48637377088ef5e27879b1c99bc4a62314"
+    },
+    {
+      "path": "package/QcomRpmh.h",
+      "sha256": "47e299744ff83989449d262f74f5dfd2ba1cdbf921b2886643735f2febb6ee21"
+    },
+    {
+      "path": "package/SmmuBypass.h",
+      "sha256": "630e95b9bae463e54a942197cffca643f2f4e0189b03d29fdfaaba9d37cca0c7"
+    },
+    {
+      "path": "package/UsbDebugCdc.cpp",
+      "sha256": "17a0e7394679711b301159343852ba66e0a1dc2c54844a66f76f087686d7f9c4"
+    },
+    {
+      "path": "package/UsbDebugCdc.h",
+      "sha256": "5091b1fe52667a9e2e659f16d56b7aa36e25c200ef789d6a2ea3b46d9228d2e2"
+    },
+    {
+      "path": "package/UsbDebugCommands.h",
+      "sha256": "139543f64fb127459c6dd073708371f8fec3e09b31b575db5eb3d63a04737067"
+    },
+    {
+      "path": "package/UsbDebugHw.h",
+      "sha256": "a338a9e726eae75c78e2d89924e5957dbacddac2e7cb533115c6cf43b8facf80"
+    },
+    {
+      "path": "package/UsbDebugWire.h",
+      "sha256": "ad81dd93f0a633f7cdb4d4d8b96485d28b9fc253090b537781b10529cc5529c7"
+    },
+    {
+      "path": "package/nio-hardware.json",
+      "sha256": "cc460d0b49d52103e5049c40f3fdd52b29ff2a9e9412aff1a48e6f205a031709"
+    },
+    {
+      "path": "package/nio-qemu-hardware.json",
+      "sha256": "c8af38750884cb9d1c8abd79c6092cfb250818b721125622dec787c7251d07de"
+    },
+    {
+      "path": "package/pipa/A650Gmu.c",
+      "sha256": "be556a4c22f680d76efbf50fc9e1ad7e8da30f5601c64091a9a2408cd3a749b6"
+    },
+    {
+      "path": "package/pipa/A650Gmu.h",
+      "sha256": "1b4ed3fdffc5e9442f3915ef15a24e825aae8ce18dba61f1872e3248135f7423"
+    },
+    {
+      "path": "patches/xnu-8796/apple-only-cpu-tunables.patch",
+      "sha256": "a8b572445bad5ff671d3f20cf39cecc834a1f08186ea8e153c3a729bedf20b09"
+    },
+    {
+      "path": "patches/xnu-8796/architectural-timer-entry.patch",
+      "sha256": "bb58c5233f54d1a598804f931310df3c3019ace55fc2386cc2ad53a04aa0355f"
+    },
+    {
+      "path": "patches/xnu-8796/armvirt-platform-personality.patch",
+      "sha256": "c933d5fd9c623c98ee5d7e69ebddc73cb5e3afa17c80a825532d20c12bac58bc"
+    },
+    {
+      "path": "patches/xnu-8796/cxx-flag-dependencies.patch",
+      "sha256": "323a0342b78c327baf9a2c38616f994987eb2d0fa5292c7e3193509379a08ce8"
+    },
+    {
+      "path": "patches/xnu-8796/disabled-deferred-reclaim.patch",
+      "sha256": "82771938680aef242bcd22d41ddfb8853e10e2fa221e54b02830ea0d47c3a4a2"
+    },
+    {
+      "path": "patches/xnu-8796/external-archive-dependencies.patch",
+      "sha256": "9b7be8e42b15c932966e212a51e59697a594acb1694455b8a0e3157c1ed71f04"
+    },
+    {
+      "path": "patches/xnu-8796/gpu-probe-start.patch",
+      "sha256": "36dd672f7ae23b6a124c23726a60b68788d2532be6cde70d991b69c0a791e0d9"
+    },
+    {
+      "path": "patches/xnu-8796/kernel-sdk-root.patch",
+      "sha256": "35234919aaab53637e56838530f3a2ac3a46f7902734467c35d7b7e322d5d563"
+    },
+    {
+      "path": "patches/xnu-8796/linux-clang-auto-var-init.patch",
+      "sha256": "0e4421b809c5736bc1c8bd04fdcbb2b61a54e2c1f32e6ed1d70b87017e9144ad"
+    },
+    {
+      "path": "patches/xnu-8796/linux-clang-iorpc-kernel-content.patch",
+      "sha256": "ba44ad5c52715b4a24cbb227b6bbd2da40f99df059e022462f47e8bad5ebba27"
+    },
+    {
+      "path": "patches/xnu-8796/linux-clang-kalloc-pointee-type.patch",
+      "sha256": "a3c041cb5cf450a85e956b606d0242441b39dafecb374130633fe5f7565c23ea"
+    },
+    {
+      "path": "patches/xnu-8796/linux-clang-uio-stackbuf-align.patch",
+      "sha256": "6a7a57f0d62967c3545a9adf331035a66ffced1d081f0413163ac3a404848bf2"
+    },
+    {
+      "path": "patches/xnu-8796/local-availability.patch",
+      "sha256": "0fd2c90be46717296edf9f09f6787d4a5411dade19320cbe29a2c437de7814d3"
+    },
+    {
+      "path": "patches/xnu-8796/mockfs-intermediate-lookup.patch",
+      "sha256": "dd114d6a250ce4900c605e8e7aac4e3af6aeef6cdd443be3c7f69d343cb5ff89"
+    },
+    {
+      "path": "patches/xnu-8796/mockfs-memory-device-width.patch",
+      "sha256": "506f4ba36e30a700f0d27370d07abbde6e2c689d13fbad3400a6b940569ae30a"
+    },
+    {
+      "path": "patches/xnu-8796/mockfs-statfs.patch",
+      "sha256": "cd1f265780103310e981c9b67e6f52ac8ab947b9b89ae4497796ac5ff55dc23f"
+    },
+    {
+      "path": "patches/xnu-8796/mockfs-test-file.patch",
+      "sha256": "ccaf9d0dc02b42231154f9848c655dc692edfbc71a67b64ce7935bab54f405df"
+    },
+    {
+      "path": "patches/xnu-8796/mockfs-typed-allocation.patch",
+      "sha256": "85ce1e6b2c6f488a890c32c4df847811eedc10df4eaf7c57f8aff02fbdc82f9b"
+    },
+    {
+      "path": "patches/xnu-8796/native-4k-bootstrap-capacity.patch",
+      "sha256": "5ef6095cd7e1713dba3f4777eab1756adf7c64dfe3b94c409594cc392e960ece"
+    },
+    {
+      "path": "patches/xnu-8796/native-4k-signature-hash-cache.patch",
+      "sha256": "5762d13c82f1073bad51c03edaf2de819be43332706a2f34866037df64289343"
+    },
+    {
+      "path": "patches/xnu-8796/native-4k-user-abi.patch",
+      "sha256": "3d219802f4a3135605e8e0dee3db3fd2fffdaf0952e36b069fb2aafd0ba7f8f6"
+    },
+    {
+      "path": "patches/xnu-8796/native-aes-personality.patch",
+      "sha256": "7d9ea61389a3945eb444a4c004a13fb95debddd44b4e18c15dcb6d65c9422028"
+    },
+    {
+      "path": "patches/xnu-8796/native-arm-pan.patch",
+      "sha256": "238a122e7f6756dface066ba683021fd523b4cff7e62e1d112857edd909c007b"
+    },
+    {
+      "path": "patches/xnu-8796/native-dt-panic-region.patch",
+      "sha256": "0248cb3f06cf9e0c52bd8b52699a0069ec911eb7ce132c925bbdfa7261405228"
+    },
+    {
+      "path": "patches/xnu-8796/native-lookup-trace.patch",
+      "sha256": "19855b5423f85b2b744ea0bac14b109c4087f4c5e74994a31f8cde5bacd67824"
+    },
+    {
+      "path": "patches/xnu-8796/native-priv-work-interval.patch",
+      "sha256": "6250b487e67dd35e97da59cc79040aa5d73f11106fbe5bc07e81047c4c33e2ed"
+    },
+    {
+      "path": "patches/xnu-8796/native-quiet-managed-page-report.patch",
+      "sha256": "bfb69dbcbf25c409792cd5a36e9471ba07040e64bdd383b14b20519b965af988"
+    },
+    {
+      "path": "patches/xnu-8796/native-smp-secondary.patch",
+      "sha256": "bce4970c314f82a2c7fea859afc3bb36d3612a26552c8ac3f3a51b5c8682db3b"
+    },
+    {
+      "path": "patches/xnu-8796/native-smp-type-clusters.patch",
+      "sha256": "7b3b57e1bba75fa9d8a3b826af4a30a143d012121019e6e025a31dc5c7a6ceae"
+    },
+    {
+      "path": "patches/xnu-8796/native-text-fixup.patch",
+      "sha256": "564902d773c1d4208004a69c027c1a9732902957413ad067728b52b32c07ba4d"
+    },
+    {
+      "path": "patches/xnu-8796/native-trust-cache-runtime.patch",
+      "sha256": "99e5db4c9da7fe22de1b37e8bcfe8ec01581c1351f2fa4e1a034e58019c58ac1"
+    },
+    {
+      "path": "patches/xnu-8796/native-union-getattrlistbulk.patch",
+      "sha256": "b08bd4e61d2eaecf7a9ce3df5b893d9078c2445845ebf5737c94c37386d39be0"
+    },
+    {
+      "path": "patches/xnu-8796/native-union-lower-directory.patch",
+      "sha256": "5f8fe869056a24a49b81b58d040cff40fcd09949e72aaeb512dda9ccdbbd6e4b"
+    },
+    {
+      "path": "patches/xnu-8796/native-work-interval-instance.patch",
+      "sha256": "7d84ec4cf1b52e51039a99a07643ff051306e5ee4d0bde1a3b1c86761db9bc8c"
+    },
+    {
+      "path": "patches/xnu-8796/native-work-interval-soft-fail.patch",
+      "sha256": "466897048883df1392b468228b926d3c1efd2eef15a13b6c36361399235a72a0"
+    },
+    {
+      "path": "patches/xnu-8796/native-work-interval-trace.patch",
+      "sha256": "f2c11511c172929572c3b075b0b0f3b8ae2c63d6f229c489c0339acc4f39815c"
+    },
+    {
+      "path": "patches/xnu-8796/nio-cpu-interrupt-controller-attach.patch",
+      "sha256": "283f0aadff15532a54b415330c5f98942c3bc329a8280482a5ae04a49b28e9c7"
+    },
+    {
+      "path": "patches/xnu-8796/nio-early-boot-landmarks.patch",
+      "sha256": "81265db6d52fa342f02716b0e9a9656b43f495dfb320ac5f36011eb0ca60d549"
+    },
+    {
+      "path": "patches/xnu-8796/nio-iokit-registry-trace.patch",
+      "sha256": "3a4763ecd6a91a1c77e8642be8e48178ccfa804024e4d082c061e0a5410048e7"
+    },
+    {
+      "path": "patches/xnu-8796/non-apple-cache-monitor.patch",
+      "sha256": "f0221d96ecd1e0e96361852d78128d2e42f8dcddf3e6acad616dd0e13768b6e9"
+    },
+    {
+      "path": "patches/xnu-8796/non-apple-iommu-bootstrap.patch",
+      "sha256": "c79f6cfb674ce568674d09c50183106d19f5ea340c810fe6f40e802e712ec03b"
+    },
+    {
+      "path": "patches/xnu-8796/non-apple-pmap-field.patch",
+      "sha256": "977d53cd96410bc2cbf206d4426e01b42ac25fab81f8cf499b7eee377636d516"
+    },
+    {
+      "path": "patches/xnu-8796/null-root-media.patch",
+      "sha256": "432f691e702002cacbe01d50145d46e777f3d627dd13c8e59f905b8bd8d0950f"
+    },
+    {
+      "path": "patches/xnu-8796/offline-component-load-probes.patch",
+      "sha256": "b4ca080431fcf6da3f13da99d682e7c41460bfa442d0fa4c8fdf48a2f32da11e"
+    },
+    {
+      "path": "patches/xnu-8796/offline-legacy-start.patch",
+      "sha256": "cf14fec709fb1665a12a4d67a0805ed39375bf3d66d4f5afee8a26081c3dd7d0"
+    },
+    {
+      "path": "patches/xnu-8796/offline-native-gpu-broker.patch",
+      "sha256": "1db8d808a519fb6c3120fda5174756302c728cca2655cd75dadc45ee31a8eb1f"
+    },
+    {
+      "path": "patches/xnu-8796/offline-owner-boot-manifest.patch",
+      "sha256": "246dea8c751f994ca1fc52c61054f5a54ded8571b6bc41f3ea1edc5ebd90f13f"
+    },
+    {
+      "path": "patches/xnu-8796/offline-owner-cache-carrier.patch",
+      "sha256": "8b6574b957d568c6dea03aa68c9be6cd72d93623b4ab6816d85572ad6d7b6d5b"
+    },
+    {
+      "path": "patches/xnu-8796/offline-owner-root-binding-audit.patch",
+      "sha256": "0c7b6528322e9f262be82c4cbb6bd762eff6b29cbe910498c8462cecfb8d72b8"
+    },
+    {
+      "path": "patches/xnu-8796/offline-owner-root-crypto-probe.patch",
+      "sha256": "934f76992cb6fb30f370ab223de77d5a3fa5a4b3a579b3800c062f005b2715eb"
+    },
+    {
+      "path": "patches/xnu-8796/offline-owner-systemos-mount.patch",
+      "sha256": "2abceb70d979f1f8d8e78a36405e96ee2d827a668b7791d3b8105c198b3cfa2f"
+    },
+    {
+      "path": "patches/xnu-8796/offline-owner-z-air-init.patch",
+      "sha256": "26c2e770cca3dc84449cfed79513ce68d39ceb667ebfd09ef5b7df78bb139305"
+    },
+    {
+      "path": "patches/xnu-8796/offline-pgz-alignment-probe.patch",
+      "sha256": "cae9a1335a1cfa3e632502cd347a5f42fa165e047c36e7dbe70208adb80cf94c"
+    },
+    {
+      "path": "patches/xnu-8796/public-entitlements-header.patch",
+      "sha256": "ff4ca93bf834f750f9f1442733cd94995b1b08d9a509d1a956e71a97ffa804c3"
+    },
+    {
+      "path": "patches/xnu-8796/series",
+      "sha256": "bd942b8827e386bdc2f1a9dce90743a1dbb9101e8ad15c753f737cdffcba507c"
+    },
+    {
+      "path": "patches/xnu-8796/sheng-platform-power.patch",
+      "sha256": "d8320fc9c3bc123b821966857406d58803f84319c7b6ceefecc99076c857c45a"
+    },
+    {
+      "path": "patches/xnu-8796/source-corecrypto14-bootstrap.patch",
+      "sha256": "041f0d0627e83f5c276cfa87130cec04907cdd02682428d069af2a9af2a16ebd"
+    },
+    {
+      "path": "patches/xnu-8796/source-machine-layer.patch",
+      "sha256": "6528daad199f0181397a3732190d808ca030be80aa467af1e4e370ba67bcec34"
+    },
+    {
+      "path": "patches/xnu-8796/source-pthread-bootstrap.patch",
+      "sha256": "d271fb814ff7ff37cc644114c1e19efabadf8e84ee31162f3e525de8ffd8a0da"
+    },
+    {
+      "path": "patches/xnu-8796/xnu-8796-arm64-kpc-backend.patch",
+      "sha256": "9a4f23e4553d03c42f756acb60d1f1a5303b2f0c04359a2e98532ac579189076"
+    },
+    {
+      "path": "patches/xnu-8796/xnu-8796-compile-records.patch",
+      "sha256": "0c806affe1e25aa38022c0c3065868bfe3fee579a053302c3ba90afb28f189db"
+    },
+    {
+      "path": "patches/xnu-8796/xnu-8796.101.5-security-init.patch",
+      "sha256": "56cb9cb84e2699c2bf3a4bd20274a4081de1e93330139916adf62af303da5e8f"
+    },
+    {
+      "path": "patches/xnu-8796/xnu-8796.101.5-sparse-index.patch",
+      "sha256": "8697e1abd5dfe006278ff66b93e4140eecd7e705518abb8485201ebabfa6eb65"
+    },
+    {
+      "path": "patches/xnu-8796/zzw-native-adreno-sandbox-grant.patch",
+      "sha256": "e437c81f904b4b5637bd2fb1c03e3d49e6a0df0d848dafd491c8680b2e81d9b5"
+    },
+    {
+      "path": "patches/xnu-8796/zzwb-native-sandbox-grant-set-properties.patch",
+      "sha256": "e24e7c5aa9860e89832f5deff3cb81dc0fb02f69580848d202c344a0d9615d05"
+    },
+    {
+      "path": "patches/xnu-8796/zzx-pmap-sync-64bit-pa.patch",
+      "sha256": "b5445f2ed07c06d07df2c61c55f3bcc0221202164ec7409e663293e5b2a7d35f"
+    },
+    {
+      "path": "patches/xnu-8796/zzy-native-gpu-addon-mount.patch",
+      "sha256": "958dbc09e61fecbb71523a186fc5f2802749ad33ac225fc251b39af75e8ac53a"
+    },
+    {
+      "path": "patches/xnu-8796/zzy-staged-system-apps.patch",
+      "sha256": "ff129f02861e2a7db7eb69391e4c31f4f5b0c0d19596d55a2c24b9414cc6e992"
+    },
+    {
+      "path": "patches/xnu-8796/zzyb-native-cryptex-os-view.patch",
+      "sha256": "510fdf563f736aa358b8fd293d2fec3c2ee328b459570efc4fd5a52929e4162e"
+    },
+    {
+      "path": "patches/xnu-8796/zzyc-owner-skip-launch-constraints.patch",
+      "sha256": "97413fd0e15cf90f5646f3bd5e2b6e6535d30bcafe69e74c1d4cc4628c07cb1b"
+    },
+    {
+      "path": "patches/xnu-8796/zzz-boot-progress.patch",
+      "sha256": "a02c48a697db6bdf56699bb77398285f2c63e6d823520a3f3eeaadb168d01150"
+    },
+    {
+      "path": "progress/state.json",
+      "sha256": "d037659e1786f9b4a1419c4c0c571511c4ca1cbac3e6d7b43fb0dd975fa50060"
+    },
+    {
+      "path": "reference/abi-21H461/package/unixnu.toml",
+      "sha256": "4fbc7715f82174890a6a0e3ee647e7b5bb2e9046b5bf76c1b2aa5dc54abfd0fc"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/build-adreno650.py",
+      "sha256": "81584594fabe381271312430bf7df385f74d27340776611da931026b9aebc066"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/build-gop-legacy-display.py",
+      "sha256": "6f18f2d52b8b092c3beb20ba1f4f254246cefc71af9ddf95a332894d6294d91a"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/build-link-stubs.py",
+      "sha256": "88318bb596d6e4a75b137941a083b2733df867d51a196518f54df09291923f7e"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/build-nio-ufs-archive.py",
+      "sha256": "794c5a58ce30162568f3c490bbc611ff356ba58a64ac6baabae41445b885ee43"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/build-storage-bindings.py",
+      "sha256": "a9cde50659e35a862424c2103ff2273ca52379f17c5e083266433d077db7725d"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/build-usb-debug.py",
+      "sha256": "f064279da7a568f74e3f7309be404567b69949054a8d1f0a042421e93af5ebdb"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/build-verified-root.py",
+      "sha256": "27ebca490514947029d611ec5c0999a6594b8869c24389d568da22512f4e3b20"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/check-driver-order.py",
+      "sha256": "7dadd0c5d3d56a1ddef8be18847e1c9d23b4e9480730ea113db1014a450db980"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/check-packaging-inputs.sh",
+      "sha256": "e2ad343e4dd51500de9e5af040049ee3c42a50610e1d9e920059526a7936b9f1"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/gop-abi.json",
+      "sha256": "90f738d11f1e111d55347cfbff42b9c637e1d9dc3a6be0179c81a456cca4945a"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/install-console-blob.py",
+      "sha256": "dc9434d1013fa9f0e0a068b12e587ba7caec81ccdf6d8cc6a0fa4f583baa52ab"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/make-qemu-adt.py",
+      "sha256": "e886aed50cbfc772c040ca0bed99a23743523cac001308c4fdedf6bafe96c3a4"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/merge-kernel-args.py",
+      "sha256": "32c19cebad6c8e5945c76818802fe6c9de2ea1ccd91cd7f5b19ed99d91a6e02e"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/package.sh",
+      "sha256": "f7b8e3ea043058b9c61d5b45c32b8e7669a85737c89d55d404957c3b43ec4aab"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/pin-prelink-storage.py",
+      "sha256": "2e0844d5c48b893a97c9bbc2bfef94130f450956063ede423d80bbc617642034"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/prelink-storage-bindings.json",
+      "sha256": "5b8150b6de1aae1375ef39a2849cd47627f51809a9f9edfce9dbd7f8c8709174"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/reference/pthread-shims-10063.h",
+      "sha256": "73b96fa8b585bcc1e2261a2da59d92aac4cb6acbfdc1b2b4b23824881e0e27a5"
+    },
+    {
+      "path": "reference/abi-21H461/scripts/xnu-kernel-symbols.txt",
+      "sha256": "e3de8c7d995b7cce22d80cfeaae3474f95e3805ad09ed42cf3bf793653becbac"
+    },
+    {
+      "path": "scripts/build-libpthread-kernel.py",
+      "sha256": "36583b291553e0de3eefb77d2f56a85559c6fc387d72d12de3b073edb5f1d95f"
+    },
+    {
+      "path": "scripts/build-nio-armcpu.py",
+      "sha256": "b37261aa6006e38243dbc4298912b527a68daadbbbbaa380bd5a403a8510b042"
+    },
+    {
+      "path": "scripts/check-ios16-target.py",
+      "sha256": "5502d5870ca1ed373ce0da89cf30cc71d3fafbc64af2d8ef5bac02ad254a305c"
+    },
+    {
+      "path": "scripts/check-series.py",
+      "sha256": "b2cbdb90cce82f071c6db6fbf7898cf7314835bb0b0fe16bf098b787e000268d"
+    },
+    {
+      "path": "scripts/check-source-snapshot.py",
+      "sha256": "d182e3df9733ed5e20898beb0632460743cb218315fcba84a2f6394b96835b54"
+    },
+    {
+      "path": "scripts/collect-ci-result.py",
+      "sha256": "4f81bc0179e3e43dd46b9b989dbad5b333a0e04d3f63a75236bf618c9c1ddea0"
+    },
+    {
+      "path": "scripts/emit-prelink-nio.py",
+      "sha256": "e239d08747da2b5b513ca360467b3558ef7886685d85b07d351692239017debb"
+    },
+    {
+      "path": "scripts/make-nio-adt.py",
+      "sha256": "ca52bb6e125b4d68bf850d2e240f1068de8b79578169c949e60fa13f1a96afbb"
+    },
+    {
+      "path": "scripts/nio_adt.py",
+      "sha256": "603c1bd2d3132ec720b38c60e3e8e6cebb86c12a2a5d660bb01f92e71220224d"
+    },
+    {
+      "path": "scripts/prepare-ios16-ci.py",
+      "sha256": "f0e62d8762d44de637358294a49ab6fcc1bf3bd437809183a94d5d25b51d1f87"
+    },
+    {
+      "path": "scripts/publish-ci-result.py",
+      "sha256": "e312aa6cd3c5e733720c26cb77e126470553d2d856325e416f4c394300e74bfe"
+    },
+    {
+      "path": "scripts/read-console.py",
+      "sha256": "de6d48a47635e2d822b621bfb518e7c323d31c6e9e9813083ffc7c61d6c371ea"
+    },
+    {
+      "path": "scripts/reference/pthread-shims-10063.h",
+      "sha256": "73b96fa8b585bcc1e2261a2da59d92aac4cb6acbfdc1b2b4b23824881e0e27a5"
+    },
+    {
+      "path": "scripts/test-ios16-target.py",
+      "sha256": "dddb6ff70483fa8983b4a4e59e2b651b4fa0eb0756f31f1a91764da2fe3f30c7"
+    },
+    {
+      "path": "source-lock.json",
+      "sha256": "3d1e2672b770bd9992078a0a563acabc7e954654aab17e5659f601be06748b9c"
+    },
+    {
+      "path": "tools/render-progress.py",
+      "sha256": "0564744add2418d40b1f3bfc70fe747f3e7e100544d1ecc20c1be59f422f0f64"
+    },
+    {
+      "path": "unixnu.lock",
+      "sha256": "55406f2831d28eb7d1b98e56c7a94374a4f86a8d37a0c206738de98999f0567b"
+    }
+  ],
+  "local_validation": {
+    "active_patch_count": 70,
+    "patch_apply_verified": true,
+    "official_config_parsed": true,
+    "apple_os_and_systemos_sha384_matched": true,
+    "runtime_qualified": false
+  }
+}

@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "device": "nio",
+  "soc": "SM8250",
+  "model": "Qualcomm Technologies, Inc. kona v2.1",
+  "compatible": [
+    "device-tree",
+    "qcom,kona"
+  ],
+  "product_name": "moto edge s",
+  "platform_chip_id": 356,
+  "_memory_banks_note": [
+    "R43: kona platform DRAM layout, aligned with the alioth device record",
+    "(docs/.vitepress/device-records/alioth.toml line 135): one bank from",
+    "0x80000000. alioth uses 0x200000000 (8 GiB, soldered); nio is declared at",
+    "0x180000000 (6 GiB) because the Edge S ships in 6 GiB and 8 GiB variants",
+    "and under-declaring is safe on both. The earlier provisional banks",
+    "(0xC0000000+512MiB, 0x100000000+4GiB, from XBL Conventional runs) excluded",
+    "the kernel's own load address 0x9A8xxxxx, which froze XNU in early VM init",
+    "right after its first console line."
+  ],
+  "memory_banks": [
+    {
+      "base": 2147483648,
+      "size": 6442450944,
+      "source": "kona platform DRAM: one bank at 0x80000000 (alioth record; Edge S 6 GiB safe declaration)"
+    }
+  ],
+  "dram_total_expected": "0x180000000",
+  "_cpu_cluster_source": "dts/nio.dts cpu0-3 E / cpu4-7 P; nio-dump/cpuinfo.txt Qualcomm 0x805 (0-3) and ARM 0xd0d (4-7). ADT must deliver cluster-type for XNU Edge QoS counts.",
+  "cpus": [
+    {
+      "affinity": 0,
+      "cluster_type": "E",
+      "compatible": [
+        "qcom,kryo"
+      ]
+    },
+    {
+      "affinity": 256,
+      "cluster_type": "E",
+      "compatible": [
+        "qcom,kryo"
+      ]
+    },
+    {
+      "affinity": 512,
+      "cluster_type": "E",
+      "compatible": [
+        "qcom,kryo"
+      ]
+    },
+    {
+      "affinity": 768,
+      "cluster_type": "E",
+      "compatible": [
+        "qcom,kryo"
+      ]
+    },
+    {
+      "affinity": 1024,
+      "cluster_type": "P",
+      "compatible": [
+        "qcom,kryo"
+      ]
+    },
+    {
+      "affinity": 1280,
+      "cluster_type": "P",
+      "compatible": [
+        "qcom,kryo"
+      ]
+    },
+    {
+      "affinity": 1536,
+      "cluster_type": "P",
+      "compatible": [
+        "qcom,kryo"
+      ]
+    },
+    {
+      "affinity": 1792,
+      "cluster_type": "P",
+      "compatible": [
+        "qcom,kryo"
+      ]
+    }
+  ],
+  "psci": {
+    "compatible": "arm,psci-1.0",
+    "method": "smc"
+  },
+  "timer": {
+    "frequency_hz": 19200000,
+    "virtual_timer_intid": 27,
+    "note": "CNTFRQ 19.2 MHz confirmed by the payload's own 100 Hz reload (192000 ticks); the payload currently drives the physical timer on PPI 30, XNU takes the virtual one."
+  },
+  "gic": {
+    "compatible": "arm,gic-v3",
+    "distributor": {
+      "base": 396361728,
+      "size": 65536
+    },
+    "redistributor": {
+      "base": 396754944,
+      "size": 1048576
+    },
+    "redistributor_stride": 131072
+  },
+  "framebuffer": {
+    "base": 2617245696,
+    "width": 1080,
+    "height": 2520,
+    "row_bytes": 4320,
+    "bits_per_pixel": 32,
+    "source": "uefiplat.cfg 'Display Reserved' 0x9C000000+0x2400000 plus dumpsys display 1080x2520; handed over in boot_args, not initialised by this ADT"
+  },
+  "storage": {
+    "ufs_controller": {
+      "base": 30982144,
+      "size": 262144,
+      "dts_node": "/soc/ufshc@1d84000"
+    },
+    "lun_count": 6,
+    "userdata_lun": 4,
+    "note": "A/B device: boot_a on sdd, userdata on sde (LUN 4). umi's single-LUN UFS path needs a LUN selector before it can read nio's userdata."
+  },
+  "sources": {
+    "vendor_boot_sha256": "4076b8d345095c3a3d480febcc5f2b39e667eee5f23107e02dc5f42afc81945a",
+    "dtbo_sha256": "1f5abe1e45f031b6d38d3bb08dc3d33deb21f773ac4158ed192206771ee7d546",
+    "boot_sha256": "703faa73bb98d393c506f1d82407d938f3e9c3672ab5ea62d8a63fb07269b4bf",
+    "running_dtb_sha256": null,
+    "evidence_snapshot": "2026-10-31 nio dump (fastboot oem partition / oem hw / getevent, LineageOS extracted DTs)",
+    "uefi_fd_sha256": null
+  },
+  "ufs": {
+    "host": {
+      "base": 30949376,
+      "size": 12288,
+      "compatible": "qcom,ufshc"
+    },
+    "phy": {
+      "base": 30961664,
+      "size": 57344,
+      "compatible": "qcom,ufs-phy-qmp-v4"
+    },
+    "_note": "kona UFS host and PHY, taken from the live device tree of the Mi 10 (refs/umi/devices/xiaomi-mi-10/prebuilt/device-tree.dtb, same SoC): /soc/ufshc@1d84000 reg 0x1d84000+0x3000 and /soc/ufsphy_mem@1d87000 reg 0x1d87000+0xe000.  The driver maps UFS_HC_BASE 0x1d84000, which is exactly this address.  The nodes have to exist in the tree: ArmDTPlatform publishes a nub for every /arm-io child, and the NioUfs personality matches an IOPlatformDevice -- with no UFS node there is no nub, the driver's start() never runs, no root device is published and the root volume never appears."
+  }
+}

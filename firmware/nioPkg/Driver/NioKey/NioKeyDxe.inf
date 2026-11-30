@@ -1,0 +1,43 @@
+## @file
+#  NioKeyDxe -- the assist button as an EFI_SIMPLE_TEXT_INPUT_PROTOCOL.
+#
+#  nio has exactly one key that is reachable without SPMI: the assist button
+#  on TLMM gpio14. Volume-up lives on a PM8150 PMIC GPIO and the power key on
+#  PON, so until a PMIC arbiter driver exists this is the machine's only input
+#  device. See NioKeyDxe.c for the address arithmetic and the tap/hold mapping.
+#
+#  Without it the UniXNU menu draws a countdown that nothing can stop, which
+#  is what R26 looked like on the panel.
+#
+#  Copyright (c) 2026, nio bring-up.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = NioKeyDxe
+  FILE_GUID                      = 4f6a0c1e-9c2b-4b8a-9f31-6d2e5a7c8b10
+  MODULE_TYPE                    = UEFI_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = NioKeyDxeEntryPoint
+
+[Sources]
+  NioKeyDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiLib
+
+[Protocols]
+  gEfiSimpleTextInProtocolGuid          ## PRODUCES
+  gEfiDevicePathProtocolGuid            ## PRODUCES
+
+[Depex]
+  TRUE

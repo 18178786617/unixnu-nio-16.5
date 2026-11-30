@@ -1,0 +1,44 @@
+## @file
+#  NioTouchDxe -- the Novatek NT36672C panel as an EFI_SIMPLE_TEXT_INPUT_PROTOCOL.
+#
+#  The panel hangs off qupv3 SE13 (GENI SPI). This firmware has no GENI driver
+#  and no clock driver, so the four SE13 lines are driven as plain GPIO and
+#  the Novatek protocol is bit-banged on top of them. No PMIC involved: the
+#  controller's rail is fixed on this board and its reset is TLMM gpio50.
+#
+#  See NioTouchDxe.c for the register arithmetic, the protocol framing and the
+#  tap/hold -> scan code mapping.
+#
+#  Copyright (c) 2026, nio bring-up.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = NioTouchDxe
+  FILE_GUID                      = 7b3d5a21-4e8c-4f19-a652-1d849c3e6f28
+  MODULE_TYPE                    = UEFI_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = NioTouchDxeEntryPoint
+
+[Sources]
+  NioTouchDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  PrintLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiLib
+
+[Protocols]
+  gEfiSimpleTextInProtocolGuid          ## PRODUCES
+  gEfiDevicePathProtocolGuid            ## PRODUCES
+
+[Depex]
+  TRUE

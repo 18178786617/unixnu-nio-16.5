@@ -1,0 +1,154 @@
+# UniXNU-nio / Motorola Edge S XT2125-4 / SM8250-AC
+# 2026-11-30: user confirmed a complete switch to phone iOS16 / arm64.
+# 892 remains in the original worktree. This is source/prelink qualification,
+# not a claim that iOS16 has booted or that its driver ABIs already qualify.
+schema_version = 2
+
+[board]
+name = "nio"
+kit = "nio"
+soc = "SM8250"
+soc_source = "sm8250"
+os_profile = "ios-16.5-20F66"
+description = "Motorola Edge S: iPhone X iOS16.5 arm64 migration, independent of 892"
+
+[components]
+# Keep all NIO hardware implementations in the repository, but do not compile
+# the 21H461 storage/display/HID absolute bindings into a 20F66 kernel.
+include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink"]
+
+[kernel]
+defconfig = "nio_defconfig"
+config_fragments = ["arch:configs/common.config", "soc:configs/sm8250.config", "os:configs/ios.config"]
+# Rebased ARM64/SoC/OS/prelink series recovered from the local NIO history.
+# Do not apply the Darwin23 shared series to the Darwin22 source a second time.
+patch_series = ["device:patches/xnu-8796/series"]
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "build-libpthread-kernel.py",
+]
+
+[kernel.prelink]
+tool = "scripts/emit-prelink-nio.py"
+kernel = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
+kernelcache_sha256 = "e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5"
+slide = "-0x1000000"
+# roots and the measured Libm pool are selected by the iOS16 OS profile.
+# No old early-security address, 207/220/37 table or IOSurface offset is reused.
+
+[ipsw]
+url = "https://updates.cdn-apple.com/2023SpringFCS/fullrestores/032-85130/6AB0D10A-8AF9-4F6C-8CF5-A1B315CABE88/iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw"
+product = "iPhone10,3"
+version = "16.5"
+build = "20F66"
+device_class = "d22ap"
+chip_id = 0x8015
+board_id = 0x06
+fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache"]
+
+[userdata]
+# Hardware layout only. No installation or write range is authorized here.
+lun = "sde"
+first_lba = 0x308060
+last_lba = 0x3b1d7fa
+lba_bytes = 4096
+windows = [
+  { name = "OS", component = "OS" },
+  { name = "SystemOS", component = "Cryptex1,SystemOS" },
+]
+
+[firmware]
+config = "nio"
+dsc = "nioPkg/nio.dsc"
+fd = "Build/nioPkg/NOOPT_CLANGDWARF/FV/SILICIUM_UEFI.fd"
+packages = ["{uefi}", "{tree}/package", "{edk2}", "{uefi}/Common/Mu", "{uefi}/Common/Mu_OEM_Sample", "{uefi}/Silicon/Qualcomm", "{uefi}/Silicon/Silicium"]
+
+[firmware.defines]
+ENABLE_SECUREBOOT = "0"
+DEVICE_MODEL = "0"
+MEMORY_PROTECTION = "TRUE"
+SHIP_MODE = "FALSE"
+BUILDID_STRING = "nio-ios16.5-arm64-input-qualification"
+
+[bootimg.image]
+header_version = 3
+pagesize = 4096
+base = 0
+
+[package]
+unixnu = "../UniXNU"
+
+[package.defconfig]
+"ios-16.5-20F66" = "nio_defconfig"
+
+[payload]
+volume = "NIOXNU"
+size_mib = 64
+loader = "firmware"
+title = "NIO - phone iOS16.5 arm64 qualification"
+dram_size = "0x180000000"
+panic_screen = false
+timeout = -1
+# Source/prelink-only until 20F66 root and driver qualification is complete.
+# These flags do not by themselves authorize writing or installing an image.
+kernel_args = ["keepsyms=1", "sheng-data-persist=0", "nio-zh-cn=1"]
+
+[payload.adt]
+chip_id = "0x164"
+unique_chip_id = "required"
+# No fixed3GiB production ceiling: a measured full-available allocation must
+# replace the legacy bring-up handoff before any runtime image is accepted.
+packed_data_ramdisk = true
+
+[adt.chosen.u32]
+kernel-ctrr-to-be-enabled = 0
+display-rotation = 0
+display-scale = 2
+
+[adt.defaults.u32]
+sleep-disabled = 1
+vmm-present = 1
+
+[device_tree]
+source = "device:dts/nio.dts"
+include_dirs = ["soc:dts"]
+
+[qualification]
+state = "ios16-source-and-prelink-migration"
+source_xnu_commit = "aca3beaa3dfbd42498b42c5e5ce20a938e6554e5"
+patch_recovery_commit = "efa00ace1054fdad03aed3c56c97e92371dad670"
+original_donor_xnu = "8796.122.4"
+public_source_is_exact_donor = false
+storage_abi_qualified = false
+display_abi_qualified = false
+hid_abi_qualified = false
+root_and_data_qualified = false
+runtime_qualified = false
+phone_write_allowed = false
+
+[acceptance.memory]
+policy = "all-usable-physical-ram-minus-required-hardware-and-firmware-reservations"
+fixed_2gib_limit_allowed = false
+marketing_ram_size_is_evidence = false
+runtime_verified = false
+# Read from the live Android/proc/meminfo on2026-11-30. This is Linux-managed
+# memory, not the full DRAM layout or a guarantee about XNU allocatable pages.
+android_memtotal_kib = 7852856
+legacy_hardware_profile_declares_gib = 6
+legacy_handoff_was_fixed_gib = 3
+physical_layout_qualified = false
+
+[acceptance.storage]
+requested_capacity_gb = 128
+requested_unit = "decimal-GB; confirm exact partition bytes before applying"
+permanent_required = true
+android_free_space_is_priority = false
+existing_test_window_gib = 12
+ram_data_seed_gib = 2
+partition_plan_confirmed = false
+runtime_verified = false
+# This table records evidence. It is not an upstream enforcement mechanism;
+# scripts/check-ios16-target.py --require-runtime is the explicit deployment gate.
