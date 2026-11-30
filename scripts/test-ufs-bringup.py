@@ -104,17 +104,41 @@ def main():
         canonical = path.read_bytes().replace(b'\r\n', b'\n') if path.is_file() else b''
         require(hashlib.sha256(canonical).hexdigest() == digest,
                 'pinned storage header changed: ' + name)
-    # NativeUfsBlock's base-class symbols come from the pinned public
-    # IOBlockStorageDevice.cpp; run-13 showed the kernel link fails without it.
+    # run-14 proved that archiving IOBlockStorageDevice.cpp links but panics with
+    # a duplicate OSMetaClass registration. The source is now compiled only as
+    # a reference vtable, and inherited symbols are absolute aliases to the
+    # measured 20F66 prelink kext. Those addresses must come from the exact donor.
     base = abi / 'IOBlockStorageDevice.cpp'
     require(provenance.get('base_source') == 'IOBlockStorageDevice.cpp' and
             base.is_file() and
             hashlib.sha256(base.read_bytes().replace(b'\r\n', b'\n')).hexdigest() ==
             provenance.get('base_source_sha256'),
-            'pinned IOBlockStorageDevice base implementation missing/changed')
+            'pinned IOBlockStorageDevice reference source missing/changed')
+    pin_path = DEVICE / 'scripts/prelink-storage-bindings-20F66.json'
+    pin = json.loads(pin_path.read_text())
+    require(pin['kext'] == 'com.apple.iokit.IOStorageFamily' and
+            pin['kernelcache_sha256'] ==
+            'e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5' and
+            pin['closure_shift'] == '-0x1000000' and pin['slot_count'] == 190,
+            'unexpected 20F66 prelink storage pin')
+    require(pin['vtable'] == '0xfffffff006c76bc8' and
+            pin['metaclass'] == '0xfffffff007a051d0' and
+            pin['metaclass_pointer'] == '0xfffffff006c74568' and
+            pin['protected_constructor'] == '0xfffffff0055df5dc' and
+            pin['base_destructor'] == '0xfffffff0055eaa64',
+            'storage pin addresses changed from the measured donor values')
+    slots = [int(value, 16) for value in pin['slots']]
+    require(len(slots) == 190 and
+            [i for i, value in enumerate(slots) if value == 0] == pin['pure_virtual_slots'],
+            'storage pin vtable slots changed')
     builder_src = (DEVICE / 'scripts/build-nio-ufs.py').read_text()
-    require('abi/IOBlockStorageDevice.cpp' in builder_src and 'base_obj' in builder_src,
-            'UFS builder does not compile the base-class implementation')
+    require('prelink-storage-bindings-20F66.json' in builder_src and
+            'IOBlockStorageDevice.reference.o' in builder_src and
+            'original-bindings.o' in builder_src,
+            'UFS builder lost the 20F66 prelink binding path')
+    require('duplicate_class_source_archived' in builder_src and
+            "'IOBlockStorageDevice.reference.o' in member_names" in builder_src,
+            'UFS builder no longer rejects the duplicate-class reference object')
 
     for script in ('build-nio-ufs.py', 'check-ios16-target.py', 'prepare-ufs-ram.py',
                    'verify-ufs-ram.py'):

@@ -1,21 +1,33 @@
 #!/usr/bin/env python3
-"""Compile the board's NioUfs driver against the exact 8796 kernel ABI.
+"""Compile NioUfs and bind its inherited storage ABI to the 20F66 prelink kext.
 
-The shared XNU build emits a compile record for IOPlatformExpert.cpp. Reusing
-that record means the driver sees the same compiler, target, SDK and exported
-kernel headers as the kernel it will be linked into.  The 20F66-era Apple
-IOStorageFamily headers are pinned in drivers/NioUfs/abi; only
-TargetConditionals.h is taken from the selected iPhoneOS SDK, exactly as the
-upstream storage-header recipe does.
+IOBlockStorageDevice lives in com.apple.iokit.IOStorageFamily, not in XNU. The
+run-14 experiment compiled Apple's reference source into the kernel archive; it
+linked, but the phone then panicked in OSMetaClass::registerClass() because the
+kext and the kernel both registered a class named IOBlockStorageDevice.
 
-This script does not claim a runtime ABI verdict.  The resulting archive is
-one link input, and the candidate audit still requires real boot evidence.
+This recipe keeps that panic from recurring:
+
+* NioUfs.cpp is compiled normally into the kernel archive.
+* IOBlockStorageDevice.cpp is compiled only as a reference object, so its
+  relocated 190-slot vtable gives the Itanium ABI name for each slot. That
+  object is never archived or linked into the kernel.
+* scripts/prelink-storage-bindings-20F66.json was measured from the exact
+  20F66 donor kernelcache. Its values identify the *prelinked* kext's code,
+  gMetaClass object and dispatch table.
+* An assembly object exports the inherited symbols as absolute aliases to those
+  measured addresses. The kernel links the subclass without registering a
+  duplicate base class.
+
+Nothing here claims runtime qualification; the candidate audit and the real
+phone logs remain the acceptance authority.
 """
 import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -25,7 +37,19 @@ TREE = Path(__file__).resolve().parents[1]
 DEVICE = Path(os.environ['UNIXNU_DEVICE'])
 DRIVER = DEVICE / 'drivers/NioUfs'
 RECIPE = TREE / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json'
+PIN = DEVICE / 'scripts/prelink-storage-bindings-20F66.json'
 OUT = TREE / 'build/nio-ufs'
+
+CLASS = 'IOBlockStorageDevice'
+MANGLED = str(len(CLASS)) + CLASS
+VTABLE = '__ZTV' + MANGLED
+METACLASS = '__ZN' + MANGLED + '10gMetaClassE'
+METACLASS_POINTER = '__ZN' + MANGLED + '9metaClassE'
+CONSTRUCTOR = '__ZN' + MANGLED + 'C'
+DESTRUCTOR = '__ZN' + MANGLED + 'D2Ev'
+SLOTS = 190
+PURE_VIRTUAL = '___cxa_pure_virtual'
+DONOR_SHA256 = 'e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5'
 
 
 def run(*args, **kwargs):
@@ -34,6 +58,98 @@ def run(*args, **kwargs):
 
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def macho(data):
+    """Minimal little-endian 64-bit Mach-O reader for the reference object."""
+    if len(data) < 32 or struct.unpack_from('<I', data)[0] != 0xfeedfacf:
+        raise SystemExit('NioUfs: reference object is not a 64-bit Mach-O')
+    count = struct.unpack_from('<I', data, 16)[0]
+    at, commands, segments, symtab = 32, [], [], None
+    for _ in range(count):
+        command, length = struct.unpack_from('<II', data, at)
+        if length < 8 or at + length > len(data) or length % 8:
+            raise SystemExit('NioUfs: malformed reference load command')
+        commands.append((command, at, length))
+        if command == 0x19:
+            name, va, size, fileoff, filesize = struct.unpack_from('<16s4Q', data, at + 8)[:5]
+            nsects = struct.unpack_from('<I', data, at + 64)[0]
+            segment = {'name': name.rstrip(b'\0').decode(), 'va': va, 'size': size,
+                       'fileoff': fileoff, 'filesize': filesize, 'command_offset': at,
+                       'sections': []}
+            for index in range(nsects):
+                section_at = at + 72 + index * 80
+                sectname, _, address, extent = struct.unpack_from('<16s16sQQ', data, section_at)
+                segment['sections'].append({'name': sectname.rstrip(b'\0').decode(),
+                                            'va': address, 'size': extent,
+                                            'command_offset': section_at})
+            segments.append(segment)
+        elif command == 0x2:
+            symtab = struct.unpack_from('<4I', data, at + 8)
+        at += length
+    if symtab is None:
+        raise SystemExit('NioUfs: reference object has no symbol table')
+    return {'commands': commands, 'segments': segments, 'symtab': symtab}
+
+
+def vtable_names(object_path):
+    """Resolve the compiled reference vtable slots in declaration order."""
+    data = Path(object_path).read_bytes()
+    image = macho(data)
+    vtable = None
+    symoff, count, stroff, strsize = image['symtab']
+    strings = data[stroff:stroff + strsize]
+    symbols = []
+    for index in range(count):
+        strx, kind, _, _, value = struct.unpack_from('<IBBHQ', data, symoff + index * 16)
+        end = strings.find(b'\0', strx)
+        if strx >= strsize or end < 0:
+            raise SystemExit('NioUfs: unterminated reference symbol name')
+        name = strings[strx:end].decode()
+        symbols.append((name, value, kind))
+        if name == VTABLE:
+            vtable = value
+    if vtable is None:
+        raise SystemExit('NioUfs: reference object does not define ' + VTABLE)
+    relocations = {}
+    for segment in image['segments']:
+        for section in segment['sections']:
+            if not section['va'] <= vtable < section['va'] + section['size']:
+                continue
+            reloff, relcount = struct.unpack_from('<II', data, section['command_offset'] + 56)
+            for index in range(relcount):
+                address, word = struct.unpack_from('<II', data, reloff + index * 8)
+                if word >> 27 & 1 and word >> 28 == 0 and word >> 25 & 3 == 3:
+                    relocations[section['va'] + address] = symbols[word & 0xFFFFFF][0]
+    names = [relocations.get(vtable + 16 + index * 8) for index in range(SLOTS)]
+    if not all(names) or vtable + 16 + SLOTS * 8 in relocations:
+        raise SystemExit('NioUfs: reference vtable is not %d fully relocated slots' % SLOTS)
+    if not (names[0].endswith('D1Ev') and names[1].endswith('D0Ev')):
+        raise SystemExit('NioUfs: reference vtable does not start with destructors')
+    return names
+
+
+def validate_pin(pin):
+    if pin.get('kext') != 'com.apple.iokit.IOStorageFamily' or \
+            pin.get('kernelcache_sha256') != DONOR_SHA256 or \
+            pin.get('slot_count') != SLOTS or pin.get('closure_shift') != '-0x1000000':
+        raise SystemExit('NioUfs: unexpected 20F66 storage prelink pin')
+    slots = [int(value, 16) for value in pin['slots']]
+    if len(slots) != SLOTS:
+        raise SystemExit('NioUfs: pin slot array changed')
+    text_va = int(pin['kext_text']['va'], 16)
+    text_size = int(pin['kext_text']['size'])
+    owned = [index for index, value in enumerate(slots)
+             if text_va <= value < text_va + text_size]
+    if owned != pin['kext_owned_slots']:
+        raise SystemExit('NioUfs: pin disagrees about kext-owned vtable slots')
+    pure = [index for index, value in enumerate(slots) if value == 0]
+    if pure != pin['pure_virtual_slots']:
+        raise SystemExit('NioUfs: pin disagrees about pure-virtual vtable slots')
+    if slots[0] != int(pin['base_destructor'], 16) - 4 or \
+            slots[1] != int(pin['base_destructor'], 16):
+        raise SystemExit('NioUfs: pin destructors do not match the vtable')
+    return slots, text_va, text_size
 
 
 def main():
@@ -48,6 +164,9 @@ def main():
     for name, digest in provenance['headers'].items():
         if sha(headers / name) != digest:
             raise SystemExit('NioUfs: pinned header changed: ' + name)
+    base = DRIVER / 'abi/IOBlockStorageDevice.cpp'
+    if not base.is_file() or sha(base) != provenance.get('base_source_sha256'):
+        raise SystemExit('NioUfs: pinned reference IOBlockStorageDevice.cpp changed')
 
     OUT.mkdir(parents=True, exist_ok=True)
     include = OUT / 'include'
@@ -70,16 +189,6 @@ def main():
     record = json.loads(RECIPE.read_text().strip().rstrip(','))
     source = DRIVER / 'NioUfs.cpp'
 
-    # NativeUfsBlock derives from IOBlockStorageDevice. This hand-built XNU has
-    # no Apple IOStorageFamily kext, so the base class implementation must be
-    # linked from the same pinned 20F66-era source. Its registration macro is
-    # intact (OSDefineMetaClassAndAbstractStructors) and its gMetaClass/vtable/
-    # virtual methods satisfy the symbols NioUfs.o references.
-    base = DRIVER / 'abi/IOBlockStorageDevice.cpp'
-    base_expected = provenance.get('base_source_sha256')
-    if not base.is_file() or sha(base) != base_expected:
-        raise SystemExit('NioUfs: pinned IOBlockStorageDevice.cpp changed or missing')
-
     def compile_one(src, out_obj, werror):
         command, index = [], 0
         while index < len(record['arguments']):
@@ -93,7 +202,7 @@ def main():
                 index += 1
             elif value == '-Xclang' and record['arguments'][index + 1].startswith('-W'):
                 index += 1
-            elif not value.startswith('-W') and value not in ('-MD', '-MP'):
+            elif not value.startswith('-W') and value not in ('MD', '-MD', '-MP'):
                 command.append(value)
             index += 1
         command += ['-I', str(include), '-I', str(DRIVER),
@@ -112,19 +221,69 @@ def main():
         check_object(out_obj.read_bytes(), src.name)
 
     obj = OUT / 'NioUfs.o'
-    base_obj = OUT / 'IOBlockStorageDevice.o'
+    reference = OUT / 'IOBlockStorageDevice.reference.o'
     compile_one(source, obj, True)
-    compile_one(base, base_obj, False)
+    # Reference only: this object supplies vtable slot names, never a class
+    # registration or any strong symbol in the kernel archive.
+    compile_one(base, reference, False)
+
+    pin = json.loads(PIN.read_text())
+    slots, text_va, text_size = validate_pin(pin)
+    names = vtable_names(reference)
+    bindings = {
+        VTABLE: int(pin['vtable'], 16),
+        METACLASS: int(pin['metaclass'], 16),
+        METACLASS_POINTER: int(pin['metaclass_pointer'], 16),
+        DESTRUCTOR: int(pin['base_destructor'], 16),
+    }
+    owned = [index for index, value in enumerate(slots)
+             if text_va <= value < text_va + text_size]
+    for index in owned:
+        if index in pin['abstract_destructor_slots']:
+            continue
+        name = names[index]
+        if name == PURE_VIRTUAL:
+            continue
+        bindings.setdefault(name, slots[index])
+    for symbol in (CONSTRUCTOR + '1EPK11OSMetaClass', CONSTRUCTOR + '2EPK11OSMetaClass'):
+        bindings.setdefault(symbol, int(pin['protected_constructor'], 16))
+    if VTABLE not in bindings or METACLASS not in bindings:
+        raise SystemExit('NioUfs: incomplete prelink binding set')
+    if any(value == 0 for value in bindings.values()):
+        raise SystemExit('NioUfs: refusing to bind a null prelink address')
+
+    assembly = OUT / 'original-bindings.S'
+    assembly.write_text(''.join('.globl %s\n.set %s, %#x\n' % (name, name, value)
+                                for name, value in sorted(bindings.items())))
+    binding_obj = OUT / 'original-bindings.o'
+    assembled = run('xcrun', 'clang', '-target', TRIPLE, '-Werror',
+                    '-Wno-incompatible-sysroot', '-c', assembly, '-o', binding_obj)
+    if assembled.returncode:
+        raise SystemExit('NioUfs: prelink binding assembly failed\n' + assembled.stderr)
 
     archive = OUT / 'libNioUfs.a'
     archive.unlink(missing_ok=True)
-    ar = run('xcrun', 'ar', 'rcs', archive, obj, base_obj)
+    ar = run('xcrun', 'ar', 'rcs', archive, obj, binding_obj)
     if ar.returncode:
         raise SystemExit('NioUfs: archive failed\n' + ar.stdout + ar.stderr)
+    members = run('xcrun', 'ar', '-t', archive)
+    member_names = members.stdout.split()
+    if 'IOBlockStorageDevice.reference.o' in member_names:
+        raise SystemExit('NioUfs: duplicate-class reference object leaked into archive')
     symbols = run('xcrun', 'nm', '-gP', archive)
     if symbols.returncode:
         raise SystemExit('NioUfs: nm failed\n' + symbols.stderr)
-    names = {line.split()[0] for line in symbols.stdout.splitlines() if line.split()}
+    records = [line.split() for line in symbols.stdout.splitlines() if line.split()]
+    names_in_archive = {parts[0] for parts in records}
+    absolute = {parts[0] for parts in records if len(parts) >= 2 and parts[1] in ('a', 'A')}
+    missing = sorted(set(bindings) - absolute)
+    if missing:
+        raise SystemExit('NioUfs: prelink aliases are not absolute: ' + ', '.join(missing[:5]))
+    exact = {'_native_ufs_probe_calls', '_native_ufs_root_step', '_native_ufs_store_read',
+             '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService', METACLASS}
+    missing = sorted(exact - names_in_archive)
+    if missing:
+        raise SystemExit('NioUfs: required symbols missing: ' + ', '.join(missing))
     # The shared XNU build sees XNU_NATIVE_UFS=1 and unconditionally force-loads
     # build/sheng-ufs/libShengUfs.a. Publish the exact same archive at that path;
     # do not also list it in CONFIG_XNU_EXTRA_LD_ARCHIVES, which would duplicate
@@ -132,31 +291,25 @@ def main():
     linked = TREE / 'build/sheng-ufs/libShengUfs.a'
     linked.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(archive, linked)
-    exact = {'_native_ufs_probe_calls', '_native_ufs_root_step', '_native_ufs_store_read',
-             '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService'}
-    missing = sorted(exact - names)
-    if missing:
-        raise SystemExit('NioUfs: required symbols missing: ' + ', '.join(missing))
-    # The base-class implementation must contribute IOBlockStorageDevice's
-    # metaclass. Match by fragment so the ABI mangling revision cannot produce
-    # a false negative; the real link check remains the kernel link itself.
-    if not any('IOBlockStorageDevice' in n and 'gMetaClass' in n for n in names):
-        raise SystemExit('NioUfs: IOBlockStorageDevice::gMetaClass not in archive')
-    required = sorted(exact) + ['IOBlockStorageDevice::gMetaClass (fragment)']
 
     report = {
         'component': 'NioUfs', 'target': TRIPLE, 'source_sha256': sha(source),
-        'base_source_sha256': sha(base),
         'storage_headers': provenance, 'target_conditionals_sha256': sha(include / 'TargetConditionals.h'),
-        'object_sha256': sha(obj), 'base_object_sha256': sha(base_obj),
+        'prelink_pin': str(PIN.relative_to(DEVICE)), 'prelink_pin_sha256': sha(PIN),
+        'reference_source_sha256': sha(base), 'reference_object_sha256': sha(reference),
+        'reference_vtable_slots': SLOTS, 'prelink_bindings': len(bindings),
+        'vtable_address': pin['vtable'], 'metaclass_address': pin['metaclass'],
+        'object_sha256': sha(obj), 'binding_object_sha256': sha(binding_obj),
+        'archive_members': member_names,
         'archive_sha256': sha(archive), 'archive_bytes': archive.stat().st_size,
         'linked_archive': str(linked.relative_to(TREE)), 'linked_archive_sha256': sha(linked),
-        'required_symbols': sorted(required), 'runtime_abi_qualified': False,
-        'phone_changed': False,
+        'required_symbols': sorted(exact),
+        'duplicate_class_source_archived': False,
+        'runtime_abi_qualified': False, 'phone_changed': False,
     }
     (OUT / 'build-report.json').write_text(json.dumps(report, indent=2) + '\n')
-    print('NioUfs: %s -Werror build, %s object and archive audit passed'
-          % (TRIPLE, archive))
+    print('NioUfs: %s -Werror build, %d absolute 20F66 prelink bindings, archive audit passed'
+          % (TRIPLE, len(bindings)))
 
 
 if __name__ == '__main__':

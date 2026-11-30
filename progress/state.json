@@ -1,15 +1,38 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-11-30 22:20 GMT+8",
-  "headline": "run-13链接错误根因已修：把官方IOBlockStorageDevice.cpp编进libNioUfs.a补基类符号；本地门禁全过，待推唯一CI run-14",
+  "updated": "2026-11-30 23:31 GMT+8",
+  "headline": "20F66 PIN已从真实供体量出并写入仓库；构建器已改为prelink绝对绑定，本地UFS门禁/补丁/源码快照通过，待提交CI",
   "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773是CRLF/LF存储头哈希失配已修；run-12/46416412398 source b8a0a15真实终态failure、candidate_present=false，完整日志已取回。首个真实错误在archive-06-build-nio-ufs.log：NioUfs.cpp第2035/2041/2042/2046-2048行引用kJ716fSkipSetupPlists与kNioChinesePreferences未定义；根因是NioSkipSetupData.h的include被包在#if NATIVE_VERIFIED_BLOCK块内，而本目标未定义该宏、使用常量的j716f_skip_setup_plist()却无条件编译。已把include移到条件块外(verified_root类型仍门禁)；zig最小复现-Werror编译rc=0，常量可见无unused告警。此前'取回慢'根因是logs.tar.gz解压后kernel-bootstrap.log达325MB(压缩24MB)、链路约45KB/s，非SSH/密钥问题。照片实测failed to get mix-n-match policy:2栈落AppleImage4；run-13进步：NioUfs驱动-Werror编译已过(archive-06 audit passed)，新失败在最终链接：NativeUfsBlock依赖IOBlockStorageDevice基类符号(gMetaClass/vtable/虚函数)未定义，因手造XNU无Apple IOStorageFamily kext。修复：按官方build-sheng-source-storage.py同法，把固定IOStorageFamily-302.120.1.0.1的IOBlockStorageDevice.cpp(sha91391448…)编进libNioUfs.a，本地门禁全过待run-14。另改进collect-ci-result.py发布build-console.log与first-error.txt小文件，以后失败秒取不再下载28MB。UFS控制器/DMA/块读取/挂根未实机验证；USB暂停。",
+  "latest_runtime_evidence": {
+    "time": "2026-11-30 23:16 GMT+8",
+    "source": "用户提供实机照片 e84bb77fca430bbb6bb68fd508b54e4e.jpg",
+    "boot_args_seen": "native-ufs-root=1 nio-root-lba=58840832 j716f-usb=1 amfi_get_out_of_my_way=1",
+    "panic": "OSMetaClass: Kext com.apple.iokit.IOStorageFamily class IOBlockStorageDevice is a duplicate; kext __kernel__ already has a class by that name",
+    "function": "OSMetaClass::registerClass()",
+    "verdict": "run-14的链接方案已实际运行但运行时失败；编入IOBlockStorageDevice.cpp的路线作废，不得再作为交付",
+    "next": "按旧仓库已跑通方法，改为PIN到20F66 prelink IOStorageFamily原类符号；先本地测量与门禁，再CI"
+  },
+  "pin_rework": {
+    "time": "2026-11-30 23:31 GMT+8",
+    "measured_from": "E:/nio-unixnu-port/out/ios16-migration/kernelcache.decompressed，SHA e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5",
+    "pin_file": "scripts/prelink-storage-bindings-20F66.json",
+    "vtable": "0xfffffff006c76bc8",
+    "metaclass_object": "0xfffffff007a051d0",
+    "metaclass_vtable": "0xfffffff006c74568",
+    "protected_constructor": "0xfffffff0055df5dc",
+    "base_destructor": "0xfffffff0055eaa64",
+    "slots": 190,
+    "kext_owned_slots": 14,
+    "builder": "IOBlockStorageDevice.cpp只编译为reference object读vtable名称；不进入archive；由original-bindings.o提供绝对符号；duplicate-class对象进入archive会直接拒绝",
+    "local_gates": "Python语法、test-ufs-bringup、check-series(72/259/0)、check-source-snapshot(204文件/0问题)全通过；check-ios16-target本地因框架缓存缺少ios-16.5-20F66/profile.toml未能启动，非本改动编译错误，CI环境具备该profile"
+  },
   "project_handoff": {
     "goal": "新账号不要从旧iPadOS项目继续：当前唯一施工目标是Motorola Edge S / NIO（SM8250）上的手机版iOS16.5/20F66/arm64/XNU8796.101.5。用户已明确先把UFS读盘和挂根做实，再继续USB；不能把编译通过、Booting OKAY、历史892结果当运行成功。",
     "details": {
       "新仓库（继续施工）": "git@github.com:18178786617/unixnu-nio-16.5.git",
       "新仓库本地目录": "E:/nio-unixnu-port/device/unixnu-nio-16.5",
-      "新仓库当前远端main": "43cb88aa5a20ba07ac0bcf0fe6b4c20929bbec55",
+      "新仓库当前远端main": "93e9e359b264e63eab82bbb7994d7042a2bda8aa",
       "旧仓库（只作回退/历史参考）": "git@github.com:18178786617/UniXNU-nio.git",
       "旧仓库本地目录": "E:/nio-unixnu-port/device/UniXNU-nio",
       "旧仓库当前记录HEAD": "76508c6db3d374c0c8ca4c50ee2e949464204a04",
@@ -396,6 +419,34 @@
     {
       "time": "22:20",
       "text": "run-13链接错误修复：run-13的UFS驱动编译已通过(archive-06明确object and archive audit passed)，失败在最终kernel链接的Undefined symbols——IOBlockStorageDevice::gMetaClass/requestIdle/doSetPriority/doUnmap/doGetProvisionStatus/init/构造析构/getProperty/vtable，均被NativeUfsBlock引用。根因手造XNU没有Apple IOStorageFamily kext提供基类实现。按官方build-sheng-source-storage.py同法：把pin定的IOStorageFamily-302.120.1.0.1的IOBlockStorageDevice.cpp(7912B/sha91391448…)固定到drivers/NioUfs/abi并登记provenance，build-nio-ufs.py改为用同一编译record同时编NioUfs.cpp(-Werror)和基类cpp(-Wno-error)并一起归档，符号审计加gMetaClass断言。另改进collect-ci-result.py把build-console.log和first-error.txt单独发布到结果分支，以后失败秒取。本地门禁全过(预检/72补丁/259hunk/源码快照/共享审计/基类源逐字节匹配官方)。待SSH推run-14，仍未上机。"
+    },
+    {
+      "time": "22:22",
+      "text": "提交93e9e359b264e63eab82bbb7994d7042a2bda8aa(ufs: link IOBlockStorageDevice base into archive; publish small failed-build digests)已经SSH推main，git ls-remote确认远端逐字一致。等待run-14结果分支；因新增first-error.txt/build-console.log小文件，失败可直接秒取不再下载28MB。仍未取得内核SHA/未打包RAM/未上机。"
+    },
+    {
+      "time": "22:30",
+      "text": "按用户提示翻旧仓库(UniXNU-nio/76508c6d)，发现关键可复用方法：scripts/build-storage-bindings.py明确记录——把Apple IOBlockStorageDevice.cpp编进内核虽能链接，但运行时panic \"class IOBlockStorageDevice is a duplicate; kext __kernel__ already has a class by that name\"，正解是用prelink kext绝对符号绑定(.globl/.set到__PRELINK_TEXT/PLK_TEXT_EXEC真实地址)，不把类编进内核。新目标kernel.macho已实测含完整prelink段(__PRELINK_TEXT/__PLK_TEXT_EXEC/__PLK_DATA_CONST)，20F66 donor(e6fa7559…)里com.apple.iokit.IOStorageFamily load=0xfffffff004dd7280/size=8128(tools/prelink-kexts-16.5.json实测)。旧仓库pin是21H461地址(0xfffffff00496…)，不能照搬，需按旧方法从20F66重新测。run-14(编进内核方案)仍在跑，若仅链接过但运行时重复类panic则改用绑定法。未上机。"
+    },
+    {
+      "time": "22:40",
+      "text": "run-14/46434471271 source93e9e35真实success：candidate_present=true、内核56659968B/SHA28b4d0f9d418dcffdf9e7d0f081171c44b767a9ac0aeb84ad14efd4c41e186e3、first-error.txt空、秒取日志改进生效。按用户提示深挖旧仓库PIN方案：build-storage-bindings.py证明编进内核会duplicate class panic、正解是prelink绝对符号绑定。已用旧仓库find-mobile-framebuffer-bindings.py改版对20F66 donor(e6fa7559)实测：IOBlockStorageDevice C2=0xfffffff0055df5dc、D2=0xfffffff0055eaa64、metaclass推断0xfffffff006c74568，prelink段shift=-0x1000000；但gMetaClass变量与190槽vtable未完整恢复，直接写PIN风险高。按项目铁律以真屏证据为准：先取回run-14内核打包RAM上机，若出现duplicate class panic再据真屏切PIN方案。未上机、未写分区。"
+    },
+    {
+      "time": "22:47",
+      "text": "用户质疑下载为何远慢于以前。实测澄清：SSH认证/ls-remote/inputs.json(675B)均秒回；但大对象两条链路同样慢——raw HTTP单块3.5MB耗时110秒≈32KB/s，SSH git取56MB内核blob 90秒超时early EOF。结论是 GitHub海外CDN到当前链路的大对象带宽问题(~32KB/s)，非密钥/非工具选择错误；以前1分钟下载是小产物或不同缓存节点。run-14内核56.6MB按此速率约30分钟，分段下载已10/17块稳定推进中。未上机。"
+    },
+    {
+      "time": "23:08",
+      "text": "run-14内核经分段下载44分钟取回，SHA28b4d0f9d418dcffdf9e7d0f081171c44b767a9ac0aeb84ad14efd4c41e186e3与CI结果逐字一致；candidate-audit确认ufs_linkage_checked/usb_linkage_checked均true。prepare-ufs-ram.py打包UFS RAM镜像成功：62,218,240B/SHA3a3c07001b31b4a04936e939df00b12585837f8f605186e9b5df37f25cb18344，boot结构(SECURITY_CORE/FIRMWARE_VOLUME_IMAGE/PayloadVOL)全过。只读核验镜像：iPhone10,3、UID1ffa9334/chip164、root-matching=97A3EB1A…(实测20F66根卷)、native-ufs-root=1/nio-root-lba=58840832/j716f-usb=1、无GPU addon。下一步ADB reboot bootloader后fastboot boot UFS镜像，采集真实UFS控制器/DMA/块读/挂根证据；编进内核方案按旧仓库经验可能duplicate class panic，以真屏为准。"
+    },
+    {
+      "time": "23:16",
+      "text": "用户提供的新实机照片已核：boot args正确进入XNU，随后OSMetaClass::registerClass()真实panic——Kext com.apple.iokit.IOStorageFamily class IOBlockStorageDevice is a duplicate; kext __kernel__ already has a class by that name。这证实run-14把IOBlockStorageDevice.cpp编进内核的路线运行时失败，不是编译/UFS探针问题。立即切到旧仓库已跑通的prelink绝对符号PIN方案：不归档原类实现，仅编译reference object读取190槽vtable，把driver继承入口绑定到20F66 donor的IOStorageFamily原类地址；当前先完成本地测量与门禁，未提交、未上机。"
+    },
+    {
+      "time": "23:31",
+      "text": "已从20F66 donor(e6fa7559…)精确测量IOStorageFamily prelink PIN并写入scripts/prelink-storage-bindings-20F66.json：vtable 0xfffffff006c76bc8、真实gMetaClass对象0xfffffff007a051d0、元类vtable 0xfffffff006c74568、构造0xfffffff0055df5dc、析构0xfffffff0055eaa64、190槽/14个kext自有槽/4个纯虚零槽。build-nio-ufs.py已改为：源文件仅作reference object读槽名、绝不进archive；original-bindings.o输出绝对符号；若reference对象进archive则本地直接拒绝。test-ufs-bringup新增固定地址/槽位/禁用duplicate类实现断言。本地Python语法、UFS门禁、72补丁259 hunk、源码快照204文件全过；check-ios16-target因本机框架缓存缺ios-16.5-20F66/profile.toml未能启动，未把该失败伪装成通过。待提交推唯一CI。"
     }
   ]
 }
