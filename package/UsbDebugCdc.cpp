@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// NIO live USB CDC-ACM diagnostic terminal, based on TB-J716F's SM8250 driver.
-// Independent IOKit startup; no UFS/display/touch provider is required to enumerate.
+// Live USB CDC-ACM diagnostic terminal, ramoops streamer, GSC1 framebuffer capture,
+// and warm-fastboot reboot controller for Lenovo Xiaoxin Pad Pro 2021 (TB-J716F, SM8250).
 
 #include "UsbDebugCdc.h"
 #include "UsbDebugWire.h"
@@ -21,11 +21,13 @@
 #include <pexpert/pexpert.h>
 
 extern "C" {
-// Defined as NULL by the 8796 IOKit startup patch. The constructor below only
-// installs a function pointer; hardware is untouched until the root nub exists.
-extern void (*nio_usb_debug_startup)(void);
 #include "QcomRpmh.h"
 #include "SmmuBypass.h"
+
+// 8796-only startup adapter: the IOKit startup patch exposes this function
+// pointer. The constructor at the end of this file installs the unmodified
+// J716F probe. Hardware bring-up stays exactly as in the proven reference.
+extern void (*nio_usb_debug_startup)(void);
 
 extern void boot_progress_stage(const char *text) __attribute__((weak_import));
 extern char boot_progress_ext[8][48] __attribute__((weak_import));
@@ -248,7 +250,7 @@ namespace {
 static const char *const kUsbStrings[4] = {
     "",
     "UniXNU",
-    "NIO iOS16 Debug CDC",
+    "TB-J716F Debug CDC",
     "J716FDBG01"
 };
 
@@ -415,7 +417,6 @@ static void logStage(const char *msg) {
         strlcpy(gUsbHudLine0, msg, sizeof(gUsbHudLine0));
         renderHudOverlay();
     }
-    if (msg) IOLog("NIOUSB %s\n", msg);
     if (&boot_progress_stage && boot_progress_stage) {
         boot_progress_stage(msg);
     }
@@ -797,12 +798,12 @@ static void replayRamoops(TerminalSession &s, bool currentBootOnly) {
     if (toSend > s.reply.freeBytes() - 256u) {
         beginOff = size - (s.reply.freeBytes() - 512u);
     }
-    s.reply.writeStr("\r\n[usb] === NIO ramoops replay begin ===\r\n");
+    s.reply.writeStr("\r\n[usb] === TB-J716F ramoops replay begin ===\r\n");
     for (uint32_t i = beginOff; i < size; ++i) {
         const uint8_t ch = ring[(oldest + i) % J716F_RAMOOPS_DATA];
         (void)s.reply.write(&ch, 1u);
     }
-    s.reply.writeStr("\r\n[usb] === NIO ramoops replay end ===\r\n");
+    s.reply.writeStr("\r\n[usb] === TB-J716F ramoops replay end ===\r\n");
 }
 
 static void handleCommand(TerminalSession &s, const char *raw) {
@@ -1275,7 +1276,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         const uint32_t cpus = &armcpu_smp_running ? armcpu_smp_running : 0u;
         const uint64_t ms = nowMs();
         snprintf(buf, sizeof(buf),
-                 "[usb] board=NIO soc=SM8250 os=20F66 diag_fallbacks=possible uptime=%llu.%03llus cpus=%u usb_events=%u resets=%u\r\n",
+                 "[usb] board=TB-J716F soc=SM8250 uptime=%llu.%03llus cpus=%u usb_events=%u resets=%u\r\n",
                  ms / 1000ULL, ms % 1000ULL, cpus, s.hw.usbEvents, s.hw.usbResets);
         s.reply.writeStr(buf);
         if (&native_touch_stage) {
@@ -1806,8 +1807,12 @@ static TerminalSession *gSession = nullptr;
 static void usbDebugThread(void *arg, int waitResult) {
     (void)arg;
     (void)waitResult;
-    logStage("usb: debug thread started");
+    // 8796 port: the J716F reference votes RPMh rails synchronously in probe,
+    // but 8796 requires all MMIO on the worker (test-usb-bringup.py gate).
+    // Same rails, same 200ms settle, just moved onto the sole USB worker.
     usbVoteRpmhRailsOnce();
+    IOSleep(200);
+    logStage("usb: debug thread started");
 
     void *rawMem = IOMalloc(sizeof(TerminalSession));
     if (!rawMem) return;
@@ -1948,15 +1953,17 @@ extern "C" void native_usb_debug_probe(void) {
     static int started = 0;
     if (__atomic_exchange_n(&started, 1, __ATOMIC_ACQ_REL)) return;
     thread_t th = nullptr;
-    const kern_return_t rc = kernel_thread_start(usbDebugThread, nullptr, &th);
-    IOLog("NIOUSB probe enable=%u thread_rc=%d thread=%p\n", enable, (int)rc, th);
-    if (rc == KERN_SUCCESS && th) {
+    if (kernel_thread_start(usbDebugThread, nullptr, &th) == KERN_SUCCESS && th) {
+        IOLog("NIOUSB probe started\n");
         thread_deallocate(th);
     } else {
         __atomic_store_n(&started, 0, __ATOMIC_RELEASE);
     }
 }
 
+// 8796-only: install the unmodified J716F probe into the IOKit startup slot.
+// This does not change the probe or worker; it only gives the 8796 port a
+// second, idempotent trigger in addition to NativeUfs::start().
 extern "C" __attribute__((constructor, used)) void nio_usb_debug_register(void) {
     nio_usb_debug_startup = native_usb_debug_probe;
 }

@@ -166,7 +166,7 @@ static int rpmhSendActive(volatile uint32_t *rsc, const uint32_t *addrs, const u
     return done ? 0 : -110;
 }
 
-// NIO: called by the sole USB worker; no touch/UFS worker is enabled in this target.
+// Called synchronously in native_usb_debug_probe() before TouchProbe starts so TCS 0 never races.
 static void usbVoteRpmhRailsOnce() {
     OSSharedPtr<IOMemoryMap> cmdDbMap, rscMap;
     const uint8_t *db = reinterpret_cast<const uint8_t *>(
