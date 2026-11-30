@@ -1,0 +1,251 @@
+{
+  "old_repository": "18178786617/UniXNU-nio@76508c6d",
+  "new_profile": "ios-16.5-20F66",
+  "reused_source_files": [
+    {
+      "path": "drivers/NioUfs/GccUfs.h",
+      "sha256": "58b388d0e2419c0f3666037c3919a40687fa5ae0e8c7d081a12b03366005afaf",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "drivers/NioUfs/J716FNativeUfsHost.inc",
+      "sha256": "d1f7c579e7f5070c19e84c7bac3499f8ae687d3cd958bb615d985f729ec9f3ea",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "drivers/NioUfs/J716FSmmuTakeover.h",
+      "sha256": "018a3913af2ab578c86c0886ebc9e8682d9ac8e6134d23da9a47b22a1264413d",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "drivers/NioUfs/NioFont8x16.h",
+      "sha256": "ac3c5ab60c5372642be4e04c2eb1aa02b5dd6f12d49a5d5aec708ed2903398f0",
+      "old_source_present": true,
+      "byte_identical_to_old": false
+    },
+    {
+      "path": "drivers/NioUfs/NioSkipSetupData.h",
+      "sha256": "1ddf06fc6bc38837a2529633ee063846d8cf9d5119f57ed3f33f81ea5693142a",
+      "old_source_present": true,
+      "byte_identical_to_old": false
+    },
+    {
+      "path": "drivers/NioUfs/NioUfs.cpp",
+      "sha256": "4be23bfaa075dafe74d62aab1ee2367d6cccb2c3006aa6c0baa23ca7eee73033",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "drivers/NioUfs/RootCommands.h",
+      "sha256": "31908a77677f2a03a80bc9e98adadde62f0676b530d6d094bd3ba7a603d4685e",
+      "old_source_present": true,
+      "byte_identical_to_old": false
+    },
+    {
+      "path": "drivers/NioUfs/RootDiagnostics.h",
+      "sha256": "4ccb8ad4a72b5c0de25cdbf1c34f51de0a08fe770df81b7b83cdd473f58508ff",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "drivers/NioUfs/RootLayout.h",
+      "sha256": "534d18407a8ac7f287cde1b055c95d9ccbd0b04e63eb256cd83d4d1c680e3b19",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "drivers/NioUfs/RootPublication.h",
+      "sha256": "3c4821946837c6cfbe8da88a252faa33119ee796e1015c1323de443870ed2682",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "drivers/NioUfs/RootQueue.h",
+      "sha256": "7e8842a03942072d4052fbe724c90e03accd58e0163c405a67f76d6de6604776",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "drivers/NioUfs/RootTransportLayout.h",
+      "sha256": "241daaacc414de0b792037dbe043257a2e71807e87ef1a596e6929559a237149",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "drivers/NioUfs/RootWindowRead.h",
+      "sha256": "410f3717db910f16131b689681d4371a9e65f63f5b9b582cc084ab126a242c42",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "drivers/NioUfs/SmmuTakeover.h",
+      "sha256": "5d157ec2e9ec7c3132cce3bd8aa3805f824b4af57fc163e6c32f114a10d4366b",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "drivers/NioUfs/TransferPoll.h",
+      "sha256": "92bb473174a8d6fe4ef8507576e6d4c8cac771c2518b3fde441d88d4c6b56cbe",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "drivers/NioUfs/VerifiedBlockPolicy.h",
+      "sha256": "2b30945804c638e789661bf7d655013a4da99b6400c762ee0d96880381477a94",
+      "old_source_present": true,
+      "byte_identical_to_old": false
+    },
+    {
+      "path": "package/AdrenoMetal/OriginalAcceleratorABI.h",
+      "sha256": "b38738ba5d01c864f8a82ead2fde28e581f5a773c10fa799ffb74401ecf50b3d",
+      "old_source_present": true,
+      "byte_identical_to_old": false
+    },
+    {
+      "path": "package/GpuPowerBoard.h",
+      "sha256": "55b37e7264076da9241973b988e83712b5fbfacada92a3ef16e1aaa59c27113d",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "package/GpuProbe.cpp",
+      "sha256": "fc9f5296418a8c1d08a0386c923cf6c491bc0af0517de352e41ff4f5e5c80578",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "package/LegacyDisplayProbe.cpp",
+      "sha256": "e3415e1867e4cc0667188b8371bb8dc856009defa50083e036d2551dc75ebecd",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "package/LinkStubs.c",
+      "sha256": "df958753142199302d1d71e9685b616494e94093e34d237ab2b27334c9e154cd",
+      "old_source_present": true,
+      "byte_identical_to_old": false
+    },
+    {
+      "path": "package/NioKeyStoreProbe.cpp",
+      "sha256": "f7f74036c56bd3e9dd619c7595e8ff7cce388c3a38ef507e18d8260ab9c8f5d0",
+      "old_source_present": true,
+      "byte_identical_to_old": false
+    },
+    {
+      "path": "package/NioNovatekTouch.cpp",
+      "sha256": "501b94c8bffc82cd05d29c974f7269c0c610d439d9b5969fec1f515b88495162",
+      "old_source_present": true,
+      "byte_identical_to_old": false
+    },
+    {
+      "path": "package/NioTouchSnapshot.h",
+      "sha256": "462149715da3f298d89ff00b5b5e08e113fa64f9c8d79a79bde7fe8b103b0aaa",
+      "old_source_present": true,
+      "byte_identical_to_old": false
+    },
+    {
+      "path": "package/OriginalMobileFramebufferABI16_5.h",
+      "sha256": "3b3ebee6fbaafd965c96a31124c2c6a56e8e07207f0a34d668023bfec963fffc",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "package/QcomRpmh.c",
+      "sha256": "7ad0e876a79d7699a5d3b81b53aea60b69c1b11d0a0046d4c584b10404e143c9",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "package/QcomRpmh.h",
+      "sha256": "d2252340ccf91b5e876f54bf1155020dda666210646c2e09eb6cb0e23edb3b34",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "package/SmmuBypass.h",
+      "sha256": "cc79959b91e04df41bcb491e4da4b3fa5fd6d63aca9f83f2c44444e550d4a99b",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "package/UsbDebugCdc.cpp",
+      "sha256": "7e72292128c504498f2e81ceee94c7f846839b9c77ffeff4fd06ec64a4d809a8",
+      "old_source_present": true,
+      "byte_identical_to_old": false
+    },
+    {
+      "path": "package/UsbDebugCdc.h",
+      "sha256": "2265e2468b121d2e0a1e97bb427e3d4c8ca92e459af078f2d9df81f132993b25",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "package/UsbDebugCommands.h",
+      "sha256": "b1d170b175c7dfdcc8b431f09ff138860c93c5ef97887ebf93bc48d33590dffa",
+      "old_source_present": true,
+      "byte_identical_to_old": false
+    },
+    {
+      "path": "package/UsbDebugHw.h",
+      "sha256": "14ecd9dade19ea29b6296068a8c8e371c2b054ece21aeaa5fd3ba2c07db0d310",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "package/UsbDebugWire.h",
+      "sha256": "68af5d07280a9bf32e096c050a8276621d522fd9234f3ac2208afb23d3e7719a",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "package/nio-hardware.json",
+      "sha256": "cc460d0b49d52103e5049c40f3fdd52b29ff2a9e9412aff1a48e6f205a031709",
+      "old_source_present": true,
+      "byte_identical_to_old": false
+    },
+    {
+      "path": "package/nio-qemu-hardware.json",
+      "sha256": "c8af38750884cb9d1c8abd79c6092cfb250818b721125622dec787c7251d07de",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "package/pipa/A650Gmu.c",
+      "sha256": "91e5ed90486832a467f08e683cf2302de515d4aa4f401ef7aeec8c4571894ba3",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    },
+    {
+      "path": "package/pipa/A650Gmu.h",
+      "sha256": "520ecc65f67c7cc51d6892df4c19d901639cc2a760d6cba554291a06ec8f6a5c",
+      "old_source_present": true,
+      "byte_identical_to_old": true
+    }
+  ],
+  "old_source_diffs": [
+    "drivers/NioUfs/NioFont8x16.h",
+    "drivers/NioUfs/NioSkipSetupData.h",
+    "drivers/NioUfs/RootCommands.h",
+    "drivers/NioUfs/VerifiedBlockPolicy.h",
+    "package/AdrenoMetal/OriginalAcceleratorABI.h",
+    "package/LinkStubs.c",
+    "package/NioKeyStoreProbe.cpp",
+    "package/NioNovatekTouch.cpp",
+    "package/NioTouchSnapshot.h",
+    "package/UsbDebugCdc.cpp",
+    "package/UsbDebugCommands.h",
+    "package/nio-hardware.json"
+  ],
+  "not_promoted": {
+    "package/unixnu.toml": "present in old repo, not promoted as a 20F66 default",
+    "package/GpuFirmwareA650.c": "present in old repo, not promoted as a 20F66 default",
+    "drivers/NioUfs/Info.plist": "present in old repo, not promoted as a 20F66 default",
+    "package/adreno650": "present in old repo, not promoted as a 20F66 default"
+  },
+  "absolute_21H461_bindings_promoted": false,
+  "runtime_qualified": false,
+  "phone_changed": false
+}

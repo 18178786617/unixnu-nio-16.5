@@ -1,0 +1,196 @@
+name: Build NIO iOS16.5 Data seed
+
+# Build the writable Data seed from Apple's iPhone X iOS16.5/20F66 OS volume.
+# The old 21H461 seed is never consumed. Proprietary images are never committed;
+# each run publishes only its own immutable ci-data-seed branch for SSH retrieval.
+# This is a RAM-only candidate until root/Data deployment ranges are audited.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/data-seed.yml'
+      - '.github/scripts/build-data-seed.py'
+      - 'os-profiles/ios-16.5-20F66/**'
+  workflow_dispatch:
+    inputs:
+      size_mib:
+        description: Data container size in MiB (32..2048)
+        type: number
+        default: 2048
+      unixnu_ref:
+        description: UniXNU commit with DarwinBoot and seed-data-skip-setup.py
+        type: string
+        default: 04573c510c5fd4892ca6948739389141cc9e05f5
+      runner:
+        description: macOS image
+        type: choice
+        options: [macos-15-intel, macos-26]
+        default: macos-15-intel
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nio-ios165-data-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  HOMEBREW_NO_INSTALL_CLEANUP: '1'
+  PYTHONUNBUFFERED: '1'
+  IPSW_URL: https://updates.cdn-apple.com/2023SpringFCS/fullrestores/032-85130/6AB0D10A-8AF9-4F6C-8CF5-A1B315CABE88/iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw
+  IPSW_SHA256: c1091c401f67e3aa7cdfeb2cc19e6c79be3c957aae4e097a019e9ccea07d52f2
+  OS_MEMBER: 096-04088-077.dmg
+  OS_SHA256: 64354ba3475d3c34d6fc531f75585a7b24af0fdb7a3a8a2bdf95c7f351a3f290
+  LAUNCHD_SHA256: 4c61512d19b9a55a6ddad27e23b88fc5008fbf77d0c0b5e6bdd7c7d90cef3e06
+  UNIXNU_REF: ${{ inputs.unixnu_ref || '04573c510c5fd4892ca6948739389141cc9e05f5' }}
+  SIZE_MIB: ${{ inputs.size_mib || 2048 }}
+
+jobs:
+  seed:
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 180
+    steps:
+      - name: Check out exact device source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: device
+          persist-credentials: false
+      - name: Check out pinned UniXNU framework
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ env.UNIXNU_REF }}
+          path: framework
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.13'
+      - name: Validate source identity and inputs
+        run: |
+          set -euo pipefail
+          test "$(git -C device rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 - <<'PY'
+          import os, plistlib, tomllib
+          from pathlib import Path
+          size = int(os.environ['SIZE_MIB'])
+          if not 32 <= size <= 2048:
+              raise SystemExit('Data size must be 32..2048 MiB')
+          profile = tomllib.loads((Path('device/os-profiles/ios-16.5-20F66/profile.toml')).read_text())
+          if (profile['os']['name'], profile['os']['arch']) != ('ios-16.5-20F66', 'arm64'):
+              raise SystemExit('wrong OS profile')
+          if profile['ipsw']['sha256'][os.environ['OS_MEMBER']] != os.environ['OS_SHA256']:
+              raise SystemExit('OS member pin mismatch')
+          if profile['ipsw']['build'] != '20F66' or profile['ipsw']['product'] != 'iPhone10,3':
+              raise SystemExit('wrong donor identity')
+          print('SEED_PREFLIGHT', profile['os']['name'], size, os.environ['OS_MEMBER'])
+          PY
+      - name: Initialise DarwinBoot
+        run: git -C framework submodule update --init --depth 1 drivers/DarwinBoot
+      - name: Fetch Apple20F66 IPSW
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ipsw"
+          curl -fSL --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/ipsw/restore.ipsw" "$IPSW_URL"
+          echo "$IPSW_SHA256  $RUNNER_TEMP/ipsw/restore.ipsw" | shasum -a 256 -c -
+      - name: Extract and verify the Apple OS volume
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, zipfile
+          from pathlib import Path
+          temp = Path(os.environ['RUNNER_TEMP'])
+          member = os.environ['OS_MEMBER']
+          target = temp / 'os' / member
+          target.parent.mkdir(parents=True, exist_ok=True)
+          digest = hashlib.sha256()
+          with zipfile.ZipFile(temp / 'ipsw/restore.ipsw') as archive, archive.open(member) as source, target.open('wb') as out:
+              while chunk := source.read(8 * 1024 * 1024):
+                  digest.update(chunk); out.write(chunk)
+          if digest.hexdigest() != os.environ['OS_SHA256']:
+              raise SystemExit('OS member SHA256 mismatch')
+          print('SEED_OS_VERIFIED', member, digest.hexdigest())
+          PY
+          rm -f "$RUNNER_TEMP/ipsw/restore.ipsw"
+      - name: Mount and audit the OS volume
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/os-mount"
+          hdiutil attach -readonly -nobrowse -owners off -mountpoint "$RUNNER_TEMP/os-mount" "$RUNNER_TEMP/os/$OS_MEMBER"
+          echo "$LAUNCHD_SHA256  $RUNNER_TEMP/os-mount/sbin/launchd" | shasum -a 256 -c -
+          python3 device/scripts/check-ios16-root.py --root "$RUNNER_TEMP/os-mount"
+      - name: Build the 20F66 Data seed
+        run: |
+          set -euo pipefail
+          mkdir -p framework/build out/ci result
+          python3 device/.github/scripts/build-data-seed.py \
+            --os-mount "$RUNNER_TEMP/os-mount" \
+            --output "$RUNNER_TEMP/nio-data20f66.dbr" \
+            --size-mib "$SIZE_MIB" \
+            --unixnu framework \
+            --work "$RUNNER_TEMP/seed-work" 2>&1 | tee out/ci/build-data-seed.log
+          python3 framework/scripts/seed-data-skip-setup.py \
+            "$RUNNER_TEMP/nio-data20f66.dbr" \
+            "$RUNNER_TEMP/nio-data20f66-skip.dbr" \
+            --no-auto-dim --build=20F66 2>&1 | tee out/ci/skip-setup.log
+      - name: Verify and stage exact-source result
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          temp = Path(os.environ['RUNNER_TEMP'])
+          final = temp / 'nio-data20f66-skip.dbr'
+          sys.path.insert(0, 'framework/drivers/DarwinBoot/Test')
+          import packed_ramdisk
+          meta, header = packed_ramdisk.inspect(final)
+          expected = int(os.environ['SIZE_MIB']) * 1024**2
+          if meta['bytes'] != expected or header[32:36] != b'NXSB':
+              raise SystemExit('final seed size or APFS magic mismatch')
+          result = Path('result/ci-result')
+          result.mkdir(parents=True, exist_ok=True)
+          for name in ('nio-data20f66.dbr', 'nio-data20f66.json', 'base-data.dbr.json'):
+              source = temp / name if name.startswith('nio') else temp / 'seed-work' / name
+              if source.is_file():
+                  import shutil; shutil.copy2(source, result / name)
+          import shutil; shutil.copy2(final, result / 'nio-data20f66-skip.dbr')
+          report = json.loads((temp / 'nio-data20f66-skip.json').read_text())
+          inputs = {
+            'repository': os.environ['GITHUB_REPOSITORY'],
+            'source': os.environ['GITHUB_SHA'],
+            'run_id': os.environ['GITHUB_RUN_ID'],
+            'run_number': os.environ['GITHUB_RUN_NUMBER'],
+            'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
+            'profile': 'ios-16.5-20F66', 'build': '20F66', 'architecture': 'arm64',
+            'size_mib': int(os.environ['SIZE_MIB']), 'seed_sha256': meta['sha256'],
+            'seed_bytes': final.stat().st_size, 'skip_setup_build': report.get('build'),
+            'old_21h461_seed_reused': False, 'runtime_qualified': False, 'phone_changed': False,
+          }
+          (result / 'inputs.json').write_text(json.dumps(inputs, indent=2) + '\n')
+          (result / 'summary.txt').write_text('NIO iOS16.5 / 20F66 Data seed\nSource: ' + inputs['source'] + '\nRun: ' + inputs['run_id'] + '\nSHA256: ' + inputs['seed_sha256'] + '\nRuntime: NOT VERIFIED; RAM-only candidate\n')
+          print('SEED_RESULT', inputs)
+          PY
+          cp out/ci/*.log result/ci-result/ 2>/dev/null || true
+      - name: Unmount OS volume
+        if: always()
+        run: hdiutil detach "$RUNNER_TEMP/os-mount" -force || true
+      - name: Publish immutable seed branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 device/scripts/publish-ci-result.py --stage result
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nio-ios165-data-seed-${{ github.run_number }}
+          path: |
+            out/ci/*.log
+            result/ci-result/inputs.json
+            result/ci-result/summary.txt
+          if-no-files-found: warn
+          retention-days: 7
