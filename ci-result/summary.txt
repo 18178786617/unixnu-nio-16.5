@@ -1,0 +1,5 @@
+NIO iOS16.5 / 20F66 Data seed
+Source: ea959adbee42f10ee1da6cdf10ff162d90c0aff8
+Run: 46363516380
+SHA256: c06e16f23be5540f8aa6d2d0e0ace8b976ae599781449136d2e1e291ce049110
+Runtime: NOT VERIFIED; RAM-only candidate
