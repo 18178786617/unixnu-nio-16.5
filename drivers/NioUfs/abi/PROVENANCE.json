@@ -27,5 +27,8 @@
   },
   "target_conditionals_source": "xcrun --sdk iphoneos --show-sdk-path at build time; not committed",
   "source_level_header_input_only": true,
-  "runtime_abi_qualified": false
+  "runtime_abi_qualified": false,
+  "base_source": "IOBlockStorageDevice.cpp",
+  "base_source_sha256": "91391448f3abced8238f71cce6b9f1062bd22e43994243e25c86df3e73ffd848",
+  "base_source_note": "Apple IOStorageFamily-302.120.1.0.1 public IOBlockStorageDevice implementation; compiled into libNioUfs.a to satisfy NativeUfsBlock base-class symbols on hand-built XNU without the original IOStorageFamily kext."
 }

@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-11-30 20:51 GMT+8",
-  "headline": "UFS编译错误修复本地全门禁通过(72补丁apply/zig最小复现编译rc0/UFS预检/共享审计)，准备SSH推唯一CI run-13",
-  "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773是CRLF/LF存储头哈希失配已修；run-12/46416412398 source b8a0a15真实终态failure、candidate_present=false，完整日志已取回。首个真实错误在archive-06-build-nio-ufs.log：NioUfs.cpp第2035/2041/2042/2046-2048行引用kJ716fSkipSetupPlists与kNioChinesePreferences未定义；根因是NioSkipSetupData.h的include被包在#if NATIVE_VERIFIED_BLOCK块内，而本目标未定义该宏、使用常量的j716f_skip_setup_plist()却无条件编译。已把include移到条件块外(verified_root类型仍门禁)；zig最小复现-Werror编译rc=0，常量可见无unused告警。此前'取回慢'根因是logs.tar.gz解压后kernel-bootstrap.log达325MB(压缩24MB)、链路约45KB/s，非SSH/密钥问题。照片实测failed to get mix-n-match policy:2栈落AppleImage4；UFS控制器/DMA/块读取/挂根未实机验证；USB暂停。",
+  "updated": "2026-11-30 22:20 GMT+8",
+  "headline": "run-13链接错误根因已修：把官方IOBlockStorageDevice.cpp编进libNioUfs.a补基类符号；本地门禁全过，待推唯一CI run-14",
+  "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773是CRLF/LF存储头哈希失配已修；run-12/46416412398 source b8a0a15真实终态failure、candidate_present=false，完整日志已取回。首个真实错误在archive-06-build-nio-ufs.log：NioUfs.cpp第2035/2041/2042/2046-2048行引用kJ716fSkipSetupPlists与kNioChinesePreferences未定义；根因是NioSkipSetupData.h的include被包在#if NATIVE_VERIFIED_BLOCK块内，而本目标未定义该宏、使用常量的j716f_skip_setup_plist()却无条件编译。已把include移到条件块外(verified_root类型仍门禁)；zig最小复现-Werror编译rc=0，常量可见无unused告警。此前'取回慢'根因是logs.tar.gz解压后kernel-bootstrap.log达325MB(压缩24MB)、链路约45KB/s，非SSH/密钥问题。照片实测failed to get mix-n-match policy:2栈落AppleImage4；run-13进步：NioUfs驱动-Werror编译已过(archive-06 audit passed)，新失败在最终链接：NativeUfsBlock依赖IOBlockStorageDevice基类符号(gMetaClass/vtable/虚函数)未定义，因手造XNU无Apple IOStorageFamily kext。修复：按官方build-sheng-source-storage.py同法，把固定IOStorageFamily-302.120.1.0.1的IOBlockStorageDevice.cpp(sha91391448…)编进libNioUfs.a，本地门禁全过待run-14。另改进collect-ci-result.py发布build-console.log与first-error.txt小文件，以后失败秒取不再下载28MB。UFS控制器/DMA/块读取/挂根未实机验证；USB暂停。",
   "project_handoff": {
     "goal": "新账号不要从旧iPadOS项目继续：当前唯一施工目标是Motorola Edge S / NIO（SM8250）上的手机版iOS16.5/20F66/arm64/XNU8796.101.5。用户已明确先把UFS读盘和挂根做实，再继续USB；不能把编译通过、Booting OKAY、历史892结果当运行成功。",
     "details": {
       "新仓库（继续施工）": "git@github.com:18178786617/unixnu-nio-16.5.git",
       "新仓库本地目录": "E:/nio-unixnu-port/device/unixnu-nio-16.5",
-      "新仓库当前远端main": "b8a0a150c36214900a4798b42e9c8fdb82c91c0d",
+      "新仓库当前远端main": "43cb88aa5a20ba07ac0bcf0fe6b4c20929bbec55",
       "旧仓库（只作回退/历史参考）": "git@github.com:18178786617/UniXNU-nio.git",
       "旧仓库本地目录": "E:/nio-unixnu-port/device/UniXNU-nio",
       "旧仓库当前记录HEAD": "76508c6db3d374c0c8ca4c50ee2e949464204a04",
@@ -380,6 +380,22 @@
     {
       "time": "20:51",
       "text": "修复后本地全部门禁通过：test-ufs-bringup预检(新增NioSkipSetupData.h include位置回归断言)、check-series(72文件/259hunk/0问题)、源码快照、72补丁在干净8796按序apply、OSKext声明顺序与APFS未动、共享审计72补丁/8归档、git diff --check。zig最小复现-Werror编译rc=0确认常量可见。下一步SSH提交推main触发唯一CI run-13，仍未取得内核SHA/未打包RAM/未上机。"
+    },
+    {
+      "time": "20:53",
+      "text": "提交43cb88aa5a20ba07ac0bcf0fe6b4c20929bbec55(ufs: include skip-setup data header unconditionally for CI compile)已经SSH推main，git ls-remote确认远端逐字一致。等待run-13结果分支，先取summary/inputs，失败则只提取build-console.log尾部定位首个错误，不再全量解压325MB日志。未取得内核SHA/未打包RAM/未上机。"
+    },
+    {
+      "time": "21:02",
+      "text": "run-13结果取回：source43cb88a、build_result=failure、candidate_present=false、kernel_sha=null、stage=source-and-prelink-only。include修复未解决全部问题，仍有后续编译/构建错误。已启动HTTP断点续传取logs.tar.gz(上轮25MB/解压325MB、约45KB/s需十几分钟)，取回后只读提取ci/build-console.log与nio-ufs/compile.log尾部定位首个真实错误，不猜不盲改。仍未上机、未写分区。"
+    },
+    {
+      "time": "22:05",
+      "text": "run-13完整日志取回(分段下载28.6MB逐块校验)。进步：NioUfs.cpp编译已过(archive-06-build-nio-ufs.log明确object and archive audit passed、-Werror通过)，include修复生效，编译阶段错误已消除。新失败在最终链接kernel.log：Undefined symbols for architecture arm64，全部是IOBlockStorageDevice基类符号(gMetaClass/requestIdle/doSetPriority/doUnmap/doGetProvisionStatus/init/构造析构/getProperty/vtable)，被NativeUfsBlock引用。根因：NioUfs.cpp的NativeUfsBlock继承IOBlockStorageDevice，但8796内核未链接提供该基类实现的IOStorageFamily archive。这是存储ABI依赖问题，需按官方UFS指南处理基类(提供实现或改为不依赖基类的IOService直挂)。仍未上机、未写分区。"
+    },
+    {
+      "time": "22:20",
+      "text": "run-13链接错误修复：run-13的UFS驱动编译已通过(archive-06明确object and archive audit passed)，失败在最终kernel链接的Undefined symbols——IOBlockStorageDevice::gMetaClass/requestIdle/doSetPriority/doUnmap/doGetProvisionStatus/init/构造析构/getProperty/vtable，均被NativeUfsBlock引用。根因手造XNU没有Apple IOStorageFamily kext提供基类实现。按官方build-sheng-source-storage.py同法：把pin定的IOStorageFamily-302.120.1.0.1的IOBlockStorageDevice.cpp(7912B/sha91391448…)固定到drivers/NioUfs/abi并登记provenance，build-nio-ufs.py改为用同一编译record同时编NioUfs.cpp(-Werror)和基类cpp(-Wno-error)并一起归档，符号审计加gMetaClass断言。另改进collect-ci-result.py把build-console.log和first-error.txt单独发布到结果分支，以后失败秒取。本地门禁全过(预检/72补丁/259hunk/源码快照/共享审计/基类源逐字节匹配官方)。待SSH推run-14，仍未上机。"
     }
   ]
 }

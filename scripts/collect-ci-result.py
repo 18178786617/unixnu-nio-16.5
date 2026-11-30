@@ -58,6 +58,46 @@ def collect(out, stage):
         for path in logs:
             if path.is_file():
                 archive.add(path, arcname=path.relative_to(out), recursive=False)
+    # Publish the small build console and a distilled first-error digest beside
+    # the big tarball, so a failed run can be diagnosed over a slow link without
+    # downloading the 300+ MB uncompressed kernel log.
+    console = out / 'ci/build-console.log'
+    if console.is_file():
+        shutil.copy2(console, stage / 'build-console.log')
+        # build-console.log is small (a few KB): keep every diagnostic line.
+        all_console = console.read_text(errors='replace')
+    else:
+        all_console = ''
+    markers = ('error:', 'Undefined symbols', 'ld:', 'fatal error:', 'REFUSED',
+               'failed', 'Error 1', 'not found', 'referenced from')
+    def diagnostics(text):
+        picked = []
+        for line in text.splitlines():
+            stripped = line.rstrip()
+            if any(m in stripped for m in markers) or (
+                    stripped.startswith('  "') and '::' in stripped):
+                # Skip compiler warning chatter; keep real errors and symbols.
+                if 'warning:' in stripped:
+                    continue
+                picked.append(stripped)
+        return picked
+    lines = diagnostics(all_console)
+    # The linker dumps the undefined-symbol block into kernel.log. Read a
+    # bounded tail; combined with the small console this captures the root
+    # cause for the common late-link failure without the whole 300+ MB log.
+    kernel_log = out / 'nio/ios-16.5-20F66/nio/logs/kernel.log'
+    if not qualified and kernel_log.is_file():
+        with kernel_log.open('rb') as stream:
+            stream.seek(0, 2)
+            size = stream.tell()
+            stream.seek(max(0, size - (2 << 20)))
+            ktail = stream.read().decode('utf-8', 'replace')
+        seen = set(lines)
+        for line in diagnostics(ktail):
+            if line not in seen:
+                lines.append(line)
+                seen.add(line)
+    (stage / 'first-error.txt').write_text('\n'.join(lines[-120:]) + '\n')
     (stage / 'inputs.json').write_text(json.dumps(result, indent=2) + '\n')
     label = 'source/prelink verified' if qualified else 'failed or incomplete; inspect full logs'
     summary = ('NIO iOS16.5 / 20F66 / arm64\n'

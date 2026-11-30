@@ -104,6 +104,17 @@ def main():
         canonical = path.read_bytes().replace(b'\r\n', b'\n') if path.is_file() else b''
         require(hashlib.sha256(canonical).hexdigest() == digest,
                 'pinned storage header changed: ' + name)
+    # NativeUfsBlock's base-class symbols come from the pinned public
+    # IOBlockStorageDevice.cpp; run-13 showed the kernel link fails without it.
+    base = abi / 'IOBlockStorageDevice.cpp'
+    require(provenance.get('base_source') == 'IOBlockStorageDevice.cpp' and
+            base.is_file() and
+            hashlib.sha256(base.read_bytes().replace(b'\r\n', b'\n')).hexdigest() ==
+            provenance.get('base_source_sha256'),
+            'pinned IOBlockStorageDevice base implementation missing/changed')
+    builder_src = (DEVICE / 'scripts/build-nio-ufs.py').read_text()
+    require('abi/IOBlockStorageDevice.cpp' in builder_src and 'base_obj' in builder_src,
+            'UFS builder does not compile the base-class implementation')
 
     for script in ('build-nio-ufs.py', 'check-ios16-target.py', 'prepare-ufs-ram.py',
                    'verify-ufs-ram.py'):

@@ -69,38 +69,56 @@ def main():
 
     record = json.loads(RECIPE.read_text().strip().rstrip(','))
     source = DRIVER / 'NioUfs.cpp'
+
+    # NativeUfsBlock derives from IOBlockStorageDevice. This hand-built XNU has
+    # no Apple IOStorageFamily kext, so the base class implementation must be
+    # linked from the same pinned 20F66-era source. Its registration macro is
+    # intact (OSDefineMetaClassAndAbstractStructors) and its gMetaClass/vtable/
+    # virtual methods satisfy the symbols NioUfs.o references.
+    base = DRIVER / 'abi/IOBlockStorageDevice.cpp'
+    base_expected = provenance.get('base_source_sha256')
+    if not base.is_file() or sha(base) != base_expected:
+        raise SystemExit('NioUfs: pinned IOBlockStorageDevice.cpp changed or missing')
+
+    def compile_one(src, out_obj, werror):
+        command, index = [], 0
+        while index < len(record['arguments']):
+            value = record['arguments'][index]
+            if value == record['file']:
+                command.append(str(src))
+            elif value == '-o':
+                command += ['-o', str(out_obj)]
+                index += 1
+            elif value in ('-MF', '-MJ'):
+                index += 1
+            elif value == '-Xclang' and record['arguments'][index + 1].startswith('-W'):
+                index += 1
+            elif not value.startswith('-W') and value not in ('-MD', '-MP'):
+                command.append(value)
+            index += 1
+        command += ['-I', str(include), '-I', str(DRIVER),
+                    '-I', str(TREE / '.cache/xnu-work/osfmk'),
+                    '-Wall', '-Wextra', '-Wno-unused-parameter',
+                    '-Wno-deprecated-declarations', '-Wno-c99-designator',
+                    '-Wno-reorder-init-list', '-Wno-unnecessary-virtual-specifier',
+                    '-Wno-deprecated-enum-enum-conversion']
+        if werror:
+            command.append('-Werror')
+        (OUT / (src.stem + '.command.json')).write_text(json.dumps(command, indent=2) + '\n')
+        result = subprocess.run(command, cwd=record['directory'], capture_output=True, text=True)
+        (OUT / (src.stem + '.compile.log')).write_text(result.stdout + result.stderr)
+        if result.returncode:
+            raise SystemExit((result.stdout + result.stderr)[-6000:])
+        check_object(out_obj.read_bytes(), src.name)
+
     obj = OUT / 'NioUfs.o'
-    command, index = [], 0
-    while index < len(record['arguments']):
-        value = record['arguments'][index]
-        if value == record['file']:
-            command.append(str(source))
-        elif value == '-o':
-            command += ['-o', str(obj)]
-            index += 1
-        elif value in ('-MF', '-MJ'):
-            index += 1
-        elif value == '-Xclang' and record['arguments'][index + 1].startswith('-W'):
-            index += 1
-        elif not value.startswith('-W') and value not in ('-MD', '-MP'):
-            command.append(value)
-        index += 1
-    command += ['-I', str(include), '-I', str(DRIVER),
-                '-I', str(TREE / '.cache/xnu-work/osfmk'),
-                '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
-                '-Wno-deprecated-declarations', '-Wno-c99-designator',
-                '-Wno-reorder-init-list', '-Wno-unnecessary-virtual-specifier',
-                '-Wno-deprecated-enum-enum-conversion']
-    (OUT / 'compile-command.json').write_text(json.dumps(command, indent=2) + '\n')
-    result = subprocess.run(command, cwd=record['directory'], capture_output=True, text=True)
-    (OUT / 'compile.log').write_text(result.stdout + result.stderr)
-    if result.returncode:
-        raise SystemExit((result.stdout + result.stderr)[-6000:])
-    check_object(obj.read_bytes(), 'NioUfs')
+    base_obj = OUT / 'IOBlockStorageDevice.o'
+    compile_one(source, obj, True)
+    compile_one(base, base_obj, False)
 
     archive = OUT / 'libNioUfs.a'
     archive.unlink(missing_ok=True)
-    ar = run('xcrun', 'ar', 'rcs', archive, obj)
+    ar = run('xcrun', 'ar', 'rcs', archive, obj, base_obj)
     if ar.returncode:
         raise SystemExit('NioUfs: archive failed\n' + ar.stdout + ar.stderr)
     symbols = run('xcrun', 'nm', '-gP', archive)
@@ -114,16 +132,24 @@ def main():
     linked = TREE / 'build/sheng-ufs/libShengUfs.a'
     linked.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(archive, linked)
-    required = {'_native_ufs_probe_calls', '_native_ufs_root_step', '_native_ufs_store_read',
-                '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService'}
-    missing = sorted(required - names)
+    exact = {'_native_ufs_probe_calls', '_native_ufs_root_step', '_native_ufs_store_read',
+             '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService'}
+    missing = sorted(exact - names)
     if missing:
         raise SystemExit('NioUfs: required symbols missing: ' + ', '.join(missing))
+    # The base-class implementation must contribute IOBlockStorageDevice's
+    # metaclass. Match by fragment so the ABI mangling revision cannot produce
+    # a false negative; the real link check remains the kernel link itself.
+    if not any('IOBlockStorageDevice' in n and 'gMetaClass' in n for n in names):
+        raise SystemExit('NioUfs: IOBlockStorageDevice::gMetaClass not in archive')
+    required = sorted(exact) + ['IOBlockStorageDevice::gMetaClass (fragment)']
 
     report = {
         'component': 'NioUfs', 'target': TRIPLE, 'source_sha256': sha(source),
+        'base_source_sha256': sha(base),
         'storage_headers': provenance, 'target_conditionals_sha256': sha(include / 'TargetConditionals.h'),
-        'object_sha256': sha(obj), 'archive_sha256': sha(archive), 'archive_bytes': archive.stat().st_size,
+        'object_sha256': sha(obj), 'base_object_sha256': sha(base_obj),
+        'archive_sha256': sha(archive), 'archive_bytes': archive.stat().st_size,
         'linked_archive': str(linked.relative_to(TREE)), 'linked_archive_sha256': sha(linked),
         'required_symbols': sorted(required), 'runtime_abi_qualified': False,
         'phone_changed': False,
