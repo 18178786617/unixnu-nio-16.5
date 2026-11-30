@@ -5,6 +5,7 @@ No replacement struct layouts or edited code fragments are accepted. This is
 source/host validation only; USB enumeration and kernel ABI require CI/phone.
 """
 import argparse
+import ast
 import ctypes
 import json
 from pathlib import Path
@@ -41,6 +42,25 @@ def main():
         cc, cxx = ['xcrun', 'clang'], ['xcrun', 'clang++']
         sdk = run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'])
         target = ['-target', 'arm64-apple-ios17.0', '-isysroot', sdk]
+    # Execute the real closure parser without running the build recipe.
+    recipe = ast.parse((DEVICE / 'scripts/build-usb-debug.py').read_text(encoding='utf-8'))
+    definition = next(node for node in recipe.body if isinstance(node, ast.FunctionDef)
+                      and node.name == 'kernel_definitions')
+    namespace = {'struct': struct}
+    exec(compile(ast.Module(body=[definition], type_ignores=[]), '<actual-usb-closure>', 'exec'), namespace)
+    records = [('_external', 0x0f), ('_private', 0x1e), ('_static', 0x0e),
+               ('_debug', 0x24), ('_missing', 0x01)]
+    strings = bytearray(b'\0')
+    entries = bytearray()
+    for name, kind in records:
+        index = len(strings)
+        strings.extend(name.encode() + b'\0')
+        entries.extend(struct.pack('<IBBHQ', index, kind, 1, 0, 0x1000))
+    fixture = (struct.pack('<8I', 0xfeedfacf, 0x100000c, 0, 2, 1, 24, 0, 0)
+               + struct.pack('<6I', 2, 24, 56, len(records), 56 + len(entries), len(strings))
+               + entries + strings)
+    if namespace['kernel_definitions'](fixture) != {'_external', '_private'}:
+        raise AssertionError('Closure must keep N_PEXT but refuse static/debug/undefined symbols')
     flags = ['-O2', '-Wall', '-Wextra', '-Werror', '-ferror-limit=0']
     cflags = ['-std=gnu11', '-Wstrict-prototypes', *flags]
     package = DEVICE / 'package'
@@ -225,6 +245,7 @@ char *strstr(const char *s, const char *needle) {
     print(json.dumps({'passed': True, 'exact_struct_layouts': len(layouts),
                       'consumer_declarations_checked': len(imports), 'report_fallbacks_executed': len(calls),
                       'arm64_objects_compiled': 3, 'startup_failure_retry_and_once': True,
+                      'closure_private_vs_static_control': True,
                       'runtime_usb_verified': False}, indent=2))
 
 

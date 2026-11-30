@@ -16,8 +16,43 @@ import json
 import os
 import re
 import subprocess
+import struct
 import sys
 from pathlib import Path
+
+
+def kernel_definitions(data):
+    """Keep real external/private-external definitions, not static locals.
+
+    ld64 internalizes N_PEXT definitions in a linked bootstrap MH_EXECUTE.
+    nm -g therefore hides nprocs/initproc/UBSan even though the final XNU link
+    uses their original object definitions. Do not invent stubs for them.
+    """
+    if struct.unpack_from('<4I', data) != (0xfeedfacf, 0x100000c, 0, 2):
+        raise ValueError('USB closure requires the actual ARM64 bootstrap executable')
+    offset, table = 32, None
+    for _ in range(struct.unpack_from('<I', data, 16)[0]):
+        command, length = struct.unpack_from('<II', data, offset)
+        if command == 2:
+            table = struct.unpack_from('<4I', data, offset + 8)
+        offset += length
+    if table is None:
+        raise ValueError('Bootstrap kernel has no symbol table')
+    symoff, count, stroff, strsize = table
+    if symoff + count * 16 > len(data) or stroff + strsize > len(data):
+        raise ValueError('Bootstrap symbols outside file')
+    names = set()
+    for index in range(count):
+        strx, kind, section, desc, value = struct.unpack_from('<IBBHQ', data, symoff + index * 16)
+        if kind & 0xe0 or not kind & 0x11 or kind & 0x0e not in (0x02, 0x0e):
+            continue
+        if strx >= strsize:
+            raise ValueError('Bootstrap symbol string outside table')
+        end = data.find(b'\0', stroff + strx, stroff + strsize)
+        if end < 0:
+            raise ValueError('Unterminated bootstrap symbol')
+        names.add(data[stroff + strx:end].decode())
+    return names
 
 ROOT = Path(__file__).resolve().parents[1]
 c_recipe = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bsd_init.o.json').read_text().strip().rstrip(','))
@@ -113,10 +148,13 @@ resolved = set(defined)
 for provider in providers:
     if not provider.is_file():
         sys.exit('USB link provider missing: %s' % provider)
-    output = subprocess.run(['xcrun', 'nm', '-gP', str(provider)], capture_output=True,
-                            text=True, check=True).stdout
-    resolved.update(row[0] for line in output.splitlines()
-                    if len(row := line.split()) > 1 and row[1] in 'TSDBCA')
+    if provider == bootstrap:
+        resolved.update(kernel_definitions(provider.read_bytes()))
+    else:
+        output = subprocess.run(['xcrun', 'nm', '-gP', str(provider)], capture_output=True,
+                                text=True, check=True).stdout
+        resolved.update(row[0] for line in output.splitlines()
+                        if len(row := line.split()) > 1 and row[1] in 'TSDBCA')
 unresolved = sorted(undefined - resolved)
 (out / 'link-closure.json').write_text(json.dumps({
     'undefined_imports': len(undefined), 'unresolved': unresolved,

@@ -1,9 +1,10 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-11-30 17:34 GMT+8",
-  "headline": "run-7在提前USB预检拦住SDK选择错误；已显式绑定iPhoneOS SDK，本地回归重验通过待推送",
-  "blocker": "run-6/46382459874 source f19cfce失败于archive-06：生成的C函数定义省略参数名（C23扩展），USB编译尚未执行、无候选内核。本地完整编译还发现6种诊断结构体未定义和GPU行数组尺寸不一致，现已修复并ARM64严格编译通过。另确认旧USB只由未启用的UFS启动，现已补IOKit就绪后的独立入口、缺符号闭包及最终USB内核候选门禁。run-7/46391020198失败在新增提前预检：xcrun默认MacOSX sysroot与iPhone目标冲突，正在显式给ARM64目标选iPhoneOS SDK（主机测试仍macOS）。最终内核链接及设备USB枚举/日志均仍未验证；AMFI阻塞未修。",
+  "updated": "2026-11-30 17:54 GMT+8",
+  "headline": "run-8已过Apple预检/完整C占位/USB两对象编译；真实3个私有符号被闭包误报，现已修正并本地验证待推送",
+  "blocker": "run-8/46391959407 source17036fa：Apple环境USB预检passed、archive-06严格C编译PASS、archive-07 USB2对象archive成功。失败在新增闭包仅nm -g漏内核私有N_PEXT：UBSan_mul/initproc/nprocs。原始8796符号表三者全有真实N_PEXT定义(type1e)，已改解析真实LC_SYMTAB保留external/private、拒绝static/debug/undefined并本地正负验证，未加假stub。最终内核链接/候选及设备USB枚举仍未验证；AMFI另未修。",
+
   "identity": {
     "设备": "Motorola Edge S / NIO",
     "系统": "iPhone X · 16.5 / 20F66",
@@ -14,10 +15,10 @@
     "传输": "沿用原SSH认证",
     "手机状态": "17:21 ADB在线 · ZY22DC5C7D · 无CDC调试口；本轮未启动新内核/未写分区",
     "实机结论": "首次真机取证：8796内核跑到XNU(UEFI/DarwinBoot/nio探测/AMFI)，console blob真屏出日志；未进桌面，卡AMFI mix-n-match。USB日志因内核缺UsbDebug组件不可用。",
-    "新库源码": "2dda178f0422c7e80a35b910a55821074ea4f037 · 原SSH远端一致",
+    "新库源码": "17036fa9e5592f5c60a4606c7de24be2009e9129 · 原SSH远端一致",
     "内核CI": "run-3 · 46363516474 · 24fca14f… · 56455168B",
     "种子CI": "run-1 · 46363516380 · c06e16f2… · 2048MiB",
-    "结果分支": "run-7/46391020198已SSH取回；提前预检sysroot错误，无候选内核"
+    "结果分支": "run-8/46391959407完整日志已SSH取回；USB编译PASS但闭包误报，无候选内核"
   },
   "phases": [
     {
@@ -53,9 +54,10 @@
       "id": "ci",
       "name": "优先打通USB：严格本地验证→唯一CI→上机读日志",
       "status": "current",
-      "description": "run-3基础内核曾成功但无USB。run-5 USB编译通过后链接缺113诊断符号；run-6新增占位代码C编译失败。现已对完整实际源修正C原型/6结构布局/GPU数组，并解耦UFS启动依赖；3个ARM64对象、163消费端声明、15回退输出与启动失败重试/幂等主机执行通过。尚待新CI最终链接及USB实际枚举。",
+      "description": "run-8真日志：Apple提前预检全过，LinkStubs严格编译通过/8必需符号齐，USB两对象archive成功。闭包漏3个真实N_PEXT被误拦；已用原始8796内核确认并修parser，不做假定义。最终链接与设备枚举仍待下一轮，旧113缺失已在真实ARM64.o逐项113/113覆盖。",
+
       "evidence": "本地70/70补丁按序应用、256hunk；运行验收未通过，不冒充USB已可用",
-      "url": "https://github.com/18178786617/unixnu-nio-16.5/actions/runs/46391020198"
+      "url": "https://github.com/18178786617/unixnu-nio-16.5/actions/runs/46391959407"
     },
     {
       "id": "memory",
@@ -265,6 +267,14 @@
     {
       "time": "17:34",
       "text": "SSH取回run-7/46391020198真实错误：新预检xcrun默认MacOSX sysroot与iPhone目标冲突，完整XNU未开始、无候选。已改ARM64路径显式xcrun --sdk iphoneos --show-sdk-path并传-isysroot；主机运行测试保留本机SDK。本地完整实际源回归重验通过，准备推一次SDK整改。"
+    },
+    {
+      "time": "17:36",
+      "text": "SDK修复17036fa经原SSH推main且远端SHA一致。下轮结果尚未发布，尚不声称预检或内核编译已通过；未重复重跑旧构建。"
+    },
+    {
+      "time": "17:54",
+      "text": "run-8完整日志已SSH取回：Apple提前预检passed、LinkStubs -Werror编译通过、USB2对象archive成功。新增闭包仅nm -g漏___ubsan_handle_mul_overflow_minimal/_initproc/_nprocs；原始8796符号type1e真实N_PEXT定义全有，非缺实现。已修LC_SYMTAB parser并验private接受/static/debug/undefined拒绝，未加stub；本地实际源全回归通过，准备推下一轮。"
     }
   ]
 }
