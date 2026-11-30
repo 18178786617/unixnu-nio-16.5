@@ -121,12 +121,13 @@ def main():
             'e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5' and
             pin['closure_shift'] == '-0x1000000' and pin['slot_count'] == 190,
             'unexpected 20F66 prelink storage pin')
-    require(pin['vtable'] == '0xfffffff006c76bc8' and
-            pin['metaclass'] == '0xfffffff007a051d0' and
-            pin['metaclass_pointer'] == '0xfffffff006c74568' and
-            pin['protected_constructor'] == '0xfffffff0055df5dc' and
-            pin['base_destructor'] == '0xfffffff0055eaa64',
-            'storage pin addresses changed from the measured donor values')
+    require(pin.get('kernel_text_shift') == '0x78000' and
+            pin['vtable'] == '0xfffffff005c76bc8' and
+            pin['metaclass'] == '0xfffffff006a051d0' and
+            pin['metaclass_pointer'] == '0xfffffff005c74568' and
+            pin['protected_constructor'] == '0xfffffff0045df5dc' and
+            pin['base_destructor'] == '0xfffffff0045eaa64',
+            'storage pin addresses changed from the rebased 20F66 values')
     slots = [int(value, 16) for value in pin['slots']]
     require(len(slots) == 190 and
             [i for i, value in enumerate(slots) if value == 0] == pin['pure_virtual_slots'],

@@ -132,7 +132,8 @@ def vtable_names(object_path):
 def validate_pin(pin):
     if pin.get('kext') != 'com.apple.iokit.IOStorageFamily' or \
             pin.get('kernelcache_sha256') != DONOR_SHA256 or \
-            pin.get('slot_count') != SLOTS or pin.get('closure_shift') != '-0x1000000':
+            pin.get('slot_count') != SLOTS or pin.get('closure_shift') != '-0x1000000' or \
+            pin.get('kernel_text_shift') != '0x78000':
         raise SystemExit('NioUfs: unexpected 20F66 storage prelink pin')
     slots = [int(value, 16) for value in pin['slots']]
     if len(slots) != SLOTS:
