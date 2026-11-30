@@ -1,0 +1,34 @@
+Undefined symbols for architecture arm64:
+  "IOBlockStorageDevice::requestIdle()", referenced from:
+  "IOBlockStorageDevice::setProperties(OSObject*)", referenced from:
+  "IOBlockStorageDevice::doGetProvisionStatus(unsigned long long, unsigned long long, unsigned int*, IOBlockStorageProvisionDeviceExtent*, unsigned long long)", referenced from:
+  "IOBlockStorageDevice::doUnmap(IOBlockStorageDeviceExtent*, unsigned int, unsigned int)", referenced from:
+  "IOBlockStorageDevice::getProperty(OSSymbol const*) const", referenced from:
+ld: symbol(s) not found for architecture arm64
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+build-xnu-4k-baseline.sh: line 829: make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64 MACHINE_CONFIGS=BCM2837 KERNEL_CONFIGS=DEVELOPMENT ARCH_STRING_FOR_CURRENT_MACHINE_CONFIG="$XNU_ARCH_STRING" LARGE_MEMORY_DEFINE=-UARM_LARGE_MEMORY ARM64_LINK_ADDR=0xfffffff007004000 ARM64_PLKSEG_ADDR=0xfffffff004004000 DEPLOYMENT_TARGET_FLAGS="-miphoneos-version-min=$IOS_VERSION -DXNU_TARGET_OS_IOS" DEPLOYMENT_LINKER_FLAGS="-Wl,-ios_version_min,$IOS_VERSION" RC_DARWIN_KERNEL_VERSION="$XNU_DARWIN" RC_ProjectSourceVersion="$XNU_VERSION" BUILD_LTO=0 BOUND_CHECKS=0 BUILD_WERROR="${XNU_BUILD_WERROR:-0}" MAKEJOBS=-j"${JOBS:-4}" CFLAGS_EXTRA="$EXTRA_CFLAGS" "${EXTRA_MAKE_ARGS[@]}" ${XNU_HOST_MAKE_ARGS[@]+"${XNU_HOST_MAKE_ARGS[@]}"} OBJROOT="$ROOT/build/xnu/ios-obj" SYMROOT="$ROOT/build/xnu/ios-sym" DSTROOT="$ROOT/build/xnu/ios-dst" failed
+unixnu: bash failed (2); full log: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/logs/kernel.log
+e _CASSERT(x)    417 |         _CAS   _Static_SERT((__assert(x, "builtin_offcompile-timsetof(struce assertiont __packet_ failed")
+e  426 assertion  | __failed")
+       assertio| ^n failed")
+   65 | #define _CASSERT(x)     _Static_assert(x, "compile-time assertion failed")
+t   65 | #ime assedefinertion  _CASSfailed")
+In file included from /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/bsd/skywalk/os_skywalk_private.h:failed"308:
+RT(x)     _Static_ass  483 | __pert(x, "compile-time assertacket_setion failed")
+ "compile-time/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/bsd/arm/_types.h:59:33 assertion failed")
+_assert(x, "compdile-time assertion ef __dar/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/EXPORT_HDRS/bsd/skywalk/packet_common.h:897:failed")
+, "compile-ti  972ef lonme asg    sertion failed")
+type   65 | #defdeine _CASSERf T(x)     _Static_as__sert(x,in "compile-tt3ime assertion failed")
+   _Static_asser,t(x, "compile-time /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/bsd/sys/_types.ha ssertion failed")
+f()   ui    _Statnt16_t)ic_assert(x, "compile674 | s-time assertiontru failed"));)
+), cons   65 | #define _CASSERT(x)     _Static_assert(x, "compile-time assertion failed")
+In file included from /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/bsd/skywalk/os_skywalk_private.h failed")
+CASSERT(x)     _Static_assert(x, "__sicom 1424 | __pile-time assertion failed")
+ 1597 | _ompile-time_packet_get_tx_completion_data(const uint64_t  assertion failed")
+atus(con   65st uint | #64_tde ph, kefine _CASSERT(x)     _Static_assert(x, "compile-time assertion failed")
+/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/EXPORT_HDRS/bsd/skywalk/packet_common.h:1626assertion failed")
+ 1723 | __pafailed")
+"compile-time ass_u __siertion failed")
+on failed")
+ assertion failed")
