@@ -1953,8 +1953,13 @@ extern "C" void native_usb_debug_probe(void) {
     static int started = 0;
     if (__atomic_exchange_n(&started, 1, __ATOMIC_ACQ_REL)) return;
     thread_t th = nullptr;
-    if (kernel_thread_start(usbDebugThread, nullptr, &th) == KERN_SUCCESS && th) {
-        IOLog("NIOUSB probe started\n");
+    const kern_return_t rc = kernel_thread_start(usbDebugThread, nullptr, &th);
+    // Keep the exact "NIOUSB probe enable=" descriptor: check-ios16-target.py
+    // requires this marker in the linked kernel (verified by run18). ba1509c's
+    // full-driver port replaced it with "NIOUSB probe started" and made the
+    // candidate audit fail with exit 2 on run26/run27. Restore the marker.
+    IOLog("NIOUSB probe enable=%u thread_rc=%d thread=%p\n", enable, (int)rc, th);
+    if (rc == KERN_SUCCESS && th) {
         thread_deallocate(th);
     } else {
         __atomic_store_n(&started, 0, __ATOMIC_RELEASE);
