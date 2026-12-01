@@ -1,0 +1,2 @@
+unixnu: XNU patch /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/patches/xnu-8796/nio-skip-the-armcpu-probe-and-publish-the-cpu-count.patch: git failed (1): error: patch failed: iokit/Kernel/IOService.cpp:4568
+error: iokit/Kernel/IOService.cpp: patch does not apply
