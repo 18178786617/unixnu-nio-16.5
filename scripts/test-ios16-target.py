@@ -69,6 +69,45 @@ def candidate_controls(audit, framework, refused):
                 raise AssertionError('Control was incorrectly accepted: ' + name)
 
 
+def matching_controls(audit, framework, refused):
+    """R46: reject a linked driver whose builtin IOClass is a directory name."""
+    sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
+    import native_prelink as np
+    base = 0xfffffff007000000
+    table = ("({'IOClass'=NativeUfs;'IOProviderClass'=IOPlatformDevice;},"
+             "{'IOClass'=NativeUfs;'IOProviderClass'=IOPlatformExpertDevice;"
+             "'IOMatchCategory'=NativeUfsRoot;})")
+    symbols = {'_gIOKernelConfigTables': base + 0x1180,
+               '__ZN9NativeUfs10gMetaClassE': base + 0x1160,
+               '__ZN9NativeUfsC1Ev': base + 0x1120,
+               '__ZN9NativeUfs5probeEP9IOServicePi': base + 0x1140}
+
+    def fixture(text):
+        data = bytearray(synthetic_kernel('fixture'))
+        struct.pack_into('<Q', data, 0x1180, base + 0x1200)
+        encoded = text.encode('ascii') + b'\0'
+        data[0x1200:0x1200 + len(encoded)] = encoded
+        return bytes(data)
+
+    data = fixture(table)
+    result = audit.inspect_ufs_matching(data, np.macho(data), symbols, np)
+    if result['registered_class'] != 'NativeUfs' or len(result['personalities']) != 2:
+        raise AssertionError('Valid linked UFS personalities were not accepted')
+    for label, text, exports in (
+        ('R46 nonexistent NioUfs IOClass', table.replace('NativeUfs', 'NioUfs'), symbols),
+        ('UFS root category missing', table.replace("'IOMatchCategory'=NativeUfsRoot;", ''), symbols),
+        ('UFS provider mismatch', table.replace('IOPlatformExpertDevice', 'IOResources'), symbols),
+        ('UFS class not linked', table, {k: v for k, v in symbols.items() if 'gMetaClass' not in k}),
+    ):
+        data = fixture(text)
+        try:
+            audit.inspect_ufs_matching(data, np.macho(data), exports, np)
+        except ValueError:
+            refused.append(label)
+        else:
+            raise AssertionError('Invalid UFS matching accepted: ' + label)
+
+
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
@@ -143,6 +182,7 @@ def main():
         raise AssertionError('Deployment guard did not fail closed: ' + result.stderr)
     refused.append('source-only deployment')
     candidate_controls(audit, args.framework, refused)
+    matching_controls(audit, args.framework, refused)
     if args.armcpu:
         adapter = load('armcpu_adapter', DEVICE / 'scripts/build-nio-armcpu.py')
         original = args.armcpu.read_text()

@@ -37,19 +37,19 @@ index 0dc07de..a556094 100644
 +    "     'IOProbeScore'    = 1000:32;"
 +    "   }"
 +#endif
-+// nio: this board's UFS driver is drivers/NioUfs and its IOKit class is
-+// NioUfs (its Info.plist declares IOClass = NioUfs). The upstream personality
-+// names the sheng class NativeUfs. A mismatch here means the driver is never
-+// matched to the platform device, so the names follow the board's own driver.
++// drivers/NioUfs is the component path, not the C++ IOKit class name.
++// NioUfs.cpp registers NativeUfs with OSDefineMetaClassAndStructors, as in
++// the working 892 kernel. Both built-in personalities must use that class;
++// naming the nonexistent NioUfs class leaves the driver with zero probes.
 +#if defined(XNU_NATIVE_UFS) && XNU_NATIVE_UFS
 +    "   ,{"
-+    "     'IOClass'         = NioUfs;"
++    "     'IOClass'         = NativeUfs;"
 +    "     'IOProviderClass' = IOPlatformDevice;"
 +    "     'IOProbeScore'    = 1000:32;"
 +    "   }"
 +    "   ,{"
-+    "     'IOClass'         = NioUfs;"
-+    "     'IOMatchCategory' = NioUfsRoot;"
++    "     'IOClass'         = NativeUfs;"
++    "     'IOMatchCategory' = NativeUfsRoot;"
 +    "     'IOProviderClass' = IOPlatformExpertDevice;"
 +    "     'IOProbeScore'    = 500:32;"
 +    "   }"

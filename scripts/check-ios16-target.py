@@ -7,6 +7,7 @@ import importlib.util
 import json
 from pathlib import Path
 import plistlib
+import re
 import struct
 import subprocess
 import sys
@@ -212,6 +213,37 @@ def inspect_inputs(directory, config, verify_large):
     return {'manifest_sha256': hashlib.sha256(raw).hexdigest(), 'components': result}
 
 
+def inspect_ufs_matching(data, image, symbols, np):
+    """Read the actual linked table, not source strings or an archive plan."""
+    for name in ('_gIOKernelConfigTables', '__ZN9NativeUfs10gMetaClassE',
+                 '__ZN9NativeUfsC1Ev', '__ZN9NativeUfs5probeEP9IOServicePi'):
+        require(name in symbols, 'UFS matching missing registered class/table symbol: ' + name)
+    pointer_at = np.backed_offset(image['segments'], symbols['_gIOKernelConfigTables'], 8, len(data))
+    address = struct.unpack_from('<Q', data, pointer_at)[0]
+    table_at = np.backed_offset(image['segments'], address, 1, len(data))
+    end = data.find(b'\0', table_at, min(len(data), table_at + 65536))
+    require(end > table_at, 'UFS builtin matching table is not a bounded C string')
+    np.backed_offset(image['segments'], address, end - table_at + 1, len(data))
+    table = data[table_at:end].decode('ascii')
+    rows = []
+    for body in re.findall(r'\{([^{}]*)\}', table):
+        klass = re.search(r"'IOClass'\s*=\s*(\w+)\s*;", body)
+        if klass and klass.group(1) in ('NativeUfs', 'NioUfs'):
+            require(klass.group(1) == 'NativeUfs',
+                    'UFS builtin IOClass names nonexistent NioUfs; the linked C++ class is NativeUfs')
+            provider = re.search(r"'IOProviderClass'\s*=\s*(\w+)\s*;", body)
+            category = re.search(r"'IOMatchCategory'\s*=\s*(\w+)\s*;", body)
+            require(provider is not None, 'UFS builtin personality has no provider')
+            rows.append({'class': klass.group(1), 'provider': provider.group(1),
+                         'category': category.group(1) if category else None})
+    require(len(rows) == 2 and sorted(row['provider'] for row in rows) ==
+            ['IOPlatformDevice', 'IOPlatformExpertDevice'], 'Expected both real UFS platform/root personalities')
+    root = next(row for row in rows if row['provider'] == 'IOPlatformExpertDevice')
+    require(root['category'] == 'NativeUfsRoot', 'UFS root must have an independent matching category')
+    return {'table_address': hex(address), 'registered_class': 'NativeUfs',
+            'personalities': rows, 'runtime_qualified': False}
+
+
 def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
     data = path.read_bytes()
     require(struct.unpack_from('<4I', data) == (0xfeedfacf, 0x100000c, 0, 2), 'Candidate is not arm64 MH_EXECUTE')
@@ -233,7 +265,9 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             require(name in symbols, 'USB candidate missing linked symbol: ' + name)
         for marker in (b'NIOUSB InitIOKit hook', b'NIOUSB probe enable=', b'j716f-usb', b'J716FDBG01'):
             require(marker in data, 'USB candidate missing code/descriptor: ' + marker.decode())
+    matching_report = None
     if require_ufs:
+        matching_report = inspect_ufs_matching(data, image, symbols, np)
         for name in ('_native_ufs_probe_calls', '_native_ufs_root_step', '_native_ufs_store_read',
                      '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService'):
             require(name in symbols, 'UFS candidate missing linked symbol: ' + name)
@@ -244,7 +278,8 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             require(old.encode() not in data, '21H461 root UUID leaked into UFS candidate: ' + old)
     return {'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data), 'version_symbol': version,
             'sparse_prelink_marker': 1, 'usb_linkage_checked': require_usb,
-            'ufs_linkage_checked': require_ufs, 'runtime_qualified': False}
+            'ufs_linkage_checked': require_ufs, 'ufs_matching': matching_report,
+            'runtime_qualified': False}
 
 
 def main(argv=None):

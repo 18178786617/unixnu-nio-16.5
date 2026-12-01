@@ -4,6 +4,8 @@ import ast
 import hashlib
 import json
 from pathlib import Path
+import plistlib
+import re
 import tomllib
 
 DEVICE = Path(__file__).resolve().parents[1]
@@ -69,6 +71,26 @@ def main():
     require('ml_set_max_cpus(' not in observer and 'nio_dc_puts' not in observer,
             'observer must not fake CPU readiness or reference historical private console helpers')
     driver = (DEVICE / 'drivers/NioUfs/NioUfs.cpp').read_text()
+    # R46: the directory/bundle is NioUfs, but the compiled OSMetaClass is
+    # NativeUfs. A linked archive is useless if IOKit tries to allocate a
+    # nonexistent class; the working 892 kernel names NativeUfs in both rows.
+    classes = re.findall(r'OSDefineMetaClassAndStructors\s*\(\s*(\w+)\s*,\s*IOService\s*\)', driver)
+    require(classes == ['NativeUfs'], 'unexpected UFS registered service class')
+    personality = (patches / 'native-aes-personality.patch').read_text()
+    ufs = personality.split('+#if defined(XNU_NATIVE_UFS) && XNU_NATIVE_UFS', 1)[1].split('+#endif', 1)[0]
+    require(re.findall(r"'IOClass'\s*=\s*(\w+);", ufs) == classes * 2,
+            'UFS builtin IOClass does not name the actual C++ service class')
+    require(re.findall(r"'IOProviderClass'\s*=\s*(\w+);", ufs) ==
+            ['IOPlatformDevice', 'IOPlatformExpertDevice'] and
+            "'IOMatchCategory' = NativeUfsRoot;" in ufs,
+            'UFS platform/root personalities or root matching category changed')
+    info = plistlib.loads((DEVICE / 'drivers/NioUfs/Info.plist').read_bytes())['IOKitPersonalities']
+    require(len(info) == 2 and all(row['IOClass'] == classes[0] for row in info.values()),
+            'UFS plist IOClass differs from the actual C++ service class')
+    require(sorted(row['IOProviderClass'] for row in info.values()) ==
+            ['IOPlatformDevice', 'IOPlatformExpertDevice'] and
+            info['NioUfsRoot'].get('IOMatchCategory') == 'NativeUfsRoot',
+            'UFS plist lost its independent root match category')
     for value in (OS_UUID, SYSTEMOS_UUID, 'NIO_UFS_USERDATA_LUN'):
         require(value in driver, 'UFS source lost: ' + value)
     # j716f_skip_setup_plist() is compiled on every target and consumes the
