@@ -227,11 +227,13 @@ jobs:
         run: |
           set -euo pipefail
           python3 device/scripts/publish-ci-result.py --stage result
-      # Keep the bootable kernel separate from diagnostics. Publishing the
-      # whole ci-result directory put kernel.macho, the 15 MB candidate audit
-      # and the 24 MB logs tarball in one download; that made a kernel-only
-      # phone round wait for 30+ MB. The immutable SSH result branch still
-      # carries the complete record, but the Actions downloads are split.
+      # This CI builds the bare kernel only. It never packages a bootable
+      # image (dmg / full img): image packing stays local on the phone rig.
+      # Actions artifacts are kept small enough to fetch in about a minute
+      # even on a failed run: one kernel artifact (~10 MB compressed) and one
+      # tiny text-diagnostics artifact. Large diagnostics (candidate-audit,
+      # logs.tar.gz / kernel.log) stay EXCLUSIVELY on the immutable SSH
+      # ci-results branch and are fetched as single raw files when needed.
       - name: Upload the kernel only
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -242,7 +244,7 @@ jobs:
             result/ci-result/SHA256SUMS
           if-no-files-found: warn
           retention-days: 7
-      - name: Upload the logs only
+      - name: Upload the small text diagnostics only
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -252,7 +254,5 @@ jobs:
             result/ci-result/first-error.txt
             result/ci-result/summary.txt
             result/ci-result/inputs.json
-            result/ci-result/candidate-audit.json
-            result/ci-result/logs.tar.gz
           if-no-files-found: warn
           retention-days: 7

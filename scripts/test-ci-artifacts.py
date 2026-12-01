@@ -39,11 +39,15 @@ for name, paths in uploads:
             if unwanted in paths:
                 errors.append(f'kernel artifact must not contain {unwanted}')
     elif name == 'nio-kernel-logs':
-        for wanted in ('build-console.log', 'first-error.txt', 'logs.tar.gz'):
+        for wanted in ('build-console.log', 'first-error.txt', 'summary.txt', 'inputs.json'):
             if wanted not in paths:
                 errors.append(f'logs artifact does not contain {wanted}')
-        if 'kernel.macho' in paths:
-            errors.append('logs artifact must not contain kernel.macho')
+        # Even a failed run must be downloadable in about a minute. The old
+        # 15 MB audit plus 29 MB logs.tar.gz made this artifact 27.8 MiB.
+        for unwanted in ('logs.tar.gz', 'candidate-audit.json', 'kernel.macho',
+                         'kernel.log', 'compile-errors.log'):
+            if unwanted in paths:
+                errors.append(f'logs artifact must not contain {unwanted}')
 
 if 'type: string' not in text or "default: ''" not in text:
     errors.append('workflow_dispatch runner must be a blank string like the proven repo')
@@ -55,6 +59,10 @@ for forbidden in ('.dmg', 'fullimg', 'release:') :
     if forbidden in text.lower():
         errors.append(f'workflow must not contain a full-image packaging branch: {forbidden}')
 
+collect = (ROOT / 'scripts/collect-ci-result.py').read_text(encoding='utf-8')
+if "'logs.tar.gz'" not in collect:
+    errors.append('SSH result branch lost its complete diagnostic archive')
+
 publish = PUBLISH.read_text(encoding='utf-8')
 if "'ci-result'" not in publish or 'refs/heads/ci-results/run-' not in publish:
     errors.append('complete immutable result branch publication was removed')
@@ -64,6 +72,7 @@ if errors:
         print('FAIL: ' + error, file=sys.stderr)
     sys.exit(1)
 
+print('CI kernel-only PASS: no dmg/full-image packaging step')
 print('CI artifact split PASS: nio-kernel (kernel.macho + SHA256SUMS)')
-print('CI artifact split PASS: nio-kernel-logs (console, first error, audit, logs)')
-print('Complete result branch publication PASS')
+print('CI artifact split PASS: nio-kernel-logs (4 small text files only)')
+print('SSH immutable full diagnostics PASS (single-file raw fetch)')
