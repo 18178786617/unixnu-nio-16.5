@@ -1,0 +1,30 @@
+pref com.apple.migration ['DMUserDataDisposition', 'LastSystemVersion']
+pref com.apple.springboard ['BKNoWatchdogs', 'FBLaunchWatchdogExceptions', 'MCForceShowCloudConfigurationUI', 'SBDisableAutoDim', 'SBDisableIdleSleep', 'SBDontDimOrLockOnAC']
+pref com.apple.purplebuddy ['SetupDone', 'SetupFinishedAllSteps', 'SetupVersion', 'daemonizeNeedsToRun']
+pref com.apple.purplebuddy.notbackedup ['ShouldRunDiagnosticsMiniBuddy', 'ShouldRunHSA2MiniBuddy', 'ShouldRunKeychainSyncMiniBuddy', 'ShouldRunMesaMiniBuddy', 'ShouldRunPaymentMiniBuddy', 'ShouldRunStandardMiniBuddy', 'SilentICDPUpgrade']
+pref com.apple.managedconfiguration.notbackedup ['LockdownActivationIndicatesCloudConfigurationAvailable']
+mkdir containers/Bundle
+mkdir containers/Data/System
+mkdir containers/Shared/SystemGroup
+mkdir containers/Temp
+"disk4" ejected.
+{
+  "base_sha256": "cdff4699e084bc378c7257abd5c96a8144ab683da89e4fb7fe8587fb340e0994",
+  "output": {
+    "bytes": 2147483648,
+    "sha256": "3478e481b45d1107d8390692eda3b815d43ded1e7b334c68e7be1916f074992a",
+    "encoded_bytes": 1204352,
+    "encoded_sha256": "dc11194ac6b84a08bad1b12e9e4034e3199f616acc61a721c1e8d2e2c951fc64",
+    "packed": true
+  },
+  "preferences": [
+    "com.apple.migration",
+    "com.apple.springboard",
+    "com.apple.purplebuddy",
+    "com.apple.purplebuddy.notbackedup",
+    "com.apple.managedconfiguration.notbackedup"
+  ],
+  "no_auto_dim": true,
+  "build": "20F66",
+  "source": "github.com/dipa-studio/ios-sweet tools/sweet-root-tweaks.py"
+}

@@ -1,0 +1,17 @@
+{
+  "repository": "18178786617/unixnu-nio-16.5",
+  "source": "4c7c02db2e4223fbeaabe8f679cb18b6a73dbc45",
+  "run_id": "46769078460",
+  "run_number": "2",
+  "run_attempt": "1",
+  "profile": "ios-16.5-20F66",
+  "build": "20F66",
+  "architecture": "arm64",
+  "size_mib": 2048,
+  "seed_sha256": "3478e481b45d1107d8390692eda3b815d43ded1e7b334c68e7be1916f074992a",
+  "seed_bytes": 1204352,
+  "skip_setup_build": "20F66",
+  "old_21h461_seed_reused": false,
+  "runtime_qualified": false,
+  "phone_changed": false
+}

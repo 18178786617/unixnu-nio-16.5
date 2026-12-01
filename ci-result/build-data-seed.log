@@ -1,0 +1,42 @@
+build-data-seed: checking /Users/runner/work/_temp/os-mount is an iPhone OS 16.5/20F66 volume
+build-data-seed: private/var holds 589907 bytes; the container is 2147483648 bytes
+build-data-seed: creating a 2048 MiB APFS OwnerData volume
+build-data-seed: copying 20F66 private/var into the seed
+"disk4" ejected.
+build-data-seed: packing the seed
+{
+  "profile": "ios-16.5-20F66",
+  "build": "20F66",
+  "version": "16.5",
+  "os_mount": "/Users/runner/work/_temp/os-mount",
+  "os_launchd_sha256": "4c61512d19b9a55a6ddad27e23b88fc5008fbf77d0c0b5e6bdd7c7d90cef3e06",
+  "volume_uuid": "62576B6E-E9EB-42D7-B3FA-0DBE9237930F",
+  "size_mib": 2048,
+  "container_bytes": 2147483648,
+  "files": 36,
+  "file_bytes": 589907,
+  "skipped_dirs": [
+    "staged_system_apps"
+  ],
+  "output": "/Users/runner/work/_temp/nio-data20f66.dbr",
+  "output_sha256": "c1d9bd9773f8af4ee2440a3a5ef3673e84771ba9fc535bfff84424c82dfdf50b",
+  "output_bytes": 970880,
+  "hardware_tested": false,
+  "nio_layout": {
+    "tail_bytes": 12884901888,
+    "root_bytes": 9382658048,
+    "log_reserve_bytes": 1073741824,
+    "guard_bytes": 4194304,
+    "logical_bytes": 2147483648,
+    "store_bytes": 2147553280,
+    "margin_bytes": 276754432,
+    "device_header_verified": false
+  },
+  "deployment_policy": "RAM-only with sheng-data-persist=0; no data-reset",
+  "old_21h461_seed_reused": false,
+  "bytes": 2147483648,
+  "sha256": "cdff4699e084bc378c7257abd5c96a8144ab683da89e4fb7fe8587fb340e0994",
+  "encoded_bytes": 970880,
+  "encoded_sha256": "c1d9bd9773f8af4ee2440a3a5ef3673e84771ba9fc535bfff84424c82dfdf50b",
+  "packed": true
+}
