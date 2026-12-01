@@ -1,4 +1,4 @@
-Skip the ArmCpu probe, publish the CPU count here
+Skip the ArmCpu probe
 
 Rebased onto this series' context.  Logic is the sibling tree's: ArmCpu::probe
 never returns, and kperf_init_early then waits in ml_wait_max_cpus() for a
@@ -20,17 +20,3 @@ diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
 +					}
 +				}
  				newInst = inst->probe( this, &score );
-diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
---- a/osfmk/kern/startup.c
-+++ b/osfmk/kern/startup.c
-@@ -949,6 +949,10 @@
- 	vm_set_restrictions(machine_info.max_cpus);
- 
- 
-+	extern void ml_set_max_cpus(unsigned int);
-+	extern unsigned int ml_get_max_cpu_number(void);
-+	ml_set_max_cpus((unsigned int)(ml_get_max_cpu_number() + 1));
-+	nio_dc_puts("\nnio: CPU count published");
- #if KPERF
- 	kperf_init_early();
- #endif
