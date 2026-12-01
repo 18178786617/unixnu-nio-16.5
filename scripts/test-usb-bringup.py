@@ -66,14 +66,36 @@ def object_closure_controls(namespace, directory):
     return 5
 
 
-def warning_recipe_controls(namespace, zig=None):
+def warning_record_driver(zig, sdk):
+    """Make both MJ generation and direct replay independent of the host SDK."""
+    if zig:
+        return [str(zig), 'clang']
+    if not sdk:
+        raise ValueError('The macOS MJ test requires the explicit iPhoneOS SDK')
+    # xcrun's SDK selection alone is not retained by a direct compiler replay.
+    # Record -isysroot explicitly so the parser and strict probe retain it.
+    return ['xcrun', '--sdk', 'iphoneos', 'clang++', '-isysroot', str(sdk)]
+
+
+def warning_recipe_controls(namespace, zig=None, sdk=None):
     """Replay R54's -MJ spelling without falling back to this host's target."""
     profile = tomllib.loads((DEVICE / 'os-profiles/ios-16.5-20F66/profile.toml').read_text())['os']
     deployment = profile['ios_version']
     triple = profile['arch'] + '-apple-ios' + deployment
     def parse(record):
         return namespace['warning_probe_recipe'](record, triple)
+    actual_sdk = sdk
     sdk = '/recorded/iPhoneOS.sdk'
+    # Windows lacks Xcode: check the exact macOS selection command here too.
+    expected_driver = ['xcrun', '--sdk', 'iphoneos', 'clang++', '-isysroot', sdk]
+    if warning_record_driver(None, sdk) != expected_driver:
+        raise AssertionError('R55 MJ generation lost the explicit iPhoneOS SDK')
+    try:
+        warning_record_driver(None, None)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('MacOS host SDK fallback was accepted')
     accepted = (
         (['-target', triple], ['-isysroot', sdk]),
         (['--target=' + triple], ['-isysroot', sdk]),
@@ -124,18 +146,32 @@ def warning_recipe_controls(namespace, zig=None):
         directory = Path(td)
         source, obj, record_file = directory / 'mj.cpp', directory / 'mj.o', directory / 'mj.json'
         source.write_text('int actual_mj_target;\n', encoding='utf-8')
-        driver = [str(zig), 'clang'] if zig else ['xcrun', 'clang++']
+        driver = warning_record_driver(zig, actual_sdk)
         run([*driver, '-target', triple, '-ffreestanding', '-c', source,
              '-o', obj, '-MJ', record_file])
         record = json.loads(record_file.read_text().strip().rstrip(','))
         compiler, target = parse(record)
         if zig:
             compiler = [str(zig), 'clang', *compiler[1:]]
+        elif compiler[1:] != ['-isysroot', str(actual_sdk)]:
+            raise AssertionError('Actual MJ record lost the explicit iPhoneOS SDK')
         probe_namespace['probe_warning_flags'](compiler, target, ['-Wno-unused-parameter'], td)
         check_arm64(directory / 'warning-probe.o')
+        r55 = subprocess.CompletedProcess([], 1, '',
+            "clang: error: using sysroot for 'MacOSX' but targeting 'iPhone' "
+            "[-Werror,-Wincompatible-sysroot]\n")
+        with mock.patch.object(subprocess, 'run', return_value=r55):
+            try:
+                probe_namespace['probe_warning_flags'](compiler, target, ['-Wno-unused-parameter'], td)
+            except RuntimeError as exc:
+                if r55.stderr not in str(exc):
+                    raise AssertionError('R55 SDK mismatch diagnostic was lost')
+            else:
+                raise AssertionError('An incompatible SDK was silently accepted')
     return {'accepted_record_forms': len(accepted), 'invalid_targets_refused': len(refused),
             'real_mj_record_and_arm64_probe': True,
             'r54_joined_target_replayed': True, 'expected_kernel_target': triple,
+            'macos_mj_iphoneos_sdk_selected': True, 'r55_sdk_mismatch_refused': True,
             'host_target_fallback': False}
 
 
@@ -143,6 +179,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--zig', type=Path, help='Existing Zig compiler for local Windows checks')
     args = parser.parse_args()
+    sdk = None
     if args.zig:
         cc, cxx = [str(args.zig), 'cc'], [str(args.zig), 'c++']
         target = ['-target', 'aarch64-ios']
@@ -156,7 +193,7 @@ def main():
                  and node.name in ('kernel_definitions', 'kernel_object_definitions', 'warning_probe_recipe')]
     namespace = {'struct': struct, 'Path': Path, 'hashlib': hashlib, 're': re}
     exec(compile(ast.Module(body=functions, type_ignores=[]), '<actual-usb-closure>', 'exec'), namespace)
-    warning_controls = warning_recipe_controls(namespace, args.zig)
+    warning_controls = warning_recipe_controls(namespace, args.zig, sdk)
     records = [('_external', 0x0f), ('_private', 0x1e), ('_static', 0x0e),
                ('_debug', 0x24), ('_missing', 0x01)]
     strings = bytearray(b'\0')

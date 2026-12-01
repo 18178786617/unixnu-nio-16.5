@@ -117,6 +117,13 @@ try:
         if ('USB warning probe requires the exact record target' not in text or
                 text.index(archive_log.name) > text.index('kernel-bootstrap.log')):
             errors.append('R54 location-free fatal target refusal hidden by tolerated bootstrap failure')
+        sdk_error = ("clang: error: using sysroot for 'MacOSX' but targeting 'iPhone' "
+                     "[-Werror,-Wincompatible-sysroot]")
+        preflight = Path(directory) / 'usb-preflight.log'
+        preflight.write_text('RuntimeError: Warning probe baseline failed; no option was filtered:\n' +
+                             sdk_error + '\n', encoding='utf-8')
+        if sdk_error not in collector.failure_digest([(preflight, 'ci/usb-preflight.log')]):
+            errors.append('R55 strict SDK mismatch diagnostic disappeared from small failure text')
 except Exception as exc:
     errors.append('diagnostic regression failed: ' + str(exc))
 
