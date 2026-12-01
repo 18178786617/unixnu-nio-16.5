@@ -1,0 +1,29 @@
+--- ci/build-console.log ---
+103: ld: warning: -new_linker is obsolete
+104: ld: warning: search path '/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform' not found
+105: Undefined symbols for architecture arm64:
+106:   "_native_verified_block_root_authorized", referenced from:
+107:       _bsd_init in bsd_init.o
+108: ld: symbol(s) not found for architecture arm64
+109: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+110: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+111: make[2]: *** [build_all] Error 2
+112: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+59023: reason_allo  251 | strucc_buffer ert _wait_ror: %d,queue_li kcdata nk;
+59024:       |        ^
+59025: error: %d, length: %ld)\n",
+59026:       |                                                                                                   ~~~
+59027:       |                                                                                                   %zu
+59028:  1419 |                                     path, reason_error, kcdata_error, fatal_failure_desc_len);
+2863848: ld: warning: -new_linker is obsolete
+2863849: ld: warning: search path '/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform' not found
+2863850: Undefined symbols for architecture arm64:
+2863851:   "_native_verified_block_root_authorized", referenced from:
+2863852:       _bsd_init in bsd_init.o
+2863853: ld: symbol(s) not found for architecture arm64
+2863854: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+2863855: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+2863856: make[2]: *** [build_all] Error 2
+2863857: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
