@@ -7,14 +7,17 @@ count only ArmCpu::start could publish.
 diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
 --- a/iokit/Kernel/IOService.cpp
 +++ b/iokit/Kernel/IOService.cpp
-@@ -4570,1 +4570,9 @@
-+				if (symbol && !strcmp(symbol->getCStringNoCopy(), "ArmCpu")) {
-+					nio_u_mark("\nSKIP ArmCpu probe");
-+					nio_match_waypoint = 5;
-+					inst->detach( this );
-+					nio_u_mark("\nD1");
-+					nio_u_mark("\nD2");
-+					continue;
+@@ -4570,1 +4570,12 @@
++				{
++					const char *nio_cn = symbol ? symbol->getCStringNoCopy() : 0;
++					if (nio_cn && nio_cn[0]=='A' && nio_cn[1]=='r' && nio_cn[2]=='m' &&
++					    nio_cn[3]=='C' && nio_cn[4]=='p' && nio_cn[5]=='u' && nio_cn[6]==0) {
++						/* ArmCpu::probe never returns; its start() waits on a GIC
++						 * topology this loader does not provide.  Decline it here so
++						 * the boot thread can leave matching. */
++						inst->detach( this );
++						continue;
++					}
 +				}
  				newInst = inst->probe( this, &score );
 diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
