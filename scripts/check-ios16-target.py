@@ -57,8 +57,14 @@ def inspect_config(config, switches):
             'component:ArmDTPlatform', 'component:ArmCpu', 'build-libpthread-kernel.py',
             'build-nio-ufs.py', 'build-link-stubs.py', 'build-usb-debug.py'], 'Unexpected archive plan')
     require(not config.get('root') and
-            config['payload']['adt'].get('root_match_volume_uuid') == UFS_OS_UUID and
-            not config['kernel']['prelink'].get('early_security_init'), 'Old root UUID or security address leaked')
+            config['payload']['adt'].get('root_match_volume_uuid') == UFS_OS_UUID, 'Old root UUID leaked')
+    require(config['kernel']['prelink'].get('early_security_init') ==
+            'com.apple.driver.AppleMobileFileIntegrity=0xfffffff005707320',
+            'R57 requires the measured original20F66 AMFI initializer, never an old/header address')
+    chosen = config['adt']['chosen']['u32']
+    require(chosen.get('mix-n-match-prevention-status') == 0 and
+            chosen.get('effective-security-mode-ap') == chosen.get('certificate-security-mode') == 1,
+            'Missing or conflicting measured20F66 Image4 /chosen inputs')
     require(config['adt']['root']['string']['model'] == 'iPhone10,3' and
             config['adt']['product']['string']['artwork-device-idiom'] == 'phone', 'Wrong phone ADT identity')
     require(switches.get('XNU_NATIVE_UFS') is True, 'Board UFS transport not enabled for this stage')
@@ -287,7 +293,8 @@ def inspect_donor(data, config, framework):
     symbols = {name: address for address, names in np.exports(data, image).items() for name in names}
     pin = json.loads((DEVICE / 'scripts/prelink-storage-bindings-20F66.json').read_text())
     storage = inspect_storage_class(data, image, symbols, np, pin, donor=True)
-    return {'storage_class_identity': storage, 'sha256': DONOR, 'architecture': 'arm64', 'format': 'MH_EXECUTE', 'bytes': len(data),
+    security = inspect_security_registration(data, image, np, donor=True)
+    return {'security_registration': security, 'storage_class_identity': storage, 'sha256': DONOR, 'architecture': 'arm64', 'format': 'MH_EXECUTE', 'bytes': len(data),
             'selected_roots': len(config['kernel']['prelink']['roots']), 'libm_pool_verified': True,
             'hid_event_driver': 'codeless-personality-bundle',
             'families': {name: entries[name].get('CFBundleVersion') for name in (
@@ -352,6 +359,87 @@ def inspect_ufs_matching(data, image, symbols, np):
     require(root['category'] == 'NativeUfsRoot', 'UFS root must have an independent matching category')
     return {'table_address': hex(address), 'registered_class': 'NativeUfs',
             'personalities': rows, 'runtime_qualified': False}
+
+
+def inspect_security_registration(data, image, np, *, donor=False):
+    """Verify unchanged20F66 registration code, metadata and real import bindings.
+
+    This is static provider qualification only. The USB security/trust stages
+    must still prove that these routines actually returned on this phone.
+    """
+    shift = 0 if donor else -0x1000000
+    info = next(s for s in image['segments'] if s['name'] == '__PRELINK_INFO')
+    at = np.backed_offset(image['segments'], info['va'], info['filesize'], len(data))
+    entries = {e['CFBundleIdentifier']: e for e in
+               np.unserialize_xml(data[at:at + info['filesize']])['_PrelinkInfoDictionary']}
+    symbols = {name: address for address, names in np.exports(data, image).items() for name in names}
+
+    def read(address, size):
+        offset = np.backed_offset(image['segments'], address, size, len(data))
+        return data[offset:offset + size]
+
+    def pointer(address):
+        return struct.unpack('<Q', read(address, 8))[0]
+
+    def import_target(address):
+        first, second, third = struct.unpack('<3I', read(address, 12))
+        require(first & 0x9f00001f == 0x90000010 and
+                second & 0xffc003ff == 0xf9400210 and third == 0xd61f0200,
+                'Security registration import is not the original ARM64 stub')
+        imm = ((first >> 29) & 3) | (((first >> 5) & 0x7ffff) << 2)
+        if imm & (1 << 20):
+            imm -= 1 << 21
+        got = (address & ~4095) + (imm << 12) + ((second >> 10) & 0xfff) * 8
+        return pointer(got)
+
+    measured = (
+        ('com.apple.security.AppleImage4', 0xfffffff0056f439c, 0x4dc,
+         '717a162876575d604df7893648af49d548be4cca0e0b81e39bc7a29095b84a65'),
+        ('com.apple.driver.AppleMobileFileIntegrity', 0xfffffff005707320, 24,
+         '7941fd053303f9b11a84f9f7522e756e993dcde19edcf500bdaea286b38c3d31'),
+        ('com.apple.driver.AppleMobileFileIntegrity', 0xfffffff005706c54, 0x420,
+         '79e9dbebcd90581887257a9e6ac72fcf1a9a0bc239a748a0e2f423733e67c1d5'),
+        ('com.apple.driver.AppleMobileFileIntegrity', 0xfffffff0057033f0, 0x98,
+         '5ce7447420a89ec9268c9c45fa42892ba54e4d1b277a659938f5724a0c6000ee'),
+    )
+    modules, checked = {}, []
+    for identifier, original, length, digest in measured:
+        entry = entries.get(identifier)
+        require(entry is not None and entry.get('AppleSecurityExtension') is True,
+                'Missing original security extension: ' + identifier)
+        if identifier not in modules:
+            header = np.backed_offset(image['segments'], entry['_PrelinkExecutableLoadAddr'], 32, len(data))
+            modules[identifier] = np.macho(data, header)
+        address = original + shift
+        require(any(s['name'] == '__TEXT_EXEC' and s['initprot'] == 5 and not s['maxprot'] & 2 and
+                    s['va'] <= address and address + length <= s['va'] + s['filesize']
+                    for s in modules[identifier]['segments']), 'Security initializer outside original module code')
+        require(hashlib.sha256(read(address, length)).hexdigest() == digest,
+                'Original20F66 security initializer bytes changed: ' + hex(original))
+        checked.append(hex(address))
+    amfi = entries['com.apple.driver.AppleMobileFileIntegrity']
+    require('com.apple.security.AppleImage4' in amfi['OSBundleLibraries'],
+            'Original AMFI dependency on Image4 missing')
+    if not donor:
+        require(amfi.get('_NativePrelinkEarlySecurityInit') == 0xfffffff005707320 + shift,
+                'R57 missing measured20F66 original AMFI early initializer metadata')
+        for marker in (b'NIOSEC: loading original AppleImage4', b'NIOSEC: AMFI registered trustcache='):
+            require(marker in data, 'Genuine ordered security startup/check missing')
+    # These slots/stubs are measured in the actual donor, never copied17.7 pins.
+    require(pointer(0xfffffff007a0c2c8 + shift) == 0xfffffff0056f439c + shift,
+            'Image4 kmod start no longer reaches its real original main')
+    require(pointer(0xfffffff007a0ca60 + shift) == 0,
+            'AMFI donor no longer has the measured NULL ordinary-start trampoline')
+    for stub, name in ((0xfffffff0056fcea8, '_img4_interface_register'),
+                       (0xfffffff00571b008, '_amfi_interface_register')):
+        require(name in symbols and import_target(stub + shift) == symbols[name],
+                'Security interface registration is not bound to the actual source-kernel provider: ' + name)
+    require(struct.unpack('<I', read(0xfffffff006cb0f78 + shift, 4))[0] == 18 and
+            struct.unpack('<I', read(0xfffffff006cb64b8 + shift, 4))[0] == 3,
+            'Original20F66 Image4/AMFI TrustCache interface version mismatch')
+    return {'mode': 'unchanged20F66-real-provider-registration', 'code_ranges': checked,
+            'image4_version': 18, 'amfi_trustcache_version': 3,
+            'ordinary_amfi_start_is_null': True, 'runtime_verified': False}
 
 
 def inspect_trust_cache_startup(data, image, np):
@@ -436,14 +524,16 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             require(name in symbols, 'USB candidate missing linked symbol: ' + name)
         for marker in (b'NIOUSB InitIOKit hook', b'NIOUSB probe enable=', b'j716f-usb', b'J716FDBG01'):
             require(marker in data, 'USB candidate missing code/descriptor: ' + marker.decode())
-    matching_report, storage_report, trust_report = None, None, None
+    matching_report, storage_report, trust_report, security_report = None, None, None, None
     if require_ufs:
+        security_report = inspect_security_registration(data, image, np)
         trust_report = inspect_trust_cache_startup(data, image, np)
         matching_report = inspect_ufs_matching(data, image, symbols, np)
         pin = json.loads((DEVICE / 'scripts/prelink-storage-bindings-20F66.json').read_text())
         storage_report = inspect_storage_class(data, image, symbols, np, pin, linked=True)
         for name in ('_native_ufs_probe_calls', '_native_ufs_root_step', '_native_ufs_store_read',
-                     '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService'):
+                     '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService',
+                     '_nio_security_stage', '_nio_security_img4_version', '_nio_security_amfi_version'):
             require(name in symbols, 'UFS candidate missing linked symbol: ' + name)
         for marker in (b'NATIVE_UFS', b'NativeUfs: published',
                        UFS_OS_UUID.encode(), UFS_SYSTEMOS_UUID.encode(), b'native-ufs-root'):
@@ -464,7 +554,7 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             'sparse_prelink_marker': 1, 'usb_linkage_checked': require_usb,
             'ufs_linkage_checked': require_ufs, 'ufs_matching': matching_report,
             'storage_class_identity': storage_report, 'trust_cache_startup': trust_report,
-            'runtime_qualified': False}
+            'security_registration': security_report, 'runtime_qualified': False}
 
 
 def main(argv=None):

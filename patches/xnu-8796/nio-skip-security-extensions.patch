@@ -1,42 +1,53 @@
+Restore genuine security-extension providers before the trust-cache runtime
+
+R57 stopped in trust_cache_runtime_init at kern_trustcache.c:253 because
+img4if was NULL. The previous bring-up return prevented the provider from
+starting at all. Load the original Image4 then AMFI through OSKext, including
+their genuine dependencies and constructors, before the normal security scan.
+The measured 20F66 AMFI initializer is selected by the OS profile. No interface
+or policy result is fabricated, and a missing provider remains a hard error.
+The historical nio_skip_security_extensions boot argument no longer skips.
+---
 diff --git a/libsa/bootstrap.cpp b/libsa/bootstrap.cpp
 --- a/libsa/bootstrap.cpp
 +++ b/libsa/bootstrap.cpp
-@@ -42,6 +42,7 @@
- #include <IOKit/IOService.h>
- #include <IOKit/IODeviceTreeSupport.h>
- #include <IOKit/IOCatalogue.h>
-+#include <pexpert/pexpert.h>
+@@ -30,6 +30,10 @@
+ #include <libkern/kernel_mach_header.h>
+ #include <libkern/prelink.h>
+ #include <libkern/crypto/sha2.h>
++#include <libkern/img4/interface.h>
++#include <libkern/amfi/amfi.h>
++extern volatile unsigned int nio_security_stage;
++extern volatile unsigned int nio_security_img4_version, nio_security_amfi_version;
+ }
  
- #if __x86_64__
- #define KASLR_KEXT_DEBUG 0
-@@ -514,6 +515,31 @@
+ #define IOKIT_ENABLE_SHARED_PTR
+@@ -514,6 +518,29 @@
  	    kOSKextLogLoadFlag,
  	    "Loading security extensions.");
  
-+	/* nio: the security extensions reach their policy through img4, and
-+	 * img4 reads /chosen/manifest-properties -- a node iBoot writes at
-+	 * boot. This board is started from a hand-built device tree
-+	 * (tools/make-nio-adt.py), so the property is not there, AMFI's
-+	 * start() cannot instantiate the ap chip and panics with
-+	 * "failed to get mix-n-match policy: 2". That panic is fatal long
-+	 * before userspace exists: the machine stops inside
-+	 * mac_policy_initmach, which sits above the storage driver in the
-+	 * bootstrap thread, so nothing ever reaches the UFS probe.
-+	 *
-+	 * With no manifest to evaluate there is nothing AMFI could enforce
-+	 * on this boot either; the boot args already ask it to stay out of
-+	 * the way (amfi_get_out_of_my_way=1). Loading it only to die in its
-+	 * first few instructions costs a boot cycle per attempt, so make the
-+	 * load skippable and keep the rest of the bootstrap running.
-+	 */
-+	if (PE_parse_boot_argn("nio_skip_security_extensions", NULL, 0)) {
-+		OSKextLog(/* kext */ NULL,
-+		    kOSKextLogStepLevel |
-+		    kOSKextLogLoadFlag,
-+		    "nio: nio_skip_security_extensions=1, "
-+		    "not loading the security extensions this boot.");
-+		return;
++	/* Register the real providers in dependency order, before mac_late. */
++	nio_security_stage = 1;
++	printf("NIOSEC: loading original AppleImage4\n");
++	if (OSKext::loadKextWithIdentifier("com.apple.security.AppleImage4", false) !=
++	    kOSReturnSuccess || img4if == NULL) {
++		panic("NIOSEC: original AppleImage4 did not register its interface");
 +	}
++	nio_security_img4_version = img4if->i4if_version;
++	nio_security_stage = 2;
++	printf("NIOSEC: Image4 registered version=%u\n", img4if->i4if_version);
++	nio_security_stage = 3;
++	printf("NIOSEC: loading original AMFI\n");
++	if (OSKext::loadKextWithIdentifier("com.apple.driver.AppleMobileFileIntegrity", false) !=
++	    kOSReturnSuccess || amfi == NULL) {
++		panic("NIOSEC: original AMFI did not register its interface");
++	}
++	if (amfi->TrustCache.version < 2) {
++		panic("NIOSEC: original AMFI trust-cache interface is stale: %u", amfi->TrustCache.version);
++	}
++	nio_security_amfi_version = amfi->TrustCache.version;
++	nio_security_stage = 4;
++	printf("NIOSEC: AMFI registered trustcache=%u\n", amfi->TrustCache.version);
 +
  	extensionsDict = OSKext::copyKexts();
  	if (!extensionsDict) {

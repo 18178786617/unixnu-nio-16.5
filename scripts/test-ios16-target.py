@@ -164,6 +164,35 @@ def trust_startup_controls(audit, framework, refused):
             raise AssertionError('Invalid trust-cache startup accepted: ' + label)
 
 
+def security_controls(audit, framework, donor, refused):
+    """Reject wrong actual-donor bytes/imports rather than accept symbol strings."""
+    sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
+    import native_prelink as np
+    good = donor.read_bytes()
+    image = np.macho(good)
+    report = audit.inspect_security_registration(good, image, np, donor=True)
+    if report['amfi_trustcache_version'] != 3 or len(report['code_ranges']) != 4:
+        raise AssertionError('Actual20F66 registration evidence incomplete')
+    for label, address in (
+        ('altered original AMFI wrapper', 0xfffffff005707320),
+        ('altered original AMFI full initializer', 0xfffffff005706c54),
+        ('altered original Image4 main', 0xfffffff0056f439c),
+        ('wrong Image4 original entry', 0xfffffff007a0c2c8),
+        ('wrong real Image4 registration import', 0xfffffff0056fcea8),
+        ('wrong real AMFI registration import', 0xfffffff00571b008),
+        ('wrong original AMFI TrustCache version', 0xfffffff006cb64b8),
+    ):
+        bad = bytearray(good)
+        offset = np.backed_offset(image['segments'], address, 4, len(bad))
+        bad[offset] ^= 1
+        try:
+            audit.inspect_security_registration(bad, image, np, donor=True)
+        except ValueError:
+            refused.append(label)
+        else:
+            raise AssertionError('Invalid original security input accepted: ' + label)
+
+
 def storage_controls(audit, framework, donor, refused):
     """Exercise role checks on the real donor; never patch a runtime kernel."""
     sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
@@ -237,6 +266,10 @@ def main():
         ('old root identity', lambda c, s: c['payload']['adt'].update(root_match_volume_uuid='04769D26-2CA0-4825-B443-E2E5F88300F2')),
         ('UFS switched off', lambda c, s: s.update(XNU_NATIVE_UFS=False)),
         ('trust-cache initialization switched off', lambda c, s: s.update(XNU_TRUST_CACHE_RUNTIME=False)),
+        ('R57 missing original AMFI initializer', lambda c, s: c['kernel']['prelink'].pop('early_security_init')),
+        ('old21H461 AMFI initializer', lambda c, s: c['kernel']['prelink'].update(early_security_init='com.apple.driver.AppleMobileFileIntegrity=0xfffffff005ab4ae0')),
+        ('Image4 actual chosen policy missing', lambda c, s: c['adt']['chosen']['u32'].pop('mix-n-match-prevention-status')),
+        ('Image4 AP security mode mismatch', lambda c, s: c['adt']['chosen']['u32'].update({'effective-security-mode-ap': 0})),
         ('root binding audit switched off', lambda c, s: s.update(XNU_OWNER_ROOT_AUDIT=False)),
         ('root mounted-media acceptance switched off', lambda c, s: s.update(XNU_OWNER_ROOT_TRUST=False)),
         ('unqualified second transport', lambda c, s: s.update(XNU_NATIVE_AES=True)),
@@ -274,6 +307,7 @@ def main():
     candidate_controls(audit, args.framework, refused)
     matching_controls(audit, args.framework, refused)
     trust_startup_controls(audit, args.framework, refused)
+    security_controls(audit, args.framework, args.donor, refused)
     storage_controls(audit, args.framework, args.donor, refused)
     if args.armcpu:
         adapter = load('armcpu_adapter', DEVICE / 'scripts/build-nio-armcpu.py')

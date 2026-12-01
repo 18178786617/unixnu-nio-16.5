@@ -1,23 +1,24 @@
+Keep Image4 and AMFI on the genuine OSKext startup path
+
+R57 proved that claiming start success for AppleImage4 without executing it
+leaves img4if NULL. Remove that skip: the donor's genuine kmod start registers
+the interface. Sandbox remains a separate, explicitly unqualified bring-up
+component, not a successful security provider and not part of this fix.
+---
 diff --git a/libkern/c++/OSKext.cpp b/libkern/c++/OSKext.cpp
-index 329a781..7bf325b 100644
 --- a/libkern/c++/OSKext.cpp
 +++ b/libkern/c++/OSKext.cpp
-@@ -8206,6 +8206,23 @@ OSKext::start(bool startDependenciesFlag)
+@@ -8206,6 +8206,18 @@ OSKext::start(bool startDependenciesFlag)
  	unsigned int                        i, count;
  	void                              * kmodStartData = NULL;
  
-+	/* nio: the 20F66 security family reads /chosen/manifest-properties,
-+	 * which iBoot writes but our hand-built ADT does not have.  AppleImage4
-+	 * then panics with "failed to get mix-n-match policy: 2" before any UFS
-+	 * probe can run.  AMFI itself is deliberately still started: the trust
-+	 * cache needs its interface.  Skip only the kexts that cannot start here.
++	/* Only the still-unqualified Sandbox path is deferred. Never skip
++	 * AppleImage4 or AMFI: their real interfaces must exist before trust init.
 +	 */
 +	{
 +		const char *nio_id = getIdentifierCString();
-+		if (nio_id &&
-+		    (strncmp(nio_id, "com.apple.security.AppleImage4", 30) == 0 ||
-+		     strncmp(nio_id, "com.apple.security.sandbox", 26) == 0)) {
-+			printf("nio: skip security kext start %s\n", nio_id);
++		if (nio_id && strcmp(nio_id, "com.apple.security.sandbox") == 0) {
++			printf("nio: deferred unqualified Sandbox start %s\n", nio_id);
 +			result = kOSReturnSuccess;
 +			goto finish;
 +		}

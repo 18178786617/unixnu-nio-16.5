@@ -218,6 +218,92 @@ def trust_cache_gate_controls(cc, target):
             'real_calls_preserved': True, 'runtime_verified': False}
 
 
+def security_provider_controls(cxx, target, zig=None):
+    """Compile and execute the exact ordered provider block with failure controls."""
+    patch = (DEVICE / 'patches/xnu-8796/nio-skip-security-extensions.patch').read_text()
+    chunks = patch.split('@@')
+    added = '\n'.join(line[1:] for line in chunks[-1].splitlines() if line.startswith('+'))
+    if ('nio_skip_security_extensions' in added or 'return;' in added or
+            'AppleImage4' not in added or 'amfi->TrustCache.version < 2' not in added):
+        raise AssertionError('R57 provider loading must not short-circuit or fake an interface')
+    deferred = (DEVICE / 'patches/xnu-8796/nio-skip-incompatible-security-kexts.patch').read_text()
+    deferred_added = '\n'.join(line[1:] for line in deferred.splitlines() if line.startswith('+') and not line.startswith('+++'))
+    if '"com.apple.security.AppleImage4"' in deferred_added or '"com.apple.driver.AppleMobileFileIntegrity"' in deferred_added:
+        raise AssertionError('Genuine Image4/AMFI start must not be skipped')
+    prefix = '''#include <stddef.h>
+static int mode, calls, panics, order_errors;
+struct image4 { unsigned i4if_version; } img4 = {18};
+struct integrity { struct { unsigned version; } TrustCache; } integrity = {{3}};
+static image4 *img4if;
+static struct integrity *amfi;
+volatile unsigned int nio_security_stage, nio_security_img4_version, nio_security_amfi_version;
+static const int kOSReturnSuccess = 0;
+static int printf(const char *, ...) { return 0; }
+struct OSKext {
+ static int loadKextWithIdentifier(const char *name, bool defer) {
+  if (defer || !name) { ++order_errors; return 5; }
+  if (++calls == 1) {
+   if (nio_security_stage != 1) { ++order_errors; return 5; }
+   if (mode != 1) img4if = &img4;
+   return mode == 4 ? 5 : 0;
+  }
+  if (calls != 2 || !img4if || nio_security_stage != 3) { ++order_errors; return 5; }
+  if (mode != 2) amfi = &integrity;
+  integrity.TrustCache.version = mode == 3 ? 1 : 3;
+  return 0;
+ }
+};
+// Unit-test panic sink exits this void block; no production panic is changed.
+#define panic(...) do { ++panics; return; } while (0)
+static void actual_security_startup() {
+'''
+    suffix = '''
+}
+static int controls() {
+ for (mode = 0; mode < 5; ++mode) {
+  calls = panics = order_errors = 0; img4if = NULL; amfi = NULL;
+  nio_security_stage = nio_security_img4_version = nio_security_amfi_version = 0;
+  actual_security_startup();
+  if (order_errors) return 30 + mode;
+  if (mode == 0) {
+   if (panics || calls != 2 || nio_security_stage != 4 ||
+       nio_security_img4_version != 18 || nio_security_amfi_version != 3) return 10;
+  } else if (panics != 1 || nio_security_stage == 4 ||
+             ((mode == 1 || mode == 4) ? calls != 1 : calls != 2)) return 20 + mode;
+ }
+ return 0;
+}
+'''
+    with tempfile.TemporaryDirectory() as td:
+        directory = Path(td)
+        source, obj = directory / 'actual-security.cpp', directory / 'actual-security.o'
+        source.write_text(prefix + added + suffix + '\nint main() { return controls(); }\n', encoding='utf-8')
+        run([*cxx, *target, '-std=c++17', '-ffreestanding', '-Werror', '-c', source, '-o', obj])
+        check_arm64(obj)
+        if sys.platform == 'win32':
+            host = directory / 'actual-security.obj'
+            dll = directory / 'actual-security.dll'
+            source.write_text(prefix + added + suffix + '\nextern "C" __declspec(dllexport) int security_test() { return controls(); }\n', encoding='utf-8')
+            run([*cxx, '-target', 'x86_64-windows-gnu', '-std=c++17', '-ffreestanding',
+                 '-fno-stack-protector', '-fno-sanitize=all', '-c', source, '-o', host])
+            linker = [str(zig), 'lld-link'] if zig else ['lld-link']
+            run([*linker, '/dll', '/noentry', '/nodefaultlib', '/machine:x64', '/out:' + str(dll), host])
+            library = ctypes.CDLL(str(dll))
+            library.security_test.restype = ctypes.c_int
+            code = library.security_test()
+            ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(library._handle))
+            if code:
+                raise AssertionError('Original ordered provider control failed: ' + str(code))
+        else:
+            exe = directory / 'actual-security'
+            run([*cxx, '-std=c++17', source, '-o', exe])
+            run([exe])
+    return {'original_provider_order': 'Image4->AMFI', 'actual_arm64_compiled': True,
+            'missing_image4_refused': True, 'missing_amfi_refused': True,
+            'stale_interface_refused': True, 'load_failure_refused': True,
+            'runtime_verified': False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--zig', type=Path, help='Existing Zig compiler for local Windows checks')
@@ -238,6 +324,7 @@ def main():
     exec(compile(ast.Module(body=functions, type_ignores=[]), '<actual-usb-closure>', 'exec'), namespace)
     warning_controls = warning_recipe_controls(namespace, args.zig, sdk)
     trust_controls = trust_cache_gate_controls(cc, target)
+    security_controls = security_provider_controls(cxx, target, args.zig)
     records = [('_external', 0x0f), ('_private', 0x1e), ('_static', 0x0e),
                ('_debug', 0x24), ('_missing', 0x01)]
     strings = bytearray(b'\0')
@@ -271,6 +358,9 @@ def main():
     if ('nio_trust_cache_stage' not in trust_patch or 'nio_trust_cache_stage' not in usb or
             'nio_trust_cache_stage' in stubs or 'TRUSTCACHE: stage=' not in usb):
         raise AssertionError('Trust-cache execution stage must come from real XNU startup, not a stub')
+    for symbol in ('nio_security_stage', 'nio_security_img4_version', 'nio_security_amfi_version'):
+        if symbol not in trust_patch or symbol not in usb or symbol in stubs:
+            raise AssertionError('Security stage/version must have a real XNU provider: ' + symbol)
     for symbol in ('nio_boot_stage', 'nio_boot_startup_phase', 'nio_boot_startup_function',
                    'nio_match_probe_enter', 'nio_match_probe_return',
                    'nio_match_start_enter', 'nio_match_start_return'):
@@ -506,6 +596,7 @@ char *strstr(const char *s, const char *needle) {
                       'executable_common_and_true_imports_refused': True,
                       'warning_recipe_controls': warning_controls,
                       'trust_cache_gate_controls': trust_controls,
+                      'security_provider_controls': security_controls,
                       'runtime_usb_verified': False}, indent=2))
 
 

@@ -86,28 +86,15 @@
 # and would fail the pin check.
 "kernelcache_sha256" = "e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5"
 "slide" = "-0x1000000"
-# Unset: this hook has no measured address yet, and the value it wants is not
-# the one scripts/extract-ipsw-pins.py used to emit.
-#
-# The contract is in patches/xnu/xnu-8796.101.5-security-init.patch: OSKext::
-# start reads an _NativePrelinkEarlySecurityInit OSNumber from the kext, adds
-# vm_kernel_slide, checks the result is 4-aligned and inside a read-execute,
-# non-writable segment of that module, and calls it as void(void) before MAC
-# policy lockdown. emit_prelink.py enforces the same shape, so the value is an
-# unslid function address inside the module's __TEXT_EXEC.
-#
-# 0xfffffff004e2b640 is AppleMobileFileIntegrity's _PrelinkExecutableLoadAddr,
-# which is its __TEXT -- the kmod stub, r-- and not executable. Passing it fails
-# with "Early security initializer outside original module code", correctly.
-# The function that actually has to run is inside the module's __TEXT_EXEC at
-# 0xfffffff0056fe000..0xfffffff00571b764, and identifying which one is a
-# reversing task, not a field lookup. Until it is measured, leave this unset and
-# let emit_prelink skip the path: AMFI still starts through its ordinary start
-# routine, but the pre-lockdown call does not happen.
-#
-# The iPadOS 17.7.11 profile carries 0xfffffff005ab4ae0 for its own kernelcache.
-# Those addresses are version bound and must not be copied between profiles.
-# "early_security_init" = "com.apple.driver.AppleMobileFileIntegrity=<unslid __TEXT_EXEC address>"
+# Measured from the exact e6fa7559 20F66 donor after R57's missing Image4
+# interface. AMFI kmod start at00570e774 follows a NULL __realmain slot;
+# ordinary start alone does not register anything. The original void(void)
+# wrapper at005707320 calls the full initializer005706c54, which registers
+# the genuine AMFI interface through0057033f0 then the MAC policy. Preserve
+# all original code and failures. check-ios16-target verifies the wrapper,
+# initializer, real kernel import bindings, interface version and metadata.
+# This is not the 21H461 address005ab4ae0 or a module header/data address.
+"early_security_init" = "com.apple.driver.AppleMobileFileIntegrity=0xfffffff005707320"
 # Bundle identifiers verified in the actual20F66 __PRELINK_INFO.
 # IOHIDEventDriver is a CODELESS personality bundle in this donor, not absent.
 # Its event parser implementation resides in IOHIDFamily (source stamp1915.120.2).
@@ -197,6 +184,12 @@
 "effective-production-status-ap" = 0
 "certificate-security-mode" = 1
 "effective-security-mode-sep" = 1
+# Image4 20F66 reads these exact /chosen keys, NOT mixn_match in the
+# manifest-properties child. The signed D22AP DT has four-byte zero
+# mix-n-match-prevention-status; effective AP mode follows this port's
+# explicit certificate-security-mode above. Neither is an Apple seal claim.
+"mix-n-match-prevention-status" = 0
+"effective-security-mode-ap" = 1
 "amfi-only-platform-code" = 1
 
 
