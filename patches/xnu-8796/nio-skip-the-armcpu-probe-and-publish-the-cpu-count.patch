@@ -7,9 +7,7 @@ count only ArmCpu::start could publish.
 diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
 --- a/iokit/Kernel/IOService.cpp
 +++ b/iokit/Kernel/IOService.cpp
-@@ -4568,4 +4568,12 @@
- #endif
- 				nio_u_mark("\nP1");
+@@ -4570,1 +4570,9 @@
 +				if (symbol && !strcmp(symbol->getCStringNoCopy(), "ArmCpu")) {
 +					nio_u_mark("\nSKIP ArmCpu probe");
 +					nio_match_waypoint = 5;
@@ -19,7 +17,6 @@ diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
 +					continue;
 +				}
  				newInst = inst->probe( this, &score );
- 				nio_u_mark("\nnio: P ");
 diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
 --- a/osfmk/kern/startup.c
 +++ b/osfmk/kern/startup.c
