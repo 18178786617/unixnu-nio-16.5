@@ -1,0 +1,6 @@
+--- ci/usb-preflight.log ---
+9:     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+10:   File "<actual-warning-probe>", line 73, in probe_warning_flags
+11: RuntimeError: Warning probe baseline failed; no option was filtered:
+12: clang: error: using sysroot for 'MacOSX' but targeting 'iPhone' [-Werror,-Wincompatible-sysroot]
+13:
