@@ -97,6 +97,14 @@ try:
                        "warning: trailing worker noise\n" * 100, encoding='utf-8')
         if 'SDK refusal sentinel' not in collector.failure_digest([(log, 'ci/ufs-preflight.log')]):
             errors.append('compiler-driver stderr disappeared under the Python traceback')
+        log.write_text('Undefined symbols for architecture arm64:\n'
+                       '  _native_verified_block_root_authorized\n', encoding='utf-8')
+        archive_log = Path(directory) / 'archive-08-build-usb-debug.log'
+        archive_log.write_text('USB link provider missing: /actual/bootstrap/kernel\n', encoding='utf-8')
+        text = collector.failure_digest([(log, 'kernel-bootstrap.log'),
+                                         (archive_log, archive_log.name)])
+        if 'USB link provider missing' not in text or text.index(archive_log.name) > text.index('kernel-bootstrap.log'):
+            errors.append('R50 fatal archive rejection hidden by tolerated bootstrap failure')
 except Exception as exc:
     errors.append('diagnostic regression failed: ' + str(exc))
 

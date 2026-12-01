@@ -26,7 +26,10 @@ def digest(path):
 PRIMARY_ERROR = re.compile(
     r'conflicting types|use of undeclared identifier|call to undeclared function|'
     r'Undefined symbols|undefined reference|fatal error:|ld: (?:error|symbol)|REFUSED|'
-    r'(?:^|\s)(?:clang(?:\+\+)?(?:\.exe)?|xcrun|lld-link):\s*error:|^error:')
+    r'(?:^|\s)(?:clang(?:\+\+)?(?:\.exe)?|xcrun|lld-link):\s*error:|^error:|'
+    r'USB (?:link provider|real UFS root binding provider) missing|'
+    r'USB static-kernel imports not resolved|'
+    r'(?:ValueError|RuntimeError|FileNotFoundError|AssertionError):')
 LOCATED_ERROR = re.compile(r':\d+:\d+:\s*error:')
 MAKE_ERROR = re.compile(r'\*\*\*.*(?:Error [0-9]+|failed)|Traceback \(most recent call last\)')
 
@@ -77,6 +80,10 @@ def failure_digest(paths, *, max_matches=12, max_chars=24000):
         fallback.append('--- ' + label + ' (raw tail) ---\n' +
                         '\n'.join(f'{n}: {text}' for n, text in tail))
     if any_primary:
+        # A first-pass link may fail intentionally before archive builders run.
+        # Put their later fatal errors before the tolerated bootstrap digest.
+        # Do not hide a small archive check failure behind2.8M bootstrap lines.
+        blocks.sort(key=lambda item: 'kernel-bootstrap.log' in item[1])
         text = '\n\n'.join(body for strong, body in blocks if strong)
     else:
         text = '\n\n'.join([body for _, body in blocks] + fallback[:4])

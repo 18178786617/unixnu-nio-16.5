@@ -7,6 +7,7 @@ source/host validation only; USB enumeration and kernel ABI require CI/phone.
 import argparse
 import ast
 import ctypes
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -31,6 +32,38 @@ def check_arm64(path):
         raise AssertionError('Expected actual ARM64 Mach-O object: ' + str(path))
 
 
+def object_closure_controls(namespace, directory):
+    """Run the exact filelist parser on real compiled ARM64 object bytes."""
+    exports, measured = namespace['kernel_object_definitions'](directory)
+    required = {'_nprocs', '_initproc', '_nio_boot_stage', '_native_owner_root_trust_enabled'}
+    if not required <= exports or measured['mode'] != 'actual-xnu-link-filelist-objects':
+        raise AssertionError('Actual ARM64 object providers were not retained')
+    if '_static_only' in exports or '_local' in exports:
+        raise AssertionError('Private object statics must not resolve external imports')
+    filelist = directory / 'link.filelist'
+    original = filelist.read_bytes()
+    (directory / 'unlisted.o').write_bytes((directory / 'kernel-providers.o').read_bytes())
+    for label, content in (
+        ('missing object', b'missing.o\n'),
+        ('outside object tree', b'../outside.o\n'),
+        ('empty filelist', b'\n'),
+        ('symbol exists only in unlisted object', b'nonlto.o\n'),
+        ('non ARM64 data', b'bad.o\n'),
+    ):
+        (directory / 'bad.o').write_bytes(b'not a kernel object')
+        filelist.write_bytes(content)
+        try:
+            namespace['kernel_object_definitions'](directory)
+        except (ValueError, OSError):
+            pass
+        else:
+            raise AssertionError('Malformed link-object closure accepted: ' + label)
+    filelist.write_bytes(original)
+    if namespace['kernel_object_definitions'](directory)[0] != exports:
+        raise AssertionError('Object closure changed after rejection controls')
+    return 5
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--zig', type=Path, help='Existing Zig compiler for local Windows checks')
@@ -44,10 +77,10 @@ def main():
         target = ['-target', 'arm64-apple-ios17.0', '-isysroot', sdk]
     # Execute the real closure parser without running the build recipe.
     recipe = ast.parse((DEVICE / 'scripts/build-usb-debug.py').read_text(encoding='utf-8'))
-    definition = next(node for node in recipe.body if isinstance(node, ast.FunctionDef)
-                      and node.name == 'kernel_definitions')
-    namespace = {'struct': struct}
-    exec(compile(ast.Module(body=[definition], type_ignores=[]), '<actual-usb-closure>', 'exec'), namespace)
+    functions = [node for node in recipe.body if isinstance(node, ast.FunctionDef)
+                 and node.name in ('kernel_definitions', 'kernel_object_definitions')]
+    namespace = {'struct': struct, 'Path': Path, 'hashlib': hashlib}
+    exec(compile(ast.Module(body=functions, type_ignores=[]), '<actual-usb-closure>', 'exec'), namespace)
     records = [('_external', 0x0f), ('_private', 0x1e), ('_static', 0x0e),
                ('_debug', 0x24), ('_missing', 0x01)]
     strings = bytearray(b'\0')
@@ -200,6 +233,22 @@ int main() {
     build.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='usb-preflight-', dir=build) as directory:
         temp = Path(directory)
+        # Use actual clang output, not a hand-built symbol-name fixture, for
+        # the missing-bootstrap cycle introduced by enabling real owner-root.
+        closure = temp / 'closure-objects'
+        closure.mkdir()
+        provider_source = closure / 'kernel-providers.c'
+        provider_source.write_text('int nprocs, initproc, nio_boot_stage;\n'
+                                   'int native_owner_root_trust_enabled = 1;\n'
+                                   'static int static_only __attribute__((used));\n', encoding='utf-8')
+        provider_obj = closure / 'kernel-providers.o'
+        run([*cc, *target, '-ffreestanding', '-c', provider_source, '-o', provider_obj])
+        empty = closure / 'empty.c'
+        empty.write_text('static int local __attribute__((used));\n', encoding='utf-8')
+        for name in ('version.o', 'lastkerneldataconst.o', 'lastkernelconstructor.o', 'nonlto.o'):
+            run([*cc, *target, '-ffreestanding', '-c', empty, '-o', closure / name])
+        (closure / 'link.filelist').write_text(str(provider_obj.resolve()) + '\n', encoding='utf-8')
+        object_refusals = object_closure_controls(namespace, closure)
         source = temp / 'fallbacks.c'
         source.write_text(harness, encoding='utf-8')
         startup = temp / 'startup.cpp'
@@ -276,6 +325,7 @@ char *strstr(const char *s, const char *needle) {
                       'consumer_declarations_checked': len(imports), 'report_fallbacks_executed': len(calls),
                       'arm64_objects_compiled': 3, 'startup_failure_retry_and_once': True,
                       'closure_private_vs_static_control': True,
+                      'actual_arm64_object_closure_refusals': object_refusals,
                       'runtime_usb_verified': False}, indent=2))
 
 

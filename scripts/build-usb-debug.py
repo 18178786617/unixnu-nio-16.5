@@ -12,6 +12,7 @@ package/. Find either, so the recipe works both locally and in CI.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -21,15 +22,15 @@ import sys
 from pathlib import Path
 
 
-def kernel_definitions(data):
-    """Keep real external/private-external definitions, not static locals.
+def kernel_definitions(data, *, filetype=2):
+    """Read real external/private-external definitions from a linked image or object.
 
-    ld64 internalizes N_PEXT definitions in a linked bootstrap MH_EXECUTE.
-    nm -g therefore hides nprocs/initproc/UBSan even though the final XNU link
-    uses their original object definitions. Do not invent stubs for them.
+    Bootstrap is allowed to stop at the link before external archives exist.
+    Parse the same N_EXT/N_PEXT definitions from its actual link.filelist objects;
+    do not require a linked bootstrap image and do not invent kernel providers.
     """
-    if struct.unpack_from('<4I', data) != (0xfeedfacf, 0x100000c, 0, 2):
-        raise ValueError('USB closure requires the actual ARM64 bootstrap executable')
+    if len(data) < 32 or struct.unpack_from('<4I', data) != (0xfeedfacf, 0x100000c, 0, filetype):
+        raise ValueError('USB closure requires the actual ARM64 Mach-O file type ' + str(filetype))
     offset, table = 32, None
     for _ in range(struct.unpack_from('<I', data, 16)[0]):
         command, length = struct.unpack_from('<II', data, offset)
@@ -53,6 +54,53 @@ def kernel_definitions(data):
             raise ValueError('Unterminated bootstrap symbol')
         names.add(data[stroff + strx:end].decode())
     return names
+
+
+def kernel_object_definitions(directory):
+    """Audit only the objects named by this build's non-LTO final link input.
+
+    XNU8796 MakeInc.kernel concatenates the component lists to link.filelist
+    and adds version/last-data/constructor/nonlto objects explicitly. This board
+    uses BUILD_LTO=0. Fail closed on missing, foreign, unlisted or malformed data.
+    """
+    directory = Path(directory).resolve()
+    filelist = directory / 'link.filelist'
+    text = filelist.read_text(encoding='utf-8')
+    paths, seen = [], set()
+    for row in text.splitlines():
+        row = row.strip()
+        if not row:
+            continue
+        entry = Path(row)
+        path = (entry if entry.is_absolute() else directory / entry).resolve()
+        if not path.is_relative_to(directory) or path.suffix not in ('.o', '.cpo'):
+            raise ValueError('USB kernel link input is not an in-tree object: ' + row)
+        if path not in seen:
+            seen.add(path)
+            paths.append(path)
+    if not paths:
+        raise ValueError('USB kernel link.filelist has no objects')
+    for filename in ('version.o', 'lastkerneldataconst.o', 'lastkernelconstructor.o', 'nonlto.o'):
+        path = directory / filename
+        if path not in seen:
+            paths.append(path)
+            seen.add(path)
+    definitions, records = set(), []
+    for path in paths:
+        data = path.read_bytes()
+        definitions.update(kernel_definitions(data, filetype=1))
+        records.append({'path': str(path.relative_to(directory)), 'bytes': len(data),
+                        'sha256': hashlib.sha256(data).hexdigest()})
+    # These are real XNU providers that motivated private-symbol parsing. A
+    # random unrelated object directory is not a sufficient kernel closure.
+    needed = {'_nprocs', '_initproc', '_nio_boot_stage', '_native_owner_root_trust_enabled'}
+    if not needed <= definitions:
+        raise ValueError('USB actual XNU link inputs lack providers: ' + ', '.join(sorted(needed - definitions)))
+    return definitions, {'mode': 'actual-xnu-link-filelist-objects',
+                         'filelist': str(filelist),
+                         'filelist_sha256': hashlib.sha256(filelist.read_bytes()).hexdigest(),
+                         'object_count': len(paths), 'objects': records}
+
 
 ROOT = Path(__file__).resolve().parents[1]
 c_recipe = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bsd_init.o.json').read_text().strip().rstrip(','))
@@ -137,28 +185,30 @@ nm = subprocess.run(['xcrun', 'nm', '-gP', archive], capture_output=True, text=T
 defined = {f.split()[0] for f in nm if len(f.split()) > 1 and f.split()[1] in 'TSDBC'}
 undefined = {f.split()[0] for f in nm if len(f.split()) > 1 and f.split()[1] == 'U'}
 
-# Static kernel links cannot leave optional weak_import diagnostics unresolved.
-# Check their closure against the actual bootstrap kernel and stub archive now,
-# before spending another final link/prelink pass on a missing-provider failure.
-bootstrap = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped'
+# R50: the official first pass legitimately lacks external archive definitions.
+# Its executable is therefore absent even though every real XNU object exists.
+# Use exactly the objects from the make link input; the final link remains strict.
+kernel_objects = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
+kernel_symbols, kernel_report = kernel_object_definitions(kernel_objects)
 stubs = ROOT / 'build/link-stubs/libLinkStubs.a'
-providers = (bootstrap, stubs, ROOT / 'build/armcpu/libArmCpu.a',
-             ROOT / 'build/armdt-platform/libArmDTPlatform.a',
-             ROOT / 'build/sheng-ufs/libShengUfs.a')
-resolved = set(defined)
+ufs_provider = ROOT / 'build/sheng-ufs/libShengUfs.a'
+providers = (stubs, ROOT / 'build/armcpu/libArmCpu.a',
+             ROOT / 'build/armdt-platform/libArmDTPlatform.a', ufs_provider)
+resolved = set(defined) | kernel_symbols
 for provider in providers:
     if not provider.is_file():
         sys.exit('USB link provider missing: %s' % provider)
-    if provider == bootstrap:
-        resolved.update(kernel_definitions(provider.read_bytes()))
-    else:
-        output = subprocess.run(['xcrun', 'nm', '-gP', str(provider)], capture_output=True,
-                                text=True, check=True).stdout
-        resolved.update(row[0] for line in output.splitlines()
-                        if len(row := line.split()) > 1 and row[1] in 'TSDBCA')
+    output = subprocess.run(['xcrun', 'nm', '-gP', str(provider)], capture_output=True,
+                            text=True, check=True).stdout
+    definitions = {row[0] for line in output.splitlines()
+                   if len(row := line.split()) > 1 and row[1] in 'TSDBCA'}
+    if provider == ufs_provider and '_native_verified_block_root_authorized' not in definitions:
+        sys.exit('USB real UFS root binding provider missing from its actual archive')
+    resolved.update(definitions)
 unresolved = sorted(undefined - resolved)
 (out / 'link-closure.json').write_text(json.dumps({
     'undefined_imports': len(undefined), 'unresolved': unresolved,
+    'kernel_input': kernel_report,
     'providers': [str(provider) for provider in providers], 'runtime_verified': False,
 }, indent=2) + '\n')
 if unresolved:
