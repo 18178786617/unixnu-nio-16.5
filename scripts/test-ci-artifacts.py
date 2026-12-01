@@ -111,6 +111,12 @@ try:
                                          (archive_log, archive_log.name)])
         if 'USB link provider missing' not in text or text.index(archive_log.name) > text.index('kernel-bootstrap.log'):
             errors.append('R50 fatal archive rejection hidden by tolerated bootstrap failure')
+        archive_log.write_text('USB warning probe requires the exact record target\n', encoding='utf-8')
+        text = collector.failure_digest([(log, 'kernel-bootstrap.log'),
+                                         (archive_log, archive_log.name)])
+        if ('USB warning probe requires the exact record target' not in text or
+                text.index(archive_log.name) > text.index('kernel-bootstrap.log')):
+            errors.append('R54 location-free fatal target refusal hidden by tolerated bootstrap failure')
 except Exception as exc:
     errors.append('diagnostic regression failed: ' + str(exc))
 

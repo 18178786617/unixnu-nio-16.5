@@ -61,7 +61,12 @@ def probe_warning_flags(compiler, target, candidates, directory):
     directory = Path(directory)
     source, obj = directory / 'warning-probe.cpp', directory / 'warning-probe.o'
     source.write_text('int nio_warning_probe;\n', encoding='utf-8')
-    command = [*map(str, compiler), '-target', target, '-x', 'c++', '-ffreestanding',
+    # clang -MJ may normalize '-target value' into '--target=value'. USB
+    # replays these exact target arguments; never infer them from the host.
+    target_arguments = ['-target', target] if isinstance(target, str) else list(target)
+    if not target_arguments:
+        raise ValueError('Warning probe has no explicit target arguments')
+    command = [*map(str, compiler), *target_arguments, '-x', 'c++', '-ffreestanding',
                '-Werror', '-Werror=unknown-warning-option', '-c', str(source), '-o', str(obj)]
     baseline = subprocess.run(command, capture_output=True, text=True)
     if baseline.returncode:

@@ -22,6 +22,8 @@ import struct
 import sys
 from pathlib import Path
 
+from kernel_target import TRIPLE
+
 
 def kernel_definitions(data, *, filetype=2):
     """Read real external/private-external definitions from a linked image or object.
@@ -110,6 +112,62 @@ def kernel_object_definitions(directory):
                          'object_count': len(paths), 'objects': records}
 
 
+def warning_probe_recipe(record, expected_target):
+    """Retain clang's recorded target/SDK spelling, including normalized -MJ.
+
+    Compare to the selected kernel profile, not the userland version or host.
+    Apple -arch plus an explicit deployment is valid; target drift fails.
+    """
+    expected = re.fullmatch(r'(arm64)-apple-ios(\d+\.\d+)', expected_target)
+    if not expected:
+        raise ValueError('USB warning probe has invalid selected kernel target')
+    architecture, deployment = expected.groups()
+    arguments = record['arguments']
+    if not arguments or not all(isinstance(value, str) for value in arguments):
+        raise ValueError('USB warning probe has invalid record arguments')
+    target_arguments, sdk_arguments = [], []
+    triples, arches, deployments = [], [], []
+    index = 1
+    while index < len(arguments):
+        value = arguments[index]
+        if value in ('-target', '--target', '-arch', '-isysroot', '--sysroot'):
+            if index + 1 >= len(arguments) or not arguments[index + 1] or arguments[index + 1].startswith('-'):
+                raise ValueError('USB warning probe has incomplete record option: ' + value)
+            operand = arguments[index + 1]
+            pair = [value, operand]
+            if value in ('-isysroot', '--sysroot'):
+                sdk_arguments.extend(pair)
+            else:
+                target_arguments.extend(pair)
+                (arches if value == '-arch' else triples).append(operand)
+            index += 2
+            continue
+        if value.startswith(('--target=', '-target=')):
+            triples.append(value.split('=', 1)[1])
+            target_arguments.append(value)
+        elif value.startswith('--sysroot='):
+            if not value.split('=', 1)[1]:
+                raise ValueError('USB warning probe has empty recorded SDK')
+            sdk_arguments.append(value)
+        elif value.startswith('-miphoneos-version-min='):
+            deployments.append(value.split('=', 1)[1])
+            target_arguments.append(value)
+        index += 1
+    # -MJ can retain the original target and append its normalized triple.
+    # Accept repeats only when every value agrees with the selected profile.
+    if len(arches) > 1 or len(deployments) > 1:
+        raise ValueError('USB warning probe has ambiguous record target')
+    if any(not re.fullmatch(re.escape(expected_target) + r'(?:\.0)?', value) for value in triples):
+        raise ValueError('USB warning probe record disagrees with selected target: ' + repr(triples))
+    if arches and arches != [architecture]:
+        raise ValueError('USB warning probe record has foreign architecture: ' + repr(arches))
+    if any(not re.fullmatch(re.escape(deployment) + r'(?:\.0)?', value) for value in deployments):
+        raise ValueError('USB warning probe record has foreign iOS deployment')
+    if not triples and not (arches == [architecture] and deployments):
+        raise ValueError('USB warning probe requires an explicit recorded kernel target')
+    return [arguments[0], *sdk_arguments], target_arguments
+
+
 ROOT = Path(__file__).resolve().parents[1]
 c_recipe = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bsd_init.o.json').read_text().strip().rstrip(','))
 cxx_recipe = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json').read_text().strip().rstrip(','))
@@ -135,14 +193,10 @@ exec(compile(ast.Module(body=[probe_definition], type_ignores=[]), '<device-warn
 candidates = ['-Wno-unused-parameter', '-Wno-unused-variable',
               '-Wno-deprecated-enum-enum-conversion', '-Wno-c99-designator',
               '-Wno-unnecessary-virtual-specifier', '-Wno-reorder-init-list']
-arguments = cxx_recipe['arguments']
-if '-target' not in arguments:
-    sys.exit('USB warning probe requires the exact record target')
-probe_target = arguments[arguments.index('-target') + 1]
-probe_compiler = [arguments[0]]
-if '-isysroot' in arguments:
-    probe_compiler += ['-isysroot', arguments[arguments.index('-isysroot') + 1]]
+probe_compiler, probe_target = warning_probe_recipe(cxx_recipe, TRIPLE)
 warning_report = probe_namespace['probe_warning_flags'](probe_compiler, probe_target, candidates, out)
+warning_report['record'] = {'file': cxx_recipe['file'], 'directory': cxx_recipe['directory'],
+                            'target_arguments': probe_target}
 (out / 'warning-flags.json').write_text(json.dumps(warning_report, indent=2) + '\n')
 warning_flags = warning_report['supported']
 objects: list[Path] = []

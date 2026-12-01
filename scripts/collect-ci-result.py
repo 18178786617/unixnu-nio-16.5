@@ -29,6 +29,7 @@ PRIMARY_ERROR = re.compile(
     r'(?:^|\s)(?:clang(?:\+\+)?(?:\.exe)?|xcrun|lld-link):\s*error:|^error:|'
     r'USB (?:link provider|real UFS root binding provider) missing|'
     r'USB static-kernel imports not resolved|'
+    r'USB warning probe (?:requires|has|record)|'
     r'(?:ValueError|RuntimeError|FileNotFoundError|AssertionError):')
 LOCATED_ERROR = re.compile(r':\d+:\d+:\s*error:')
 MAKE_ERROR = re.compile(r'\*\*\*.*(?:Error [0-9]+|failed)|Traceback \(most recent call last\)')

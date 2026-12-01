@@ -15,6 +15,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+import tomllib
+from unittest import mock
 
 DEVICE = Path(__file__).resolve().parents[1]
 
@@ -64,6 +66,79 @@ def object_closure_controls(namespace, directory):
     return 5
 
 
+def warning_recipe_controls(namespace, zig=None):
+    """Replay R54's -MJ spelling without falling back to this host's target."""
+    profile = tomllib.loads((DEVICE / 'os-profiles/ios-16.5-20F66/profile.toml').read_text())['os']
+    deployment = profile['ios_version']
+    triple = profile['arch'] + '-apple-ios' + deployment
+    def parse(record):
+        return namespace['warning_probe_recipe'](record, triple)
+    sdk = '/recorded/iPhoneOS.sdk'
+    accepted = (
+        (['-target', triple], ['-isysroot', sdk]),
+        (['--target=' + triple], ['-isysroot', sdk]),
+        (['--target', triple], ['--sysroot=' + sdk]),
+        (['-target=' + triple + '.0'], []),
+        (['--target=' + triple, '--target=' + triple + '.0'], []),
+        (['-arch', 'arm64', '-miphoneos-version-min=' + deployment], ['-isysroot', sdk]),
+    )
+    for target_arguments, sdk_arguments in accepted:
+        command = ['recorded-clang++', '-c', 'actual.cpp', *sdk_arguments,
+                   *target_arguments, '-O2', '-o', 'actual.o']
+        compiler, target = parse({'arguments': command})
+        if compiler != ['recorded-clang++', *sdk_arguments] or target != target_arguments:
+            raise AssertionError('Recorded target/SDK spelling was not retained: ' + repr(command))
+    refused = (
+        [], ['-target'], ['--target', '-isysroot', sdk], ['--target='],
+        ['--target=' + triple.replace('arm64-', 'arm64e-')], ['--target=x86_64-apple-macosx16.5'],
+        ['--target=arm64-apple-ios99.0'], ['-arch', 'arm64'],
+        ['-arch', 'x86_64', '-miphoneos-version-min=' + deployment],
+        ['--target=' + triple, '-target', 'arm64-apple-ios99.0'],
+        ['--target=' + triple, '-miphoneos-version-min=99.0'],
+        ['--target=' + triple, '-isysroot'],
+    )
+    for target_arguments in refused:
+        try:
+            parse({'arguments': ['recorded-clang++', *target_arguments]})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Missing/foreign/ambiguous target was accepted: ' + repr(target_arguments))
+    # Execute the same production warning probe on the exact joined target.
+    # No real SDK/compiler is invented: inspect the subprocess argument vector.
+    recipe = ast.parse((DEVICE / 'scripts/build-nio-ufs.py').read_text(encoding='utf-8'))
+    definition = next(node for node in recipe.body if isinstance(node, ast.FunctionDef)
+                      and node.name == 'probe_warning_flags')
+    probe_namespace = {'Path': Path, 'subprocess': subprocess}
+    exec(compile(ast.Module(body=[definition], type_ignores=[]), '<actual-warning-probe>', 'exec'), probe_namespace)
+    compiler, target = parse({'arguments': ['recorded-clang++', '--target=' + triple, '-isysroot', sdk]})
+    with tempfile.TemporaryDirectory() as td:
+        with mock.patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '')) as invoke:
+            probe_namespace['probe_warning_flags'](compiler, target, ['-Wno-unused-parameter'], td)
+        for call in invoke.call_args_list:
+            command = call.args[0]
+            if '--target=' + triple not in command or '-target' in command or command[:3] != compiler:
+                raise AssertionError('Probe lost the joined record target/SDK: ' + repr(command))
+        # Generate an actual -MJ record with clang, then feed its untouched
+        # arguments to the production parser and compile a real ARM64 probe.
+        directory = Path(td)
+        source, obj, record_file = directory / 'mj.cpp', directory / 'mj.o', directory / 'mj.json'
+        source.write_text('int actual_mj_target;\n', encoding='utf-8')
+        driver = [str(zig), 'clang'] if zig else ['xcrun', 'clang++']
+        run([*driver, '-target', triple, '-ffreestanding', '-c', source,
+             '-o', obj, '-MJ', record_file])
+        record = json.loads(record_file.read_text().strip().rstrip(','))
+        compiler, target = parse(record)
+        if zig:
+            compiler = [str(zig), 'clang', *compiler[1:]]
+        probe_namespace['probe_warning_flags'](compiler, target, ['-Wno-unused-parameter'], td)
+        check_arm64(directory / 'warning-probe.o')
+    return {'accepted_record_forms': len(accepted), 'invalid_targets_refused': len(refused),
+            'real_mj_record_and_arm64_probe': True,
+            'r54_joined_target_replayed': True, 'expected_kernel_target': triple,
+            'host_target_fallback': False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--zig', type=Path, help='Existing Zig compiler for local Windows checks')
@@ -78,9 +153,10 @@ def main():
     # Execute the real closure parser without running the build recipe.
     recipe = ast.parse((DEVICE / 'scripts/build-usb-debug.py').read_text(encoding='utf-8'))
     functions = [node for node in recipe.body if isinstance(node, ast.FunctionDef)
-                 and node.name in ('kernel_definitions', 'kernel_object_definitions')]
-    namespace = {'struct': struct, 'Path': Path, 'hashlib': hashlib}
+                 and node.name in ('kernel_definitions', 'kernel_object_definitions', 'warning_probe_recipe')]
+    namespace = {'struct': struct, 'Path': Path, 'hashlib': hashlib, 're': re}
     exec(compile(ast.Module(body=functions, type_ignores=[]), '<actual-usb-closure>', 'exec'), namespace)
+    warning_controls = warning_recipe_controls(namespace, args.zig)
     records = [('_external', 0x0f), ('_private', 0x1e), ('_static', 0x0e),
                ('_debug', 0x24), ('_missing', 0x01)]
     strings = bytearray(b'\0')
@@ -343,6 +419,7 @@ char *strstr(const char *s, const char *needle) {
                       'actual_arm64_object_closure_refusals': object_refusals,
                       'actual_arm64_common_modes': common_modes,
                       'executable_common_and_true_imports_refused': True,
+                      'warning_recipe_controls': warning_controls,
                       'runtime_usb_verified': False}, indent=2))
 
 
