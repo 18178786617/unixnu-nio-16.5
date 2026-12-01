@@ -19,10 +19,10 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: macOS image (host architecture does not change the arm64 target)
-        type: choice
-        options: [macos-26, macos-15, macos-15-intel]
-        default: macos-15
+        description: macOS image (leave empty; the workflow picks arm64 macos-15. Host architecture does not change the arm64 target.)
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -101,6 +101,75 @@ jobs:
           brew install llvm lld mtools dtc unifdef
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+      # The 20F66 framework passes a long -Wno-* list beside -Werror. A clang
+      # that does not know one option fails the build with an unknown-warning
+      # error (run24: -Wno-unnecessary-virtual-specifier). Ask the actual clang
+      # which flags it accepts and trim only the unsupported ones, as the
+      # proven UniXNU workflow does. scripts/unixnu stays untouched because the
+      # framework passes those flags through CCC_OVERRIDE_OPTIONS with
+      # BUILD_WERROR=0; rewriting that directory broke an earlier checkout.
+      - name: Match the warning flags to this clang
+        working-directory: framework
+        run: |
+          set -euo pipefail
+          xcrun clang++ --version | head -1
+          probe="$RUNNER_TEMP/flagprobe.cpp"
+          printf 'int main() { return 0; }\n' > "$probe"
+          build_scripts=$(find scripts -path scripts/unixnu -prune -o -type f \( -name '*.py' -o -name '*.sh' \) -print)
+          candidates=$(grep -hoE -- '-Wno-[A-Za-z0-9_+.-]+' $build_scripts | sort -u || true)
+          dropped=""
+          for flag in $candidates; do
+            if xcrun clang++ -Werror "$flag" -c "$probe" -o "$RUNNER_TEMP/flagprobe.o" >/dev/null 2>&1; then
+              continue
+            fi
+            dropped="$dropped $flag"
+          done
+          if [ -z "$dropped" ]; then
+            echo "every -Wno-* option in the build scripts is accepted by this clang"
+            exit 0
+          fi
+          echo "unknown to this clang:$dropped"
+          python3 - $dropped <<'PY'
+          import pathlib, re, subprocess, sys
+
+          flags = sys.argv[1:]
+          pattern = '|'.join(re.escape(flag) for flag in flags)
+          element = re.compile(r"(['\"])(?:%s)\1[ \t]*,?[ \t]*" % pattern)
+          addition = re.compile(r"\+[ \t]*(?:%s)(?=[\s'\"]|$)" % pattern)
+          token = re.compile(r"(?<=[\s'\"])(?:%s)(?=[\s'\"]|$)" % pattern)
+
+          def _shell_ok(path):
+              try:
+                  return subprocess.run(['bash', '-n', str(path)], capture_output=True).returncode == 0
+              except OSError:
+                  return True
+
+          changed = []
+          for path in sorted(pathlib.Path('scripts').rglob('*')):
+              if path.suffix not in ('.py', '.sh') or not path.is_file():
+                  continue
+              if 'unixnu' in path.parts:
+                  continue
+              text = path.read_text()
+              new = token.sub('', addition.sub('', element.sub('', text)))
+              if new != text:
+                  path.write_text(new)
+                  changed.append(path)
+                  print(f'trimmed {path}')
+
+          for path in changed:
+              if path.suffix == '.py':
+                  try:
+                      compile(path.read_text(), str(path), 'exec')
+                      continue
+                  except SyntaxError as exc:
+                      print(f'{path}: {exc}')
+              elif _shell_ok(path):
+                  continue
+              subprocess.run(['git', 'checkout', '--', str(path)], check=False)
+              print(f'::warning::reverted {path}, the edit broke its syntax')
+          PY
+          echo "DROPPED_FLAGS=$(echo $dropped | tr ' ' ',')" >> "$GITHUB_ENV"
       - name: Verify the kernel/log artifact split before the build
         run: |
           set -euo pipefail

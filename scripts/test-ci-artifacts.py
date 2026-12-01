@@ -45,10 +45,15 @@ for name, paths in uploads:
         if 'kernel.macho' in paths:
             errors.append('logs artifact must not contain kernel.macho')
 
-if 'options: [macos-26, macos-15, macos-15-intel]' not in text:
-    errors.append('workflow_dispatch must expose arm64 macos-15 runner')
-if 'default: macos-15' not in text or "runs-on: ${{ inputs.runner || 'macos-15' }}" not in text:
-    errors.append('push-triggered build must default to arm64 macos-15')
+if 'type: string' not in text or "default: ''" not in text:
+    errors.append('workflow_dispatch runner must be a blank string like the proven repo')
+if "runs-on: ${{ inputs.runner || 'macos-15' }}" not in text:
+    errors.append('blank runner must select arm64 macos-15')
+if 'Match the warning flags to this clang' not in text or '-Wno-unnecessary-virtual-specifier' not in text:
+    errors.append('warning-flag compatibility step is missing')
+for forbidden in ('.dmg', 'fullimg', 'release:') :
+    if forbidden in text.lower():
+        errors.append(f'workflow must not contain a full-image packaging branch: {forbidden}')
 
 publish = PUBLISH.read_text(encoding='utf-8')
 if "'ci-result'" not in publish or 'refs/heads/ci-results/run-' not in publish:
