@@ -253,7 +253,7 @@ title = "XNU8796 UFS kernel run %s"
 type = "xnu"
 path = "Payloads/kernel.macho"
 initrd = "Payloads/scratch-data.img"
-args = "keepsyms=1 -v native-ufs-root=1 nio-root-lba=58840832 j716f-usb=1 sheng-smp=1 sheng-data-persist=0 nio-zh-cn=1 panic_on_crash_disabled=1 nio_skip_security_extensions=1 amfi_get_out_of_my_way=1 amfi_allow_any_signature=1 unentitled_ios_sim_launch=1 usb-hud=1"
+args = "keepsyms=1 -v vm_compressor=2 kt_fixed_zones=120 native-ufs-root=1 j716f-usb=1 native-ufs-allow-unverified=1 root-unverified=1 sheng-data-persist=0 j716f-skip-setup=1 sheng-smp=1 armcpu-self-ipi=1 armcpu-spi-ipi=1 nio-root-lba=58840832 native-ufs-stream=0xe0 native-ufs-stream2=0x4e0 offline-apfs-load=1 -apfs_shared_datavolume panic_on_crash_disabled=1 amfi_get_out_of_my_way=1 amfi_allow_any_signature=1 nio_skip_security_extensions=1 unentitled_ios_sim_launch=1 ignition_level=1 sheng-disable-watchdogd=1 wdt=-1 offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-phase=4 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-cpu-present=1 offline-key-events=1 aks=1 offline-hid-input=1 sheng-vsync=60 sheng-vsync-fixed=1 nio-zh-cn=1 usb-hud=1"
 ''' % meta['run_number']
     cfg = tomllib.loads(menu)
     if any(value in cfg['entry'][0]['args'] for value in ('data-reset', 'persist=2', 'nio-gpu')):
