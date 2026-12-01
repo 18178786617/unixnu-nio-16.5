@@ -435,7 +435,9 @@ def build_tree(hardware, *, dram_size, cpu_regs=(0,), psci_method="smc",
     bus_base = min(base for base, _ in regions)
     bus_size = max(base + size for base, size in regions) - bus_base
     children = [
-        Node("chosen", chosen, [Node("memory-map", handoff), Node("manifest-properties")]),
+        Node("chosen", chosen, [Node("memory-map", handoff),
+                                       Node("manifest-properties",
+                                            {"mixn_match": u32(0), "iuos": u32(0)})]),
         Node("cpus", children=cpus),
         Node("defaults", {"sleep-disabled": u32(1)}),
         Node("options"),
