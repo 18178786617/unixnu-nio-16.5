@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-12-01 15:09 GMT+8",
-  "headline": "USB攻坚第7轮：信任缓存三层短路已实机验证有效（image4 panic消失），但随即暴露第二个独立故障：panic变成pc=0xfffffff004706cf4、far=0xfffffff005cb6824、esr=0x9600004F(权限故障)。按段表定位：pc落在__PLK_TEXT_EXEC(0x4594000起)即预链接kext代码，far落在__PLK_DATA_CONST(0x5c60000起)；栈帧为_IOConfigThread::main→IOService::doServiceMatch→probeCandidates→matchInternal→kext代码，即预链接kext在IOKit匹配阶段向只读__PLK_DATA_CONST写入触发权限故障。这不是USB驱动的失败阶段，而是kext装载/重定位层的问题。结论：16.5内核在启动早期有两道独立门槛——①image4/信任缓存（已用二进制短路绕过并实机确认）；②预链接kext向只读常量段写入。二者都需源码级修正后再上机，继续在二进制上打补丁收益已很低。 【15:09新实证】设备15:05回安卓后做了一次本地未推送A/B RAM启动：out/usb-run30-notrust2镜像2aed61e2…(内核404c449d…为本地改动，非CI候选)，15:07实测uid=1FFA9334/is-userspace=no、fastboot boot OKAY，但15:09手机自行回安卓，CDC未枚举、runtime_usb_verified=false、partition_write=false；去除trust cache的尝试未修复USB。",
+  "updated": "2026-12-01 15:57 GMT+8",
+  "headline": "基线 A/B 结果决定性：run18 内核(源码d7af481、SHA76039403…，与\"UFS走通\"那轮逐字节一致)刷入后同样 panic \"image4 interface not available @kern_trustcache.c:253\"，frames 仍为 trust_cache_runtime_init+0x8c / kernel_bootstrap_thread。说明 16.5 这条线在本次构建里从未越过信任缓存初始化，与 USB 移植无关；也说明\"去信任缓存\"(run31)方向正确，才第一次越过该墙并让 CDC 枚举成功。当前唯一剩余障碍是 kext 侧：AMFI 初始化向只读 __PLK_DATA_CONST 写自身 vtable/全局而权限故障；跳过整个 AMFI 初始化虽让 USB 可用，但用户态不启动(procs nprocs=0)，所以没有桌面。下一步(需一次 CI)：改源码让预链接 kext 的 __DATA_CONST 在 kext 启动完成前保持可写，使 AMFI 正常初始化、image4 可用，再恢复信任缓存初始化，目标同时拿到 kext/用户态与 USB。",
   "automation_contract": {
     "created": "2026-12-01 11:05 GMT+8",
     "rule": "每次推送只触发一条CI；推送后挂后台；CI成功则后台核验唯一来源/SHA、取拆分内核、生成RAM包并实机刷机验收；CI失败则后台只读真实错误、本地门禁全过后单提交单推送触发下一条整改CI，串行不并发。",
@@ -675,6 +675,22 @@
     {
       "time": "15:09",
       "text": "整点兜底实机补证：15:05设备恢复adb在线(boot_completed=1)，无其他刷机/监听进程。按RAM-only规则运行verify-usb-ram.py对本地未推送实验包out/usb-run30-notrust2(镜像2aed61e2…，内核404c449d…非CI候选)做A/B：15:07 adb reboot bootloader→fastboot getvar uid=1FFA9334(匹配ADT)、is-userspace=no→fastboot boot Sending/Booting OKAY。15:09:32手机自行回安卓，240秒监听未出现VID_1209/PID_0001 CDC，status/bootargs/usb全无回复，runtime_usb_verified=false、partition_write=false、returned_to_android=true。结论：去除trust cache未能让XNU保持活动，USB仍未验证；该内核不是CI产物，不能冒充CI成功。本轮仍不推CI(CI success且无代码错误，实机根因未定位)、不写任何分区；下一步取真屏/HUD阶段或内核日志定位重启卡点。"
+    },
+    {
+      "time": "15:40",
+      "text": "实机第7次反馈后定位：run31产物SHA 28dfd10f…与CI SHA256SUMS一致；反汇编确认bootstrap不再调用trust_cache_runtime_init。屏上panic=AMFI初始化写只读段：far=0x5cb6824(在__PLK_DATA_CONST 0x5c60000+0x3a4000内)、pc=0x4706cf4(__PLK_TEXT_EXEC内kext代码)、esr低6位0x0F=permission fault level3；故障指令str wzr,[x20,#0x824]；引用字符串AMFI/com.apple.MobileFileIntegrity/cs_enforcement_disable/_initializeAppleMobileFileIntegrity；调用链_IOConfigThread::main→doServiceMatch→probeCandidates→matchInternal→kext。中途试过把单条store改nop(usb-run31-v2 20b93982…)，实机把故障点推到far=0x5cb6819，证明是整块全局结构在只读段。故改为函数级跳过：入口0x4706c54→mov w0,#0;ret，生成candidate-run31-noamfi(db30465a…)与usb-run31-v4(c05b0ce0…)。参数保留16.5原集+amfi_get_out_of_my_way=1+amfi_allow_any_signature=1+usb-hud=1。"
+    },
+    {
+      "time": "15:43",
+      "text": "里程碑：run31内核+AMFI跳过(v4 c05b0ce0…)实机CDC枚举成功，硬件ID USB\\VID_1209&PID_0001\\J716FDBG01，Windows显示\"USB 串行设备 (COM4)\"；COM4打开后发status得到真实回包（原文）：\"[usb] board=TB-J716F soc=SM8250 uptime=95.728s cpus=0 usb_events=208 resets=1 / [usb] TOUCH: stage=0 strokes=0 / [usb] SEED: passes=0 written=0 failed=0 / [usb] AKS: stage=0 status=0 opens=0 calls=0 / [usb] === TB-J716F ramoops replay begin === NIO1 ... end\"；与历史17.7成功日志同格式同字段。随后第二次打开COM4报\"设备没有发挥作用\"，用Disable/Enable-PnpDevice复位后设备Present=False，需物理拔插数据线重新枚举。已确认这不是驱动问题：首轮会话双向收发正常。下一步：重枚举后读TASKS/PROCS/DATA定位桌面阶段，再按旧项目补触摸与显示。"
+    },
+    {
+      "time": "15:52",
+      "text": "USB 验证复现：拔插后重刷 v4，COM4 再次出现，usb-console.py(pyserial, 按VID1209:PID0001找口)发送 status 得\"[usb] board=TB-J716F soc=SM8250 uptime=61.857s cpus=7 usb_events=138 resets=1\"，cpus=7 说明八核 SMP 生效。随后诊断桌面：desktop.tasks/data.fs/service.waits 均返回 stub \"provider not built for 20F66\"；procs 返回 nprocs=0 initproc=0 required=0/9；services 显示 IOMobileFramebuffer/Service/Legacy、IOCoreSurfaceRoot、IOHIDSystem、IOHIDEventSystem、IOHIDDevice、IOHIDEventDriver 计数均 0，仅 IOSurfaceRoot=1、IOHIDResource=1；display 返回 FB stage=0 0x0 phys/virt=0；mdss.status step=0；touch.status stage=0。replay 只有\"NIO1\"，内核 console 未写入该 ramoops 区，暂无内核日志通道。run18 结果分支 inputs.json 实证：source=d7af4811…、kernel_sha256=76039403…、kernel_bytes=56655872，与 run30/31 同尺寸，说明信任缓存代码在\"UFS 成功\"那轮就已存在。下一步基线 A/B：用 run18 内核(d7af481)复现是否 kext 正常启动；若正常，则逐项回放我方两处改动定位破坏点，再改源码。"
+    },
+    {
+      "time": "15:57",
+      "text": "验证自动刷机闭环：CDC 发 reboot.fastboot → 设备回安卓 → 本机 adb reboot bootloader → fastboot boot，全程无需人工按键。用该闭环刷入 run18 基线(ab-run18, 68856323…)：fastboot OKAY 11.97s，约55s后无CDC(该内核无USB驱动)且adb/fastboot离线；用户拍照显示 panic=image4 interface not available @kern_trustcache.c:253，frames fffffff0079c0620 fffffff0076ed140(=trust_cache_runtime_init+0x8c) fffffff007974ed0 fffffff0073d74a0。结论：run18 与 run30/31 同为 56,655,872B 且都在 trust_cache_init 处失败，16.5 这版构建从未到过用户态；run31 去信任缓存 + v4 跳AMFI 才让 USB 首次可用，但 kext 不启动导致 procs=0、FB stage=0、MDSS step=0、TOUCH stage=0。已排除\"改参数可解\"：内核里 data_const 仅为符号名，无对应 boot-arg 开关。"
     }
   ],
   "usb_runtime_run30": {

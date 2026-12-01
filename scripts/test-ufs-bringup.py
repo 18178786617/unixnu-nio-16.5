@@ -55,24 +55,9 @@ def main():
     patches = DEVICE / 'patches/xnu-8796'
     names = [line.strip() for line in (patches / 'series').read_text().splitlines()
              if line.strip() and not line.startswith('#')]
-    require(len(names) == 72 and len(set(names)) == 72, 'unexpected patch series count')
-    for name in ('nio-boot-args-fallback.patch', 'nio-skip-incompatible-security-kexts.patch'):
-        require(name in names, 'missing boot-args/security patch: ' + name)
+    require(len(names) == 70 and len(set(names)) == 70, 'unexpected patch series count')
     require('nio-skip-security-extensions.patch' not in names,
             'do not skip AMFI; the trust cache requires its interface')
-    fallback = (patches / 'nio-boot-args-fallback.patch').read_text()
-    for token in ('native-ufs-root=1', 'nio-root-lba=58840832', 'j716f-usb=1', 'PE_boot_args_raw'):
-        require(token in fallback, 'boot-args fallback lost: ' + token)
-    skip = (patches / 'nio-skip-incompatible-security-kexts.patch').read_text()
-    require('com.apple.security.AppleImage4' in skip and 'com.apple.security.sandbox' in skip,
-            'incompatible security kexts are not skipped')
-    require('com.apple.filesystems.apfs' not in skip, 'APFS must remain loadable for the real root')
-    anchor_i = skip.find(' \tunsigned int                        i, count;')
-    anchor_kmod = skip.find(' \tvoid                              * kmodStartData = NULL;')
-    skip_use = skip.find('+\t\t\tresult = kOSReturnSuccess;')
-    require(anchor_i >= 0 and anchor_kmod > anchor_i and skip_use > anchor_kmod,
-            'security-kext skip must be inserted after the existing local declarations')
-
     driver = (DEVICE / 'drivers/NioUfs/NioUfs.cpp').read_text()
     for value in (OS_UUID, SYSTEMOS_UUID, 'NIO_UFS_USERDATA_LUN'):
         require(value in driver, 'UFS source lost: ' + value)

@@ -137,11 +137,8 @@ def load_shared(framework, soc=None, source=None):
     switches.update(parse_config((DEVICE / 'configs' / ctx.board['kernel']['defconfig']).read_text()))
     inspect_config(ctx.board, switches)
     order = patches.plan(ctx, modules)
-    require(len(order) == 72 and len(set(order)) == 72, 'Expected72 unique active8796 patches')
+    require(len(order) == 70 and len(set(order)) == 70, 'Expected70 unique active8796 patches')
     names = {path.name for path in order}
-    require('nio-boot-args-fallback.patch' in names and
-            'nio-skip-incompatible-security-kexts.patch' in names,
-            'Boot-args/security skip patches required before UFS can run')
     env = kernel.version_env(modules, ctx)
     require(env['UNIXNU_XNU_ARCH'] == 'arm64' and env['UNIXNU_XNU_COMMIT'] == XNU and
             env['UNIXNU_XNU_TAG'] == 'xnu-8796.101.5' and env['UNIXNU_IPSW_BUILD'] == '20F66',
