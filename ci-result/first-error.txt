@@ -1,0 +1,37 @@
+--- ci/ufs-preflight.log ---
+1: Traceback (most recent call last):
+2:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/scripts/test-ufs-bringup.py", line 336, in <module>
+3:     main()
+4:     ~~~~^^
+
+--- ci/artifacts-preflight.log (raw tail) ---
+1: CI kernel-only PASS: no dmg/full-image packaging step
+2: CI artifact split PASS: nio-kernel (kernel.macho + SHA256SUMS)
+3: CI artifact split PASS: nio-kernel-logs (4 small text files only)
+4: SSH immutable full diagnostics PASS (single-file raw fetch)
+
+--- ci/ufs-preflight.log (raw tail) ---
+8:     subprocess.run([*cc, '-target', 'arm64-apple-ios17.0', '-std=c++17',
+9:     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+10:                     '-ffreestanding', '-Werror', '-I', str(DEVICE / 'drivers/NioUfs'),
+11:                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+12:                     '-c', str(cpp), '-o', str(td / 'actual-pinned-window.o')],
+13:                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+14:                    check=True, capture_output=True)
+15:                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+16:   File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/subprocess.py", line 578, in run
+17:     raise CalledProcessError(retcode, process.args,
+18:                              output=stdout, stderr=stderr)
+19: subprocess.CalledProcessError: Command '['xcrun', 'clang++', '-target', 'arm64-apple-ios17.0', '-std=c++17', '-ffreestanding', '-Werror', '-I', '/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/drivers/NioUfs', '-c', '/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/tmpj7go4o4m/actual-pinned-window.cpp', '-o', '/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/tmpj7go4o4m/actual-pinned-window.o']' returned non-zero exit status 1.
+
+--- ci/usb-preflight.log (raw tail) ---
+1: {
+2:   "passed": true,
+3:   "exact_struct_layouts": 6,
+4:   "consumer_declarations_checked": 163,
+5:   "report_fallbacks_executed": 15,
+6:   "arm64_objects_compiled": 3,
+7:   "startup_failure_retry_and_once": true,
+8:   "closure_private_vs_static_control": true,
+9:   "runtime_usb_verified": false
+10: }
