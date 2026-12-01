@@ -56,6 +56,56 @@ def command_failure_controls():
             raise AssertionError('a failed compiler command was accepted')
 
 
+def warning_flag_controls(zig=None):
+    """Execute the production probe on real ARM64 clang and replay R53's error."""
+    recipe = ast.parse((DEVICE / 'scripts/build-nio-ufs.py').read_text(encoding='utf-8'))
+    definition = next(node for node in recipe.body if isinstance(node, ast.FunctionDef)
+                      and node.name == 'probe_warning_flags')
+    namespace = {'Path': Path, 'subprocess': subprocess}
+    exec(compile(ast.Module(body=[definition], type_ignores=[]), '<actual-warning-probe>', 'exec'), namespace)
+    probe = namespace['probe_warning_flags']
+    if zig:
+        compiler, target = [str(zig), 'c++'], 'aarch64-ios'
+    else:
+        sdk = checked_command(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'])
+        compiler = ['xcrun', '--sdk', 'iphoneos', 'clang++', '-isysroot', sdk]
+        target = 'arm64-apple-ios16.5'
+    supported = '-Wno-unused-parameter'
+    historical = '-Wno-unnecessary-virtual-specifier'
+    invalid = '-Wno-nio-deliberately-unsupported-diagnostic'
+    with tempfile.TemporaryDirectory() as td:
+        report = probe(compiler, target, [supported, historical, invalid], td)
+        require(supported in report['supported'] and
+                invalid in [row['flag'] for row in report['unsupported']],
+                'production warning probe lost supported/unsupported distinction')
+        # A rejected clang invocation may truncate its output path. Rebuild
+        # the accepted option before checking actual object bytes.
+        probe(compiler, target, [supported], td)
+        require(struct.unpack_from('<4I', (Path(td) / 'warning-probe.o').read_bytes()) ==
+                (0xfeedfacf, 0x100000c, 0, 1), 'warning probe was not actual ARM64')
+        good = subprocess.CompletedProcess(['clang'], 0, '', '')
+        r53 = subprocess.CompletedProcess(['clang'], 1, '',
+            "error: unknown warning option '-Wno-unnecessary-virtual-specifier'; "
+            "did you mean '-Wno-duplicate-decl-specifier'? [-Werror,-Wunknown-warning-option]\n")
+        with mock.patch.object(subprocess, 'run', side_effect=[good, r53]):
+            replay = probe(['clang'], target, [historical], td)
+        require(not replay['supported'] and replay['unsupported'][0]['diagnostic'] == r53.stderr,
+                'R53 unknown-warning error was not preserved and filtered precisely')
+        unrelated = subprocess.CompletedProcess(['clang'], 1, '', 'error: unrelated SDK or compiler failure\n')
+        for replies in ([unrelated], [good, unrelated]):
+            with mock.patch.object(subprocess, 'run', side_effect=replies):
+                try:
+                    probe(['clang'], target, [historical], td)
+                except RuntimeError as exc:
+                    require('unrelated SDK or compiler failure' in str(exc), 'lost real probe failure')
+                else:
+                    raise AssertionError('A non-option compiler failure was silently filtered')
+    return {'real_arm64_probe': True, 'supported': report['supported'],
+            'unsupported': [row['flag'] for row in report['unsupported']],
+            'r53_diagnostic_replayed': True, 'unrelated_failures_refused': 2,
+            'werror_retained': True}
+
+
 def pinned_content_controls(zig=None):
     """Compile real ARM64 code and execute real SHA256/I/O controls on this host."""
     if zig:
@@ -223,6 +273,14 @@ def main():
     builder = (DEVICE / 'scripts/build-nio-ufs.py').read_text()
     require('build/sheng-ufs/libShengUfs.a' in builder,
             'NioUfs archive not published at the shared UFS link path')
+    require("*warning_report['supported']" in builder and
+            "command.append('-Werror')" in builder,
+            'UFS compile must keep Werror and consume only actually supported suppressions')
+    usb_builder = (DEVICE / 'scripts/build-usb-debug.py').read_text()
+    require("node.name == 'probe_warning_flags'" in usb_builder and
+            "warning_flags = warning_report['supported']" in usb_builder and
+            "] + warning_flags" in usb_builder,
+            'USB must reuse the actual compiler probe, not re-add hardcoded warning options')
     for symbol in ('_native_ufs_probe_calls', '_native_ufs_root_step', '_native_ufs_store_read',
                    '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService'):
         require(symbol in builder, 'UFS archive symbol check lost: ' + symbol)
@@ -382,8 +440,9 @@ def main():
         require(token in ram, 'UFS RAM image recipe lost: ' + token)
     require('root_match_volume_uuid=OS_UUID' in ram, 'RAM image does not set measured root UUID')
     command_failure_controls()
+    warning_tests = warning_flag_controls(options.zig)
     content_tests = pinned_content_controls(options.zig)
-    print(json.dumps({'pinned_content_tests': content_tests,
+    print(json.dumps({'compiler_warning_tests': warning_tests, 'pinned_content_tests': content_tests,
                       'profile': 'ios-16.5-20F66', 'stage': 'UFS-only bring-up',
                       'patch_count': len(names), 'storage_headers': len(provenance['headers']),
                       'root_volume': OS_UUID, 'systemos_volume': SYSTEMOS_UUID,

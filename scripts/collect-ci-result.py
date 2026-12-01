@@ -127,6 +127,7 @@ def collect(out, stage):
                    *out.glob('nio/*/*/logs/*'), *out.glob('nio/*/*/tree/build/*/compile.log'),
                    *out.glob('nio/*/*/tree/build/*/compile-errors.log'),
                    *out.glob('nio/*/*/tree/build/*/report.json'),
+                   *out.glob('nio/*/*/tree/build/*/warning-flags.json'),
                    *out.glob('nio/*/*/tree/build/usbdebug/link-closure.json'),
                    *out.glob('nio/*/*/kernel/*.failed.json')})
     with tarfile.open(stage / 'logs.tar.gz', 'w:gz') as archive:

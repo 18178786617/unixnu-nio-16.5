@@ -12,6 +12,7 @@ package/. Find either, so the recipe works both locally and in CI.
 """
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
@@ -124,18 +125,26 @@ KITS = Path(os.environ.get('ADRENO650_KITS', str(ROOT / 'kits')))
 sources = [USB / 'QcomRpmh.c', USB / 'UsbDebugCdc.cpp']
 
 
-def known_warning_flags() -> list[str]:
-    known = []
-    for flag in ['-Wno-unused-parameter', '-Wno-unused-variable']:
-        probe = out / 'probe.c'
-        probe.write_text('int x;\n')
-        r = subprocess.run(['xcrun', 'clang', '-Werror', flag, '-c', str(probe), '-o', str(out / 'probe.o')], capture_output=True)
-        if r.returncode == 0:
-            known.append(flag)
-    return known
-
-
-warning_flags = known_warning_flags()
+# Reuse the exact pure probe from the sibling recipe without running its
+# build/main entry. Both device scripts are copied into this assembled tree.
+probe_recipe = ast.parse((ROOT / 'scripts/build-nio-ufs.py').read_text(encoding='utf-8'))
+probe_definition = next(node for node in probe_recipe.body if isinstance(node, ast.FunctionDef)
+                        and node.name == 'probe_warning_flags')
+probe_namespace = {'Path': Path, 'subprocess': subprocess}
+exec(compile(ast.Module(body=[probe_definition], type_ignores=[]), '<device-warning-probe>', 'exec'), probe_namespace)
+candidates = ['-Wno-unused-parameter', '-Wno-unused-variable',
+              '-Wno-deprecated-enum-enum-conversion', '-Wno-c99-designator',
+              '-Wno-unnecessary-virtual-specifier', '-Wno-reorder-init-list']
+arguments = cxx_recipe['arguments']
+if '-target' not in arguments:
+    sys.exit('USB warning probe requires the exact record target')
+probe_target = arguments[arguments.index('-target') + 1]
+probe_compiler = [arguments[0]]
+if '-isysroot' in arguments:
+    probe_compiler += ['-isysroot', arguments[arguments.index('-isysroot') + 1]]
+warning_report = probe_namespace['probe_warning_flags'](probe_compiler, probe_target, candidates, out)
+(out / 'warning-flags.json').write_text(json.dumps(warning_report, indent=2) + '\n')
+warning_flags = warning_report['supported']
 objects: list[Path] = []
 failures = []
 
@@ -162,9 +171,7 @@ for source in sources:
     # XNU's own exported headers emit C99-designator / enum-conversion
     # warnings under this clang; do not promote them to errors. The recipe's
     # own warning flags are already trimmed by the CI step.
-    command += ['-I', str(USB), '-I', str(KITS / 'ArmSmmu4K'),
-                '-Wno-deprecated-enum-enum-conversion', '-Wno-c99-designator',
-                '-Wno-unnecessary-virtual-specifier', '-Wno-reorder-init-list'] + warning_flags
+    command += ['-I', str(USB), '-I', str(KITS / 'ArmSmmu4K')] + warning_flags
     result = subprocess.run(command, cwd=recipe['directory'], capture_output=True, text=True)
     (out / (source.stem + '.log')).write_text(result.stdout + result.stderr)
     if result.returncode:
@@ -215,7 +222,7 @@ for provider in providers:
 unresolved = sorted(undefined - resolved)
 (out / 'link-closure.json').write_text(json.dumps({
     'undefined_imports': len(undefined), 'unresolved': unresolved,
-    'kernel_input': kernel_report,
+    'kernel_input': kernel_report, 'compiler_warning_probe': warning_report,
     'providers': [str(provider) for provider in providers], 'runtime_verified': False,
 }, indent=2) + '\n')
 if unresolved:

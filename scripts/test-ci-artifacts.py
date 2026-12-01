@@ -53,12 +53,12 @@ for name, paths in uploads:
 
 if 'type: string' not in text or "default: ''" not in text:
     errors.append('workflow_dispatch runner must be a blank string like the proven repo')
-if "runs-on: ${{ inputs.runner || 'macos-15-intel' }}" not in text:
-    errors.append('R52 capacity fallback must select only the standard macos-15-intel host')
+if "runs-on: ${{ inputs.runner || 'macos-26' }}" not in text:
+    errors.append('owner requires the standard arm64 macos-26 host by default')
 if 'concurrency:' not in text or 'cancel-in-progress: false' not in text or 'matrix:' in text:
-    errors.append('host capacity fallback must remain one serial job, not a runner matrix')
-if 'macos-26 remains an explicit override' not in text:
-    errors.append('temporary Intel host fallback must preserve explicit arm64-host override')
+    errors.append('CI must remain one serial job, not a runner matrix')
+if 'macos-15-intel' in text or 'macos-26-intel' in text:
+    errors.append('do not silently switch to the slower Intel host pool after capacity failures')
 if 'Match the warning flags to this clang' not in text or '-Wno-unnecessary-virtual-specifier' not in text:
     errors.append('warning-flag compatibility step is missing')
 for forbidden in ('.dmg', 'fullimg', 'release:') :
@@ -68,6 +68,8 @@ for forbidden in ('.dmg', 'fullimg', 'release:') :
 collect = (ROOT / 'scripts/collect-ci-result.py').read_text(encoding='utf-8')
 if "'logs.tar.gz'" not in collect:
     errors.append('SSH result branch lost its complete diagnostic archive')
+if "warning-flags.json" not in collect:
+    errors.append('actual compiler warning-probe evidence is missing from SSH diagnostics')
 
 publish = PUBLISH.read_text(encoding='utf-8')
 if "'ci-result'" not in publish or 'refs/heads/ci-results/run-' not in publish:

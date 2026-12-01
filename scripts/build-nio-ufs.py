@@ -56,6 +56,33 @@ def run(*args, **kwargs):
     return subprocess.run([str(a) for a in args], capture_output=True, text=True, **kwargs)
 
 
+def probe_warning_flags(compiler, target, candidates, directory):
+    """Probe optional suppressions with the real recipe compiler; never hide other errors."""
+    directory = Path(directory)
+    source, obj = directory / 'warning-probe.cpp', directory / 'warning-probe.o'
+    source.write_text('int nio_warning_probe;\n', encoding='utf-8')
+    command = [*map(str, compiler), '-target', target, '-x', 'c++', '-ffreestanding',
+               '-Werror', '-Werror=unknown-warning-option', '-c', str(source), '-o', str(obj)]
+    baseline = subprocess.run(command, capture_output=True, text=True)
+    if baseline.returncode:
+        raise RuntimeError('Warning probe baseline failed; no option was filtered:\n' +
+                           baseline.stdout + baseline.stderr)
+    supported, unsupported = [], []
+    for flag in candidates:
+        if not flag.startswith('-Wno-') or any(c.isspace() for c in flag):
+            raise ValueError('Not an individual optional warning suppression: ' + flag)
+        result = subprocess.run([*command, flag], capture_output=True, text=True)
+        if result.returncode == 0:
+            supported.append(flag)
+        elif 'unknown warning option' in result.stdout + result.stderr and flag in result.stdout + result.stderr:
+            unsupported.append({'flag': flag, 'diagnostic': result.stdout + result.stderr})
+        else:
+            raise RuntimeError('Warning probe failed for another reason; no option was filtered: ' +
+                               flag + '\n' + result.stdout + result.stderr)
+    return {'compiler': list(map(str, compiler)), 'target': target,
+            'supported': supported, 'unsupported': unsupported, 'strict_probe': True}
+
+
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -199,6 +226,12 @@ def main():
 
     record = json.loads(RECIPE.read_text().strip().rstrip(','))
     source = DRIVER / 'NioUfs.cpp'
+    candidates = ['-Wno-unused-parameter', '-Wno-deprecated-declarations',
+                  '-Wno-c99-designator', '-Wno-reorder-init-list',
+                  '-Wno-unnecessary-virtual-specifier', '-Wno-deprecated-enum-enum-conversion']
+    warning_report = probe_warning_flags([record['arguments'][0], '-isysroot', sdk.stdout.strip()],
+                                         TRIPLE, candidates, OUT)
+    (OUT / 'warning-flags.json').write_text(json.dumps(warning_report, indent=2) + '\n')
 
     def compile_one(src, out_obj, werror):
         command, index = [], 0
@@ -218,10 +251,7 @@ def main():
             index += 1
         command += ['-I', str(include), '-I', str(DRIVER),
                     '-I', str(TREE / '.cache/xnu-work/osfmk'),
-                    '-Wall', '-Wextra', '-Wno-unused-parameter',
-                    '-Wno-deprecated-declarations', '-Wno-c99-designator',
-                    '-Wno-reorder-init-list', '-Wno-unnecessary-virtual-specifier',
-                    '-Wno-deprecated-enum-enum-conversion']
+                    '-Wall', '-Wextra', *warning_report['supported']]
         if werror:
             command.append('-Werror')
         (OUT / (src.stem + '.command.json')).write_text(json.dumps(command, indent=2) + '\n')
@@ -330,6 +360,7 @@ def main():
 
     report = {
         'component': 'NioUfs', 'target': TRIPLE, 'source_sha256': sha(source),
+        'compiler_warning_probe': warning_report,
         'storage_headers': provenance, 'target_conditionals_sha256': sha(include / 'TargetConditionals.h'),
         'prelink_pin': str(PIN.relative_to(DEVICE)), 'prelink_pin_sha256': sha(PIN),
         'reference_source_sha256': sha(base), 'reference_object_sha256': sha(reference),
