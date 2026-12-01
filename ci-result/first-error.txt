@@ -1,0 +1,4 @@
+--- ci/usb-preflight.log ---
+9:                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+10:   File "<actual-usb-closure>", line 98, in kernel_object_definitions
+11: ValueError: USB actual XNU link inputs lack providers: _initproc, _nio_boot_stage, _nprocs
