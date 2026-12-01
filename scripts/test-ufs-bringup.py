@@ -55,9 +55,9 @@ def main():
     patches = DEVICE / 'patches/xnu-8796'
     names = [line.strip() for line in (patches / 'series').read_text().splitlines()
              if line.strip() and not line.startswith('#')]
-    require(len(names) == 72 and len(set(names)) == 72, 'unexpected patch series count')
-    require('nio-skip-security-extensions.patch' not in names,
-            'do not skip AMFI; the trust cache requires its interface')
+    require(len(names) == 71 and len(set(names)) == 71, 'unexpected patch series count')
+    require('nio-skip-security-extensions.patch' in names,
+            'security extensions must be skippable: img4 policy panics first')
     driver = (DEVICE / 'drivers/NioUfs/NioUfs.cpp').read_text()
     for value in (OS_UUID, SYSTEMOS_UUID, 'NIO_UFS_USERDATA_LUN'):
         require(value in driver, 'UFS source lost: ' + value)
