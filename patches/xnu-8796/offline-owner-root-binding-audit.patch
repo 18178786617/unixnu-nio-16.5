@@ -18,7 +18,7 @@ index 60a30e3..dfa7276 100644
 +				vnode_t device_vnode = vfs_devvp(root_mount);
 +				dev_t device = device_vnode ? vnode_specrdev(device_vnode) : NODEV;
 +				int readonly = (vfs_flags(root_mount) & MNT_RDONLY) != 0;
-+				int owner = readonly && device_vnode && native_verified_block_root_authorized(device);
++				int owner = readonly && device_vnode && device == rootdev && native_verified_block_root_authorized(device);
 +				if (device_vnode) vnode_put(device_vnode);
 +				native_owner_root_mount_device = device;
 +				native_owner_root_selected_device = rootdev;

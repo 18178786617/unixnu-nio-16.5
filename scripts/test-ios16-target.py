@@ -180,6 +180,8 @@ def main():
         ('wrong donor', lambda c, s: c['kernel']['prelink'].update(kernelcache_sha256='0' * 64)),
         ('old root identity', lambda c, s: c['payload']['adt'].update(root_match_volume_uuid='04769D26-2CA0-4825-B443-E2E5F88300F2')),
         ('UFS switched off', lambda c, s: s.update(XNU_NATIVE_UFS=False)),
+        ('root binding audit switched off', lambda c, s: s.update(XNU_OWNER_ROOT_AUDIT=False)),
+        ('root mounted-media acceptance switched off', lambda c, s: s.update(XNU_OWNER_ROOT_TRUST=False)),
         ('unqualified second transport', lambda c, s: s.update(XNU_NATIVE_AES=True)),
         ('missing UFS root arg', lambda c, s: c['payload'].update(kernel_args=[a for a in c['payload']['kernel_args'] if a != 'native-ufs-root=1'])),
         ('UFS ABI overclaim', lambda c, s: c['qualification'].update(storage_abi_qualified=True)),

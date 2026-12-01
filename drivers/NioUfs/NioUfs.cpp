@@ -53,6 +53,9 @@ volatile uint32_t native_ufs_mapped = 0;
 volatile uint32_t native_ufs_status = 0;
 // Root start: 1 entered, 2 host up, 3 layout found; the last soft-failure reason (a static string), for the boot page.
 volatile uint32_t native_ufs_root_step = 0;
+// Real pinned-content verification counters. Status:0 idle,1 hashing,2 matched,3 denied.
+volatile uint32_t native_ufs_pin_status = 0, native_ufs_pin_windows = 0;
+volatile uint64_t native_ufs_pin_bytes = 0;
 const char *volatile native_ufs_root_failure = nullptr;
 volatile uint32_t native_ufs_cap = 0;
 volatile uint32_t native_ufs_version = 0;
@@ -1097,6 +1100,7 @@ class NativeUfsBlock : public IOBlockStorageDevice {
   uint8_t *bounce = nullptr;
   IOLock *windowLock = nullptr;
   bool online = false;
+  bool pinnedContentVerified = false;
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
   struct vr_view verified = {};
   vm_offset_t verifiedStorage = 0;
@@ -1108,6 +1112,8 @@ public:
   bool authenticatesVolume (const char *uuid, uint8_t *manifestDigest = nullptr) const;
   bool signedVolumeUuid (char out[37]) const;
 #endif
+  bool verifyPinnedWindow ();
+  bool authenticatesPinnedVolume (const char *uuid, uint8_t *digest);
   const char *windowLabel () const { return label; }
   bool configure (const char *name, uint64_t absoluteOffset, uint64_t size);
   bool start (IOService *provider) override;
@@ -1332,6 +1338,59 @@ bool NativeUfsBlock::signedVolumeUuid (char out[37]) const
 /* native_ufs_block_authenticates implemented in SourceRootBinding section */
 #endif
 
+bool NativeUfsBlock::verifyPinnedWindow ()
+{
+  const UfsPinnedRoot *pin = ufsPinnedRoot (label);
+  if (!pin || !bounce || !windowLock) return false;
+  IOLockLock (windowLock);
+  if (pinnedContentVerified) { IOLockUnlock (windowLock); return true; }
+  native_ufs_pin_status = 1;
+  gRootDiagnostic.stage = "full pinned window SHA256";
+  struct Operations {
+    SHA256_CTX context;
+    uint64_t polls = 0;
+    void begin () { SHA256_Init (&context); }
+    bool read (uint64_t lba, uint32_t blocks, void *buffer) {
+      return hostRead4k (NIO_UFS_USERDATA_LUN, lba, blocks, buffer) == kIOReturnSuccess;
+    }
+    void update (const void *buffer, size_t length) { SHA256_Update (&context, buffer, length); }
+    void finish (uint8_t digest[32]) { SHA256_Final (digest, &context); }
+    void progress (uint64_t bytes) {
+      native_ufs_pin_bytes = bytes;
+      // Root authorization yields to CPU/USB while hashing. Publication is
+      // not held up by a multi-GB scan before the root-device wait timeout.
+      if ((++polls & 63U) == 0) IOSleep (1);
+    }
+  } operations = {};
+  UfsPinnedHashResult result = ufsHashPinnedWindow (operations, *pin, absolute, bytes, bounce, kDataMax);
+  pinnedContentVerified = result.status == 0;
+  native_ufs_pin_status = pinnedContentVerified ? 2 : 3;
+  if (pinnedContentVerified) native_ufs_pin_windows = native_ufs_pin_windows + 1;
+  IOLockUnlock (windowLock);
+  IOLog ("NativeUfs: local pinned-content %s status=%u bytes=%llu\n", label, result.status, result.bytes);
+  return pinnedContentVerified;
+}
+
+bool NativeUfsBlock::authenticatesPinnedVolume (const char *uuid, uint8_t *digest)
+{
+  const UfsPinnedRoot *pin = ufsPinnedRoot (label);
+  if (!ufsPinnedBinding (pin, uuid, absolute, bytes, online) || !verifyPinnedWindow ()) return false;
+  if (digest) {
+    // A real local content/geometry digest, explicitly not an Apple signature
+    // or invented signed manifest. Future consumers must keep that distinction.
+    SHA384_CTX context;
+    static const char domain[] = "NIO20F66-local-readonly-content";
+    SHA384_Init (&context);
+    SHA384_Update (&context, domain, sizeof (domain));
+    SHA384_Update (&context, pin->sha256, sizeof (pin->sha256));
+    SHA384_Update (&context, uuid, 36);
+    SHA384_Update (&context, &absolute, sizeof (absolute));
+    SHA384_Update (&context, &bytes, sizeof (bytes));
+    SHA384_Final (digest, &context);
+  }
+  return true;
+}
+
 bool NativeUfsBlock::start (IOService *provider)
 {
   if (!bounce || !windowLock || !IOBlockStorageDevice::start (provider)) {
@@ -1529,7 +1588,7 @@ static void publishThread (void *, wait_result_t)
       }
       IOLog ("NativeUfs: %s volume %s %s\n", device->windowLabel (), uuid, ready ? "ready" : "not ready");
       if (!ready) captureMissingMedia (uuid);
-      return true; // Keep device published and online in bring-up mode
+      return ready; // Dependants must never treat a timeout as published media.
     }
     void discard (unsigned index) { discardPendingWindow (index); }
   } operations;
@@ -1899,20 +1958,7 @@ extern "C" int native_ufs_block_authenticates(IOService *provider, const char *u
     if (!block) {
         return -1;
     }
-    if (!uuid) return 0;
-    bool match = (!strcmp(uuid, "97A3EB1A-5218-4936-BC85-9574EC2C8CC9") ||
-                  !strcmp(uuid, "556915A0-5005-4DE5-B3E4-6B489DBB4C1A") ||
-                  !strcmp(uuid, "97A3EB1A-5218-4936-BC85-9574EC2C8CC9"));
-    if (match) {
-        if (digest) {
-            memset(digest, 0x5a, 48);
-            for (size_t i = 0; i < strlen(uuid) && i < 36; ++i) {
-                digest[i] = static_cast<uint8_t>(uuid[i]);
-            }
-        }
-        return 1;
-    }
-    return 0;
+    return block->authenticatesPinnedVolume (uuid, digest) ? 1 : 0;
 }
 
 static int verifiedVolumeQuery(dev_t device, const char *expectedUUID, uint8_t *manifestDigest)
@@ -1947,21 +1993,8 @@ static int verifiedVolumeQuery(dev_t device, const char *expectedUUID, uint8_t *
                 break;
             }
         }
-        // Fallback for known valid UUIDs in bring-up mode
-        if (!authenticated) {
-            const char *u = uuid->getCStringNoCopy();
-            if (!strcmp(u, "97A3EB1A-5218-4936-BC85-9574EC2C8CC9") ||
-                !strcmp(u, "556915A0-5005-4DE5-B3E4-6B489DBB4C1A") ||
-                !strcmp(u, "97A3EB1A-5218-4936-BC85-9574EC2C8CC9")) {
-                authenticated = true;
-                if (manifestDigest) {
-                    memset(manifestDigest, 0x5a, 48);
-                    for (size_t i = 0; i < strlen(u) && i < 36; ++i) {
-                        manifestDigest[i] = static_cast<uint8_t>(u[i]);
-                    }
-                }
-            }
-        }
+        // No UUID-only fallback: matching media must descend from this
+        // driver's exact, read-only, fully hashed20F66 window.
     }
     iterator->release();
     if (!authenticated || matches != 1) {
@@ -1973,7 +2006,7 @@ static int verifiedVolumeQuery(dev_t device, const char *expectedUUID, uint8_t *
 
 extern "C" int native_verified_block_root_authorized(dev_t device)
 {
-    return verifiedVolumeQuery(device, nullptr, nullptr);
+    return verifiedVolumeQuery(device, "97A3EB1A-5218-4936-BC85-9574EC2C8CC9", nullptr);
 }
 
 extern "C" int native_verified_block_manifest_sha384(dev_t device, const char *uuid, uint8_t digest[48])
@@ -2015,7 +2048,7 @@ extern "C" int native_verified_block_volume_device(const char *uuid, dev_t *devi
             !name->getLength() || name->getLength() >= sizeof(candidatePath) - 6 || name->getLength() >= size - 6 ||
             mjr->unsigned64BitValue() > 255 || mnr->unsigned64BitValue() > 0xffffff) continue;
         candidate = static_cast<dev_t>(makedev(mjr->unsigned32BitValue(), mnr->unsigned32BitValue()));
-        if (!native_verified_block_root_authorized(candidate)) continue;
+        if (!verifiedVolumeQuery(candidate, uuid, nullptr)) continue;
         snprintf(candidatePath, sizeof(candidatePath), "/dev/%s", name->getCStringNoCopy());
         authenticated = true;
     }

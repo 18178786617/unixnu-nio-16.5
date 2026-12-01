@@ -33,8 +33,12 @@ CONFIG_XNU_NATIVE_IOSTORAGE=n
 CONFIG_XNU_NATIVE_VIRTIO_BLOCK=n
 CONFIG_XNU_NATIVE_RAM_BLOCK=n
 CONFIG_XNU_VERIFIED_ROOT_PROBE=n
-CONFIG_XNU_OWNER_ROOT_AUDIT=n
-CONFIG_XNU_OWNER_ROOT_TRUST=n
+# R48 mounted the real OS then failed FSIOC_KERNEL_ROOTAUTH. Match the
+# architectural892 mounted-media path, but require this20F66 UFS provider to
+# hash its entire pinned read-only window; never a UUID-only fallback.
+# This is local-owner acceptance, not an Apple seal or signature assertion.
+CONFIG_XNU_OWNER_ROOT_AUDIT=y
+CONFIG_XNU_OWNER_ROOT_TRUST=y
 CONFIG_XNU_OWNER_CACHE_MOUNT=n
 CONFIG_XNU_OWNER_CACHE_STARTUP=n
 CONFIG_XNU_OWNER_BOOT_MANIFEST=n

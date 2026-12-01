@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """Fail early on any UFS stage input that is not the measured 20F66 target."""
+import argparse
 import ast
+import ctypes
 import hashlib
 import json
 from pathlib import Path
 import plistlib
 import re
+import subprocess
+import sys
+import tempfile
 import tomllib
 
 DEVICE = Path(__file__).resolve().parents[1]
@@ -21,7 +26,117 @@ def require(condition, message):
         raise SystemExit('UFS BRING-UP REFUSED: ' + message)
 
 
+def pinned_content_controls(zig=None):
+    """Compile the production header; real SHA256/I/O callbacks drive refusal tests."""
+    cc = [str(zig), 'c++'] if zig else ['xcrun', 'clang++']
+    source = r'''
+#include <stdint.h>
+#include <stddef.h>
+extern "C" int strcmp(const char *a, const char *b) {
+    while (*a && *a == *b) { ++a; ++b; }
+    return (unsigned char)*a - (unsigned char)*b;
+}
+extern "C" int memcmp(const void *a, const void *b, size_t n) {
+    const unsigned char *x=(const unsigned char *)a, *y=(const unsigned char *)b;
+    for(size_t i=0;i<n;++i) if(x[i]!=y[i]) return x[i]-y[i];
+    return 0;
+}
+extern "C" void *memcpy(void *d, const void *s, size_t n) {
+    for(size_t i=0;i<n;++i) ((volatile unsigned char *)d)[i]=((const unsigned char *)s)[i];
+    return d;
+}
+#include "RootPublication.h"
+struct Ops {
+    void (*init)(); int (*reader)(uint64_t,uint32_t,void *);
+    void (*hash)(const void *,size_t); void (*final)(void *);
+    void begin(){init();}
+    bool read(uint64_t at,uint32_t n,void *p){return reader(at,n,p)!=0;}
+    void update(const void *p,size_t n){hash(p,n);}
+    void finish(uint8_t p[32]){final(p);}
+    void progress(uint64_t){}
+};
+extern "C" __declspec(dllexport) int pin_test(unsigned mode, const uint8_t digest[32],
+    void (*init)(), int (*read)(uint64_t,uint32_t,void *),
+    void (*hash)(const void *,size_t), void (*final)(void *)) {
+    UfsPinnedRoot p = *ufsPinnedRoot("OS");
+    p.bytes=8192;
+    for(unsigned i=0;i<32;++i)p.sha256[i]=digest[i];
+    uint64_t base=kNioRootBase+p.offset;
+    if(mode==3) return ufsPinnedBinding(&p,"556915A0-5005-4DE5-B3E4-6B489DBB4C1A",base,p.bytes,true);
+    if(mode==4) return ufsPinnedBinding(&p,p.uuid,base+4096,p.bytes,true);
+    if(mode==5) return ufsPinnedBinding(&p,p.uuid,base,p.bytes,false);
+    static uint8_t buffer[4096]; Ops ops={init,read,hash,final};
+    auto r=ufsHashPinnedWindow(ops,p,base,p.bytes,buffer,mode==6?1:sizeof(buffer));
+    return (int)r.status;
+}
+'''
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        cpp = td / 'actual-pinned-window.cpp'
+        if sys.platform != 'win32':
+            source = '#define __declspec(x)\n' + source
+            cpp.write_text(source, encoding='utf-8')
+            subprocess.run([*cc, '-target', 'arm64-apple-ios17.0', '-std=c++17',
+                            '-ffreestanding', '-Werror', '-I', str(DEVICE / 'drivers/NioUfs'),
+                            '-c', str(cpp), '-o', str(td / 'actual-pinned-window.o')],
+                           check=True, capture_output=True)
+            return {'compiled': 'real ARM64 production header', 'runtime': '7 callbacks on Windows rig'}
+        cpp.write_text(source, encoding='utf-8')
+        obj = td / 'actual-pinned-window.obj'
+        dll = td / 'actual-pinned-window.dll'
+        command = [*cc, '-target', 'x86_64-windows-gnu', '-std=c++17', '-O1', '-Werror',
+                   '-ffreestanding', '-fno-stack-protector', '-fno-sanitize=all',
+                   '-I', str(DEVICE / 'drivers/NioUfs'), '-c', str(cpp), '-o', str(obj)]
+        subprocess.run(command, check=True, capture_output=True)
+        linker = [str(zig), 'lld-link'] if zig else ['lld-link']
+        subprocess.run([*linker, '/dll', '/noentry', '/nodefaultlib', '/machine:x64',
+                        '/out:' + str(dll), str(obj)], check=True, capture_output=True)
+        lib = ctypes.CDLL(str(dll))
+        init_t = ctypes.CFUNCTYPE(None)
+        read_t = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_uint64, ctypes.c_uint32, ctypes.c_void_p)
+        hash_t = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_size_t)
+        final_t = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+        state = {}
+        payload = bytes((i * 17 + 3) & 255 for i in range(8192))
+        origin = 58840832 + 1048576 // 4096
+        def begin(): state.update(hash=hashlib.sha256(), reads=0)
+        def read(at, count, dest):
+            state['reads'] += 1
+            if state.get('fail') and state['reads'] == 2: return 0
+            block = payload[(at - origin) * 4096:(at - origin + count) * 4096]
+            if len(block) != count * 4096: return 0
+            if state.get('corrupt') and state['reads'] == 2:
+                block = bytes([block[0] ^ 1]) + block[1:]
+            ctypes.memmove(dest, block, len(block))
+            return 1
+        def update(data, size): state['hash'].update(ctypes.string_at(data, size))
+        def final(dest): ctypes.memmove(dest, state['hash'].digest(), 32)
+        callbacks = init_t(begin), read_t(read), hash_t(update), final_t(final)
+        digest = ctypes.create_string_buffer(hashlib.sha256(payload).digest())
+        lib.pin_test.argtypes = [ctypes.c_uint, ctypes.c_void_p, init_t, read_t, hash_t, final_t]
+        lib.pin_test.restype = ctypes.c_int
+        try:
+            for label, mode, corrupt, fail, expected in (
+                ('real SHA256 full content', 0, False, False, 0),
+                ('corrupt last data block', 1, True, False, 3),
+                ('read failure', 2, False, True, 2),
+                ('unrelated same-shape UUID', 3, False, False, 0),
+                ('wrong physical window', 4, False, False, 0),
+                ('offline window', 5, False, False, 0),
+                ('bad bounce geometry', 6, False, False, 1),
+            ):
+                state.update(corrupt=corrupt, fail=fail)
+                code = lib.pin_test(mode, digest, *callbacks)
+                require(code == expected, label + ': unexpected production result ' + str(code))
+        finally:
+            ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+    return {'compiled': True, 'executed': 7, 'sha256': 'real hashlib callbacks, production loop'}
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--zig', type=Path, help='Existing Zig compiler for local Windows checks')
+    options = parser.parse_args()
     board = tomllib.loads((DEVICE / 'board.toml').read_text())
     require(board['board']['os_profile'] == 'ios-16.5-20F66', 'wrong OS profile')
     require('build-nio-ufs.py' in board['kernel']['archives'], 'UFS archive recipe missing')
@@ -42,6 +157,9 @@ def main():
 
     defconfig = (DEVICE / 'configs/nio_defconfig').read_text()
     require('CONFIG_XNU_NATIVE_UFS=y' in defconfig, 'UFS switch not enabled')
+    require('CONFIG_XNU_OWNER_ROOT_AUDIT=y' in defconfig and
+            'CONFIG_XNU_OWNER_ROOT_TRUST=y' in defconfig,
+            'R48 mounted root needs the real local-content media binding')
     require('build/nio-ufs/libNioUfs.a' not in defconfig,
             'UFS archive force-loaded twice; shared XNU build already adds the sheng path')
     builder = (DEVICE / 'scripts/build-nio-ufs.py').read_text()
@@ -104,6 +222,17 @@ def main():
     consts = (DEVICE / 'drivers/NioUfs/NioSkipSetupData.h').read_text()
     for symbol in ('kJ716fSkipSetupPlists', 'kNioChinesePreferences'):
         require(symbol in consts and symbol in driver, 'UFS skip-setup symbol unresolved: ' + symbol)
+    for token in ('ufsHashPinnedWindow', 'authenticatesPinnedVolume',
+                  'provider->getProvider', 'SHA256_Final'):
+        require(token in driver, 'local root identity/content provider missing: ' + token)
+    require('memset(digest, 0x5a' not in driver and 'memset(manifestDigest, 0x5a' not in driver and
+            'Fallback for known valid UUIDs' not in driver,
+            'never invent a manifest digest or accept an unrelated same-UUID media')
+    binding = (patches / 'offline-owner-root-binding-audit.patch').read_text()
+    require('readonly && device_vnode && device == rootdev &&' in binding and
+            'VNOP_IOCTL(rootvnode, FSIOC_KERNEL_ROOTAUTH' in binding and
+            'if (autherr && !owner_authorized)' in binding,
+            'root decision must preserve Apple result and bind actual read-only selected media')
     layout = (DEVICE / 'drivers/NioUfs/RootLayout.h').read_text()
     require('0x474e4853U' in layout and '0x544f4f52U' in layout,
             'SHNGROOT manifest magic parser missing')
@@ -194,7 +323,9 @@ def main():
                   'j716f-usb=1', 'ufs_linkage_checked'):
         require(token in ram, 'UFS RAM image recipe lost: ' + token)
     require('root_match_volume_uuid=OS_UUID' in ram, 'RAM image does not set measured root UUID')
-    print(json.dumps({'profile': 'ios-16.5-20F66', 'stage': 'UFS-only bring-up',
+    content_tests = pinned_content_controls(options.zig)
+    print(json.dumps({'pinned_content_tests': content_tests,
+                      'profile': 'ios-16.5-20F66', 'stage': 'UFS-only bring-up',
                       'patch_count': len(names), 'storage_headers': len(provenance['headers']),
                       'root_volume': OS_UUID, 'systemos_volume': SYSTEMOS_UUID,
                       'runtime_qualified': False, 'partition_write': False, 'passed': True},

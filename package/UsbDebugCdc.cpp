@@ -36,6 +36,10 @@ extern volatile unsigned int nio_match_start_enter, nio_match_start_return;
 extern char nio_match_probe_class[64], nio_match_start_class[64];
 extern volatile uint32_t native_ufs_probe_calls, native_ufs_matched;
 extern volatile uint32_t native_ufs_root_step;
+extern volatile uint32_t native_ufs_pin_status, native_ufs_pin_windows;
+extern volatile uint64_t native_ufs_pin_bytes;
+extern volatile int native_owner_root_apple_autherr, native_owner_root_decision;
+extern volatile int native_owner_root_readonly, native_owner_root_accepted;
 
 extern void boot_progress_stage(const char *text) __attribute__((weak_import));
 extern char boot_progress_ext[8][48] __attribute__((weak_import));
@@ -836,6 +840,12 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         s.reply.writeStr(buf);
         snprintf(buf, sizeof(buf), "[usb] UFSSTATE: probes=%u matched=%u root_step=%u\r\n",
                  native_ufs_probe_calls, native_ufs_matched, native_ufs_root_step);
+        s.reply.writeStr(buf);
+        snprintf(buf, sizeof(buf), "[usb] ROOTBIND: apple_autherr=%d local_decision=%d readonly=%d accepted=%d pin_status=%u pin_windows=%u pin_bytes=%llu trust=local-content-not-apple-seal\r\n",
+                 native_owner_root_apple_autherr, native_owner_root_decision,
+                 native_owner_root_readonly, native_owner_root_accepted,
+                 native_ufs_pin_status, native_ufs_pin_windows,
+                 (unsigned long long)native_ufs_pin_bytes);
         s.reply.writeStr(buf);
         s.reply.writeStr("[usb] STAGEMAP: 10/11=iokit 20/21=early_boot 30/31=interrupts 40/41=commpage 50/51=mac_policy 60/61=iokit_lockdown 70/71=kperf 80/81=bsd_init\r\n");
     } else if (strEq(raw, "services")) {

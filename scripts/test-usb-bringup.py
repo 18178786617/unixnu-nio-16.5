@@ -78,6 +78,12 @@ def main():
             raise AssertionError('Boot diagnostic must have a real XNU provider, not a stub: ' + symbol)
     if 'boot.state' not in usb or 'build/sheng-ufs/libShengUfs.a' not in (DEVICE / 'scripts/build-usb-debug.py').read_text():
         raise AssertionError('Boot state command or real UFS diagnostic closure missing')
+    for token in ('native_owner_root_apple_autherr', 'native_owner_root_decision',
+                  'native_owner_root_accepted', 'native_ufs_pin_status',
+                  'native_ufs_pin_windows', 'native_ufs_pin_bytes',
+                  'trust=local-content-not-apple-seal'):
+        if token not in usb:
+            raise AssertionError('Real root binding observation lost: ' + token)
     # Compare the real struct bodies, not same-named dummy byte arrays.
     layouts = re.findall(r'struct (nio_(?:metal_\w+|exit_rec)_usb)\s*\{[^}]*\};', usb)
     for name in layouts:

@@ -12,6 +12,28 @@ DEVICE = Path(__file__).resolve().parents[1]
 FRAMEWORK_COMMIT = '04573c510c5fd4892ca6948739389141cc9e05f5'
 
 
+def adapt_ufs_root_gates(text):
+    """Allow only this pinned UFS content provider at the two mounted-media gates.
+
+    This is the same two transport clauses used by the actual892 workflow,
+    now paired with full20F66 window SHA verification instead of UUID-only
+    acceptance. No optional probe, source-storage or second transport is faked.
+    """
+    edits = (
+        ('[ "$OWNER_ROOT_PROBE" != 1 ] && [ "${XNU_SOURCE_STORAGE:-0}" != 1 ]; then',
+         '[ "$OWNER_ROOT_PROBE" != 1 ] && [ "${XNU_SOURCE_STORAGE:-0}" != 1 ] && [ "${XNU_NATIVE_UFS:-0}" != 1 ]; then'),
+        ('{ [ "${XNU_NATIVE_VIRTIO_BLOCK:-0}" != 1 ] && [ "${XNU_SOURCE_STORAGE:-0}" != 1 ]; }; }; then',
+         '{ [ "${XNU_NATIVE_VIRTIO_BLOCK:-0}" != 1 ] && [ "${XNU_SOURCE_STORAGE:-0}" != 1 ] && [ "${XNU_NATIVE_UFS:-0}" != 1 ]; }; }; then'),
+    )
+    for old, new in edits:
+        if text.count(new) == 1 and old not in text:
+            continue
+        if text.count(old) != 1:
+            raise ValueError('Pinned UFS mounted-media gate anchor mismatch')
+        text = text.replace(old, new, 1)
+    return text
+
+
 def prepare(framework):
     framework = framework.resolve()
     revision = subprocess.check_output(['git', '-C', str(framework), 'rev-parse', 'HEAD'], text=True).strip()
@@ -45,9 +67,16 @@ if identifier == 'ArmCpu':
         text = text.replace(anchor, hook + '\n' + anchor)
         ast.parse(text)
         script.write_text(text, encoding='utf-8', newline='\n')
-    # No source reset, old binary cache, DriverKit23 substitution, storage-gate
-    # bypass, old symbol-name fixture or CI retry is installed here.
+    gate = framework / 'scripts/build-xnu-4k-baseline.sh'
+    original = gate.read_text(encoding='utf-8')
+    adapted = adapt_ufs_root_gates(original)
+    if adapted != original:
+        subprocess.run(['bash', '-n'], input=adapted.encode('utf-8'), check=True)
+        gate.write_text(adapted, encoding='utf-8', newline='\n')
+    # No source reset, old binary cache, DriverKit23 substitution, fake probe
+    # provider, old symbol-name fixture or CI retry is installed here.
     return {'framework_commit': revision, 'adapter': marker,
+            'ufs_mounted_media_gate_sha256': hashlib.sha256(adapted.encode()).hexdigest(),
             'build_arm_driver_sha256': hashlib.sha256(script.read_bytes()).hexdigest(),
             'proprietary_inputs_committed': False, 'runtime_qualified': False}
 

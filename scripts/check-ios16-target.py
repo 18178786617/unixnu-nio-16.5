@@ -62,9 +62,12 @@ def inspect_config(config, switches):
     require(config['adt']['root']['string']['model'] == 'iPhone10,3' and
             config['adt']['product']['string']['artwork-device-idiom'] == 'phone', 'Wrong phone ADT identity')
     require(switches.get('XNU_NATIVE_UFS') is True, 'Board UFS transport not enabled for this stage')
+    require(switches.get('XNU_OWNER_ROOT_AUDIT') is True and
+            switches.get('XNU_OWNER_ROOT_TRUST') is True,
+            'R48 needs local pinned-content mounted-media binding, not an unused boot argument')
     for name in ('NATIVE_AES', 'NATIVE_IOSTORAGE', 'NATIVE_LEGACY_DISPLAY', 'NATIVE_MOBILE_DISPLAY',
-                 'NATIVE_ADRENO', 'NATIVE_VIRTIO_BLOCK', 'NATIVE_RAM_BLOCK', 'OWNER_ROOT_TRUST',
-                 'OWNER_ROOT_AUDIT', 'OWNER_CACHE_MOUNT', 'OWNER_DATA_MOUNT', 'OWNER_BOOT_MANIFEST'):
+                 'NATIVE_ADRENO', 'NATIVE_VIRTIO_BLOCK', 'NATIVE_RAM_BLOCK',
+                 'OWNER_CACHE_MOUNT', 'OWNER_DATA_MOUNT', 'OWNER_BOOT_MANIFEST'):
         require(switches.get('XNU_' + name) is False, 'Unqualified source-stage switch: ' + name)
     require(not any('VOLUME_UUID' in key for key in switches), 'Old volume UUID in resolved defconfig')
     for arg in ('sheng-data-persist=0', 'native-ufs-root=1', 'nio-root-lba=%d' % UFS_ROOT_LBA,
@@ -384,6 +387,16 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             require(marker in data, 'UFS candidate missing code/root identity: ' + marker.decode())
         for old in OLD_ROOT_UUIDS:
             require(old.encode() not in data, '21H461 root UUID leaked into UFS candidate: ' + old)
+        for name in ('_native_owner_root_trust_enabled', '_native_owner_root_apple_autherr',
+                     '_native_owner_root_checkpoint', '_native_owner_root_accepted',
+                     '_native_verified_block_root_authorized', '_native_ufs_pin_status',
+                     '_native_ufs_pin_windows', '_native_ufs_pin_bytes'):
+            require(name in symbols, 'Real mounted-media/content provider absent: ' + name)
+        at = np.backed_offset(image['segments'], symbols['_native_owner_root_trust_enabled'], 4, len(data))
+        require(struct.unpack_from('<I', data, at)[0] == 1, 'Mounted-media acceptance was compiled out')
+        for marker in (b'NIO20F66-local-readonly-content', b'ROOTBIND: apple_autherr=',
+                       b'local-content-not-apple-seal', b'full pinned window SHA256'):
+            require(marker in data, 'Root content/binding observation absent: ' + marker.decode())
     return {'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data), 'version_symbol': version,
             'sparse_prelink_marker': 1, 'usb_linkage_checked': require_usb,
             'ufs_linkage_checked': require_ufs, 'ufs_matching': matching_report,

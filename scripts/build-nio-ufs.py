@@ -314,7 +314,9 @@ def main():
     if missing:
         raise SystemExit('NioUfs: prelink aliases are not absolute: ' + ', '.join(missing[:5]))
     exact = {'_native_ufs_probe_calls', '_native_ufs_root_step', '_native_ufs_store_read',
-             '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService', METACLASS}
+             '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService', METACLASS,
+             '_native_verified_block_root_authorized', '_native_ufs_pin_status',
+             '_native_ufs_pin_windows', '_native_ufs_pin_bytes'}
     missing = sorted(exact - names_in_archive)
     if missing:
         raise SystemExit('NioUfs: required symbols missing: ' + ', '.join(missing))
