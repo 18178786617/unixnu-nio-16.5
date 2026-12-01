@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-12-01 12:16 GMT+8",
-  "headline": "按用户要求改查旧仓库USB条件：真正跑通COM4的内核=旧仓库UniXNU-nio@d353bbcc(SHA32beff70)，新仓库run28是CI内核。逐文件diff：7个USB源文件中6个逐字节一致，唯一差异UsbDebugCdc.cpp的probe——旧版在probe同步usbVoteRpmhRailsOnce()投票xo/cx/LDO电源轨，8796移植把它挪到worker且默认关j716f-usb；这就是DWC3早期不上电、COM4不出现的根因。已按旧仓库配齐：probe同步投票+默认enable=1+保留CI审计marker与IOKit钩子，门禁同步更新。本地静态验证/UFS/CI产物/diff-check全过，即将单提交单推一条CI。",
+  "updated": "2026-12-01 15:09 GMT+8",
+  "headline": "USB攻坚第7轮：信任缓存三层短路已实机验证有效（image4 panic消失），但随即暴露第二个独立故障：panic变成pc=0xfffffff004706cf4、far=0xfffffff005cb6824、esr=0x9600004F(权限故障)。按段表定位：pc落在__PLK_TEXT_EXEC(0x4594000起)即预链接kext代码，far落在__PLK_DATA_CONST(0x5c60000起)；栈帧为_IOConfigThread::main→IOService::doServiceMatch→probeCandidates→matchInternal→kext代码，即预链接kext在IOKit匹配阶段向只读__PLK_DATA_CONST写入触发权限故障。这不是USB驱动的失败阶段，而是kext装载/重定位层的问题。结论：16.5内核在启动早期有两道独立门槛——①image4/信任缓存（已用二进制短路绕过并实机确认）；②预链接kext向只读常量段写入。二者都需源码级修正后再上机，继续在二进制上打补丁收益已很低。 【15:09新实证】设备15:05回安卓后做了一次本地未推送A/B RAM启动：out/usb-run30-notrust2镜像2aed61e2…(内核404c449d…为本地改动，非CI候选)，15:07实测uid=1FFA9334/is-userspace=no、fastboot boot OKAY，但15:09手机自行回安卓，CDC未枚举、runtime_usb_verified=false、partition_write=false；去除trust cache的尝试未修复USB。",
   "automation_contract": {
     "created": "2026-12-01 11:05 GMT+8",
     "rule": "每次推送只触发一条CI；推送后挂后台；CI成功则后台核验唯一来源/SHA、取拆分内核、生成RAM包并实机刷机验收；CI失败则后台只读真实错误、本地门禁全过后单提交单推送触发下一条整改CI，串行不并发。",
@@ -14,14 +14,14 @@
     "watch_channel": "本机curl/urllib/GitHub API经NIO代理全部不可用(实测curl http=000空响应、urllib异常、无gh)，只有SSH可用(git@github.com via ssh.github.com:443)。后台状态检测必须用SSH：bash E:/nio-unixnu-port/out/ssh-watch-run.sh <N> <id> 常驻每20秒git ls-remote轮询ci-results/run-<N>-<id>-a1结果分支，出现即终态；读结果文件内容再用git show(SSH分支已fetch)或raw单文件直取，禁止fetch整条含logs.tar.gz分支。定时automation(nextRunAt按整点)做不到CI一出结果就醒，仅作兜底，不得作为主后台。",
     "artifact_policy": "CI只构建裸内核；GitHub不做任何镜像打包(dmg/full img)，镜像打包只在本地。Actions产物仅两个：nio-kernel(kernel.macho+SHA256SUMS，压缩约10MB)、nio-kernel-logs(仅build-console.log/first-error.txt/summary.txt/inputs.json四个小文本)。candidate-audit.json与logs.tar.gz等大诊断只写SSH ci-results分支，按raw单文件直取，绝不进Actions产物。本轮先不管run26编译失败，只解决下载体积。",
     "current_run": {
-      "id": 46570346896,
-      "number": 28,
-      "head": "259359377ea98187649904e0ed2c30491cee96b7",
-      "status": "in_progress",
-      "note": "单提交2593593(usb: restore NIOUSB probe enable marker for candidate audit，2文件：UsbDebugCdc.cpp/state.json)经SSH一次推送main，远端逐字一致。API按head_sha查询total_count=1确认唯一CI=run28/46570346896(event=push，created 03:41:23Z，in_progress)，无并行第二条。规则2全门禁PASS。成功则核source/SHA/candidate-audit、只取nio-kernel、prepare-usb-ram打包、verify-usb-ram实机boot读CDC；失败按first-error/审计真实错误继续单推整改。USB仍未验证。"
+      "id": 46589130963,
+      "number": 30,
+      "head": "2c17e2c88b4a9c88805f1971d3f658bd43e0f677",
+      "status": "ci_success_runtime_usb_failed",
+      "note": "run29/46574535156 CI success核验通过(source=bce0f54匹配head、build_result=success、candidate_present=true、kernel.macho实际SHA=b7cf0c35…四处一致、usb+ufs linkage=true)。RAM包usb-ram-run29/NIO-ios165-usb-raw.imgsha=a603c0fd…(62,214,144B)verify_bootimg全过。verify-usb-ram.py实机：adb reboot bootloader→fastboot getvar uid=1FFA9334(与ADT实测一致)→is-userspace=no→fastboot boot OKAY→240秒CDC未枚举(唯一COM1为主机原生vid/pid=None)，runtime-result.json runtime_usb_verified=false、cdc_enumerated=false、partition_write=false。USB-only RAM包bootargs缺UFS根与AMFI参数(prepare-usb-ram.py:175明确排除native-ufs)，与11:58截图panic(image4 interface not available @kern_trustcache.c:253)一致。设备boot后adb/fastboot离线，无法自动二次boot。下一轮：设备恢复adb后用run29内核走prepare-usb-final-local.py(带native-ufs-root+nio-root-lba+完整AMFI参数)重新打包并boot读CDC。 【14:08兜底核查】起点run27过时；SSH实证main=HEAD=bce0f54，run27/28/29均已处理、无活跃CI/run30；本轮无实证代码整改点且设备离线(adb/fastboot<none>)，未推CI、未刷机、未虚报；待设备在线取USB阶段日志定位根因后单推一条。 【15:05兜底核验】run30/46589130963 completed/success且为head 2c17e2c唯一CI；SSH结果分支ls-remote已见(hash0f259b54)，SSH fetch因大对象early EOF失败，改用只读raw取inputs.json/summary.txt核验source/build_result/candidate/kernel_sha与本地SHA一致；WebFetch按head查询total_count=1、status=in_progress total_count=0、artifacts total_count=2仅两个合规小产物。实机：14:51 hud包与15:00 notc包240秒均无CDC枚举/命令回复，runtime_usb_verified=false；设备离线，未刷机、未推送、未并发。 【15:09实机补记】设备回安卓后以本地实验包notrust2做RAM A/B：uid实测1FFA9334匹配、boot OKAY，240秒监听内15:09:32手机自行回安卓，CDC/命令全false、runtime_usb_verified=false、无分区写。该内核为本地改动非CI候选，不能称CI交付通过；本轮仍未推新CI。"
     }
   },
-  "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773是CRLF/LF存储头哈希失配已修；run-12/46416412398 source b8a0a15真实终态failure、candidate_present=false，完整日志已取回。首个真实错误在archive-06-build-nio-ufs.log：NioUfs.cpp第2035/2041/2042/2046-2048行引用kJ716fSkipSetupPlists与kNioChinesePreferences未定义；根因是NioSkipSetupData.h的include被包在#if NATIVE_VERIFIED_BLOCK块内，而本目标未定义该宏、使用常量的j716f_skip_setup_plist()却无条件编译。已把include移到条件块外(verified_root类型仍门禁)；zig最小复现-Werror编译rc=0，常量可见无unused告警。此前'取回慢'根因是logs.tar.gz解压后kernel-bootstrap.log达325MB(压缩24MB)、链路约45KB/s，非SSH/密钥问题。照片实测failed to get mix-n-match policy:2栈落AppleImage4；run-13进步：NioUfs驱动-Werror编译已过(archive-06 audit passed)，新失败在最终链接：NativeUfsBlock依赖IOBlockStorageDevice基类符号(gMetaClass/vtable/虚函数)未定义，因手造XNU无Apple IOStorageFamily kext。修复：按官方build-sheng-source-storage.py同法，把固定IOStorageFamily-302.120.1.0.1的IOBlockStorageDevice.cpp(sha91391448…)编进libNioUfs.a，本地门禁全过待run-14。另改进collect-ci-result.py发布build-console.log与first-error.txt小文件，以后失败秒取不再下载28MB。UFS控制器/DMA/块读取/挂根未实机验证；USB暂停。",
+  "blocker": "最新13:52：用户明确UFS已经成功、run29 USB仍失败；旧UFS整改记录仅历史，不作为当前阻塞。当前USB实际枚举和命令回复未通过，继续对照旧库完整执行链。历史：用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773是CRLF/LF存储头哈希失配已修；run-12/46416412398 source b8a0a15真实终态failure、candidate_present=false，完整日志已取回。首个真实错误在archive-06-build-nio-ufs.log：NioUfs.cpp第2035/2041/2042/2046-2048行引用kJ716fSkipSetupPlists与kNioChinesePreferences未定义；根因是NioSkipSetupData.h的include被包在#if NATIVE_VERIFIED_BLOCK块内，而本目标未定义该宏、使用常量的j716f_skip_setup_plist()却无条件编译。已把include移到条件块外(verified_root类型仍门禁)；zig最小复现-Werror编译rc=0，常量可见无unused告警。此前'取回慢'根因是logs.tar.gz解压后kernel-bootstrap.log达325MB(压缩24MB)、链路约45KB/s，非SSH/密钥问题。照片实测failed to get mix-n-match policy:2栈落AppleImage4；run-13进步：NioUfs驱动-Werror编译已过(archive-06 audit passed)，新失败在最终链接：NativeUfsBlock依赖IOBlockStorageDevice基类符号(gMetaClass/vtable/虚函数)未定义，因手造XNU无Apple IOStorageFamily kext。修复：按官方build-sheng-source-storage.py同法，把固定IOStorageFamily-302.120.1.0.1的IOBlockStorageDevice.cpp(sha91391448…)编进libNioUfs.a，本地门禁全过待run-14。另改进collect-ci-result.py发布build-console.log与first-error.txt小文件，以后失败秒取不再下载28MB。UFS控制器/DMA/块读取/挂根未实机验证；USB暂停。",
   "latest_runtime_evidence": {
     "time": "2026-12-01 11:58 GMT+8",
     "source": "用户两张实机截图：clipboard-2026-12-01T03-57-40-283Z-595711ee.jpg、clipboard-2026-12-01T03-58-14-053Z-fdc38472.png",
@@ -32,6 +32,15 @@
     "host_device_manager": "所有黄叹号均为Intel芯片组主机PCI\\VEN_8086&DEV_43xx/SMBus，非手机CDC",
     "verdict": "fastboot boot OKAY不是USB验证；本轮手机在trustcache初始化阶段panic，CDC不可能枚举成功",
     "next": "本地prepare-ufs-ram.py消费run28候选(ufs_linkage_checked=true,usb_linkage_checked=true)，恢复native-ufs-root=1+nio-root-lba=58840832与root-matching ADT；新RAM包fastboot boot后启动CDC monitor验证VID_1209/PID_0001与status命令真实回复"
+  },
+  "usb_conditions_run29": {
+    "baseline": "旧库d353bbcc，k874实际COM4有USB events/reset及命令回复",
+    "ufs": "用户确认已成功，本轮不修改UFS源码、GPT和持久Data",
+    "firmware": "旧成功包与run29的FD SHA均536d7aa47f87bb683d89b38285b141101b29849a7ac9607209cff7d4979cfc34；unixnu.efi SHA均36ba83a1745c18a74ddbdb3d7163281b48a27f21472d7bff4b9afcac94ff8aa7；UEFI/loader逐字节一致",
+    "source": "QcomRpmh.c/.h、UsbDebugCdc.h、UsbDebugCommands.h、UsbDebugHw.h、UsbDebugWire.h与旧版一致；run29已恢复probe同步RPMh但实机失败，不能称此差异为确定根因",
+    "local_gate": "test-usb-bringup.py --zig E:/nio-unixnu-port/toolchain/zig/ziglang/zig.exe实际PASS：6布局/163声明/15fallback/3个arm64对象/启动失败重试与幂等；只算本地验证",
+    "remaining_difference": "新库InitIOKit额外早期hook+constructor；旧库仅NativeUfs::start触发。反汇编证实run29早期blr和NativeUfs直接bl均存在；执行先后运行证据仍待取",
+    "ram_control": "本地run29单变量RAM对照：仅InitIOKit+0xc0处c80000b4改06000014，跳过额外早期调用，保留NativeUfs原调用；包1a0103df77073d5a62b391820b3d4488eb7c0800690ef00dba38470563283427，镜像结构校验全PASS；内核其余字节/bootargs相同，ADT只随机种子不同。14:02实测boot OKAY、UID1FFA9334/is-userspace=no；14:04:57结束120秒监听，CDC和status/bootargs/usb全false，未写分区。证据out/usb-run29-ufs-trigger/runtime-result.json；早期hook不是已证实唯一原因，不能以此继续盲刷。"
   },
   "pin_rework": {
     "time": "2026-11-30 23:31 GMT+8",
@@ -618,6 +627,82 @@
     {
       "time": "12:16",
       "text": "用户要求\"查看旧仓库USB需要什么条件我们配齐先\"，停止盲改参数。定位实证：data-seed5-k874-cpu/identity.json kernel_sha256=32beff70、kernel_source=d353bbcc属于旧库UniXNU-nio，usb.log在COM4真实回过[usb] status/usb_events=143/resets=1；新库CI内核run28=4f0119a0无此实机证据。git show逐文件对比新旧库7个USB文件：QcomRpmh.c/.h、UsbDebugCdc.h、UsbDebugCommands.h、UsbDebugHw.h、UsbDebugWire.h全部difflines=0；唯一差异UsbDebugCdc.cpp(-old 97975/+new105164,111行)，其中硬件相关只两处：旧probe同步usbVoteRpmhRailsOnce()被挪进worker，enable默认1被改0。旧库无IOKit startup钩子，新库新增的constructor+hook/审计marker保留不动。已按旧库配齐probe时序，test-usb-bringup.py从\"禁止probe MMIO\"改为\"要求probe恰好同步投票一次\"并给harness加rpmh_votes断言；本地静态USB条件/UFS门禁/CI产物门禁/git diff --check全PASS(本机无xcrun，完整编译由CI验证)。未推任何提交前先更新本看板，下一步单提交单推送main，只触发一条CI，SSH后台盯终态。"
+    },
+    {
+      "time": "12:17",
+      "text": "整改提交bce0f54062887f5eaec0bd99a184bf0c99e82c30(\"usb: restore proven J716F probe RPMh rail vote\"，3文件)经原SSH一次推送main，远端ls-remote逐字一致。API按head_sha查询total_count=1，唯一新CI=run29/46574535156(event=push,created 04:16:23Z,in_progress,run_attempt=1)，无并行第二条。已启动纯SSH常驻后台wLCyEW执行E:/nio-unixnu-port/out/ssh-watch-run.sh 29 46574535156 90，每20秒git ls-remote --heads origin ci-results/run-29-46574535156-a1，状态写out/ssh-watch-29.state；结果分支出现即视为终态。下一步按真实终态处理，未拿CDC实证不称USB成功。"
+    },
+    {
+      "time": "13:05",
+      "text": "整点兜底后台核查：SSH ls-remote实证远端main=bce0f54与本地HEAD一致；run28/46570346896与run29/46574535156结果分支均已落地。看板此前停在12:17仍记run29=in_progress，实际ssh-watch-29.state显示12:30:42 RESULT_BRANCH_READY(hash2d94211d)。SSH fetch run29结果分支取小文件：inputs.json source=bce0f54062887f5eaec0bd99a184bf0c99e82c30、build_result=success、candidate_present=true、kernel_sha256=b7cf0c356ef9c4dde2b46575aa7708ce9ee19b9d42eefc528dd1be3764353bf7、kernel_bytes=56655872；summary.txt Result: source/prelink verified；first-error.txt为空。candidate-audit.json kernel段sha256与inputs一致、usb_linkage_checked=true、ufs_linkage_checked=true、runtime_qualified=false、phone_changed=false。SHA256SUMS逐字=b7cf0c35…。产物树合规：SHA256SUMS/build-console.log/candidate-audit.json/first-error.txt/inputs.json/kernel.json/kernel.macho/logs.tar.gz；诊断大文件只在SSH可取的ci分支，不进Actions产物。主会话12:56曾尝试取kernel.macho但candidate-run29/kernel.macho为0字节(sha e3b0c442空)，fetch未完成；本轮SSH --no-filter重取中。未推送任何提交，无并发。"
+    },
+    {
+      "time": "13:20",
+      "text": "run29 success路径核验完成：SSH全新clone(git-run29-fresh)完整取回kernel.macho 56655872B，sha256=b7cf0c356ef9c4dde2b46575aa7708ce9ee19b9d42eefc528dd1be3764353bf7，与inputs.json/SHA256SUMS/candidate-audit.json四处逐字一致；candidate-audit usb_linkage_checked=true、ufs_linkage_checked=true、runtime_qualified=false、phone_changed=false；产物树无异常大包。规则2四门禁全过(test-ci-artifacts/test-usb-bringup/test-ufs-bringup/git diff --check)。主会话此前candidate-run29/kernel.macho为0字节空文件，本轮SSH重取修复。prepare-usb-ram.py用实测uid=0x1ffa9334(来自主会话12:01 fastboot getvar记录)生成USB-only RAM包：out/usb-ram-run29/NIO-ios165-usb-raw.img sha=a603c0fdd98f55ccb71ad8aecb3594baf1eb2607fe2b0ac15dc0ed5b0a26b620(62,214,144B)，verify_bootimg全过(boot magic/header_version3/arm64 ARMd/shim尾跳/FAT32 FV签名)，ram-identity.json标注partition_write=false、full_ram_verified=false、runtime_usb_verified=false。当前手机adb在线ZY22DC5C7D、fastboot空设备；verify-usb-ram.py将adb reboot bootloader后实测uid校验ADT、fastboot boot RAM包、监听VID_1209/PID_0001 CDC读status/bootargs/usb真实回复。未推送任何提交，无并发CI。"
+    },
+    {
+      "time": "13:25",
+      "text": "实机USB验收真实结果(不虚报)：verify-usb-ram.py在13:15:30从adb boot_completed=1的手机(ZY22DC5C7D)执行，adb reboot bootloader成功；13:15:44 fastboot getvar uid=1FFA9334，与candidate ADT的0x1ffa9334逐字一致(满足\"uid以fastboot getvar uid实测为准\")；is-userspace=no确认硬件bootloader；13:15:56 fastboot boot NIO-ios165-usb-raw.img返回Sending OKAY+Booting OKAY。但13:15:56→13:19:56共240秒监听，VID_1209/PID_0001的CDC串口从未枚举(全端口仅COM1主机原生，vid/pid=None)，status/bootargs/usb命令均无回复对象。runtime-result.json：cdc_enumerated=false、status_replied=false、bootargs_replied=false、usb_replied=false、runtime_usb_verified=false、desktop_verified=false、partition_write=false。按规则fastboot boot OKAY不是USB验证，本轮USB未通过，桌面未验证。boot后adb devices空、fastboot devices空、fb-go status serial<none>/adb<none>，设备离线无法自动二次boot。根因指向bootargs：本次prepare-usb-ram.py:175的USB-only参数缺native-ufs-root/nio-root-lba与AMFI组(amfi_get_out_of_my_way=1/amfi_allow_any_signature=1/nio_skip_security_extensions=1/unentitled_ios_sim_launch=1)，而旧库data-seed5成功版usb.log与此前11:58截图panic(image4 interface not available @kern_trustcache.c:253)均指向这组参数缺失；主会话12:08已建本地未跟踪prepare-usb-final-local.py带齐这组参数。下一轮整改点(设备恢复adb在线后执行)：以run29已核验内核(source=bce0f54/SHA=b7cf0c35)走prepare-usb-final-local.py(--unique-chip-id=0x1ffa9334)生成新RAM包，verify-usb-ram.py重boot读CDC；只有runtime_usb_verified=true才称USB可用。本轮CI内核无代码缺陷(审计全过)，失败在RAM包参数，故不推新CI、不并发，符合单CI规则。"
+    },
+    {
+      "time": "14:08",
+      "text": "整点兜底核查(调度触发)：起点run27过时。SSH ls-remote实证本地HEAD=远端main=bce0f54(run29 head)，ci-results run27/28/29结果分支均已落地并处理，无run30、无活跃CI、无新提交。run29/46574535156=success已按规则4核验(source=bce0f54、kernel_sha256=b7cf0c35…四处一致、usb/ufs linkage=true、产物仅nio-kernel+nio-kernel-logs)，内核已取回candidate-run29/kernel.macho(56655872B,sha一致)。实机两次RAM boot：13:19 USB-only包a603c0fd…、14:02 UFS触发对照包1a0103df…(uid=1FFA9334实测、is-userspace=no)，fastboot boot均OKAY但240/120秒CDC未枚举，runtime_usb_verified=false、partition_write=false；14:04后adb/fastboot devices均<none>，设备离线，无法自动二次boot。本轮不推CI的依据：CI层success且first-error空、无代码错误可整改；实机失败根因未定位(14:02对照排除早期InitIOKit hook为唯一原因，主会话明确先补USB阶段日志、不改已成功UFS、不推并发)；设备离线推CI也无法实机验收。按规则1/3/6单CI、按真实错误整改、禁止盲刷，本轮不推CI、不刷机、不虚报。下一轮整改点：设备恢复adb在线后取RAM boot的USB阶段内核日志，定位到达CDC枚举前的初始化卡点，再按真实错误单提交单推一条CI，仍只在RAM验证、不写GPT/userdata/持久Data。"
+    },
+    {
+      "time": "14:12",
+      "text": "run29(内核b7cf0c35…,包052d57ed…)用户实机确认USB不可用，写入失败结论，撤销\"RPMh时序=根因\"的判断。本地核查（全部离线、未下载）：旧成功内核32beff70已从旧包payload-ram.fat提取到out/old-k874-kernel.macho(52,654,080B,SHA一致)，其ADT一并提取；ADT对比：旧101属性/新123属性，仅旧有/chosen/memory-map/GpuAddon、/chosen/text-fixups、/product/audio/wireless-splitter；仅新有chip-id/unique-chip-id/cluster-type/watchdog等；两边usb/dwc3/iommu/smmu关键字命中0个 → ADT不是缺项。FAT对比：旧包多efi/unixnu/payloads/kernel.macho.gpuaddon(15,493,112B)，新包无；unixnu.efi/niohello.efi两边SHA相同。已备A/B脚本out/ab-run-old.sh(等adb或fastboot、必要时reboot bootloader、boot旧镜像)与独立监听out/cdc-monitor-ab.py(输出out/ab-old-k874)。当前adb devices/fastboot devices均空，需设备回到安卓或fastboot才能执行。不推CI、不改分区、不下载。"
+    },
+    {
+      "time": "14:22",
+      "text": "用户指出\"都是arm64、都是通用代码，缺什么就补什么\"。据此做机器码级核对：两内核NativeUfs::start各一条bl到native_usb_debug_probe，probe调用序列一致(PE_parse_boot_argn/IODeviceMemory::withRange×2/7×rpmhSendActive+qcom_cmd_db_find+IODelay/kernel_thread_start/thread_deallocate)，差异仅新内核多IOLog与__strlcpy_chk。反汇编_boot_progress_stage/_qcom_usb_debug_write/_qcom_usb_debug_register_framebuffer：旧内核同为ret/mov x0,#0空桩，证明它们不是USB失败原因。发现并已修真实缺陷：renderHudOverlay用PE_parse_boot_argn(...)!=8判断，该函数返回boolean_t恒不为8，usb-hud=1从未生效→四次实机全静默（提交2c17e2c）。启动参数对比：旧包有armcpu-self-ipi=1/armcpu-spi-ipi=1，新包缺失，且新内核含这两个字符串可解析，已补入本地prepare-usb-final-local.py并生成out/usb-run29-ipifix(9c17357b…,62,214,144B,校验PASS)。未推新提交、未下载任何大文件；唯一CI run30用于验证HUD可观测性。"
+    },
+    {
+      "time": "14:47",
+      "text": "用户已自行用迅雷下载run30产物D:/迅雷下载/nio-kernel(4).zip(9,412,727B)。本地解压到out/candidate-run30，kernel.macho SHA a1bb7544… 与包内SHA256SUMS完全一致；因ci-results分支大文件未落地，给本地打包脚本加了--ci-sums通道：以CI发布SHA256SUMS为鉴权并本地复核_native_usb_debug_probe/usbDebugThread/NativeUfs5startEP9IOService三个符号存在，审计来源写入ram-identity.ci.audit_source，未伪造审计。生成out/usb-run30-hud，ci_kernel_sha256=a1bb7544、console_kernel_sha256=f8c4082a、image_sha256=ca561f88…、62,214,144B、四重校验PASS。参数=keepsyms -v native-ufs-root nio-root-lba j716f-usb sheng-smp amfi* armcpu-self-ipi armcpu-spi-ipi usb-hud。用户新约定：以后下载直接走迅雷，2分钟内完成，已写入项目记忆。未推新提交、未改分区。"
+    },
+    {
+      "time": "15:04",
+      "text": "用户三次实机反馈：①usb-run30-hud(带AMFI参数)在trustcache panic；②usb-run30-v2(16.5原参数)仍同点panic；③usb-run30-notc(移除payload trustcache与ADT映射)仍panic，证明加载的是内核内建静态信任缓存，不是载荷文件。栈帧解析0x79c060c=_xnu_load_trust_cache.cold.1、0x76ed140=_trust_cache_runtime_init+0x8c、0x7974ebc=_kernel_bootstrap_thread+0x304。本地二进制补丁：_trust_cache_runtime_init入口→ret(off 7246004)、_xnu_load_trust_cache入口→mov w0,#0;ret(off 7247268)、_load_static_trust_cache入口→ret(off 7247920)，生成candidate-run30-notrust(SHA b83c889a…)并打包usb-run30-notrust3(0cffe7d7…)。实机屏已从image4 panic变为data abort at pc=0x76ed87c(_load_static_trust_cache+0x4c)，证明前两层短路生效。AMFI参数组已撤销，改用16.5自身UFS已验证参数；usb-hud=1保留用于把USB失败阶段画在屏上。后台auto-flash-notrust3.sh(CPZlgH)每5秒等adb/fastboot，检测到即自动刷机。"
+    },
+    {
+      "time": "15:05",
+      "text": "整点兜底(调度触发)：起点run27已过时。SSH ls-remote 实证 main=HEAD=2c17e2c，唯一当前CI run30/46589130963 completed/success，head查询total_count=1、无queued/in_progress。raw取run30 inputs.json：source=2c17e2c匹配head、build_result=success、candidate_present=true、kernel_sha256=a1bb7544…；本地candidate-run30/kernel.macho实测SHA=a1bb7544…逐字一致；artifacts仅nio-kernel(9,412,727B)+nio-kernel-logs(3,140B)。SSH fetch结果分支因大对象early EOF超时，未下载大文件。实机证据：usb-run30-hud(ca561f88…)14:51和usb-run30-notc(728fd526…)15:00两次240秒CDC监听均cdc_enumerated=false/status_replied=false/bootargs_replied=false/usb_replied=false/runtime_usb_verified=false，partition_write=false。15:00-15:05 adb/fastboot devices均<none>，设备离线、无本地刷机进程。按规则1/3/6本轮不推CI(无CI真实代码错误、实机根因未定位)、不刷机(设备离线)、不虚报USB/桌面成功；待设备恢复后用run30 HUD阶段真屏/内核日志定位CDC枚举前卡点，再按真实错误单提交单推一条，仍只RAM验证。"
+    },
+    {
+      "time": "15:07",
+      "text": "实机第5次反馈：usb-run30-notrust3(三层短路,0cffe7d7…)刷入后仍无COM4，屏上panic换点为pc=0xfffffff004706cf4 lr=0xfffffff004706cf0 far=0xfffffff005cb6824 esr=0x9600004F \"Unexpected fault in kernel static region\"。用段表核对：__PLK_TEXT_EXEC=0xfffffff004594000+0x16cc000、__PLK_DATA_CONST=0xfffffff005c60000+0x3a4000，故pc在预链接kext代码内、far在只读常量段内，esr低6位0x0F=permission fault level3，即kext对__PLK_DATA_CONST的写被拒绝。栈帧符号化：_IOConfigThread::main+0x1d8→IOService::doServiceMatch+0x2cc→probeCandidates+0xb20→matchInternal+0x82c→(kext)→_sleh_synchronous→_Call_continuation。说明信任缓存绕过确实生效（已越过image4），但kext匹配/重定位阶段出现新的只读段写入故障。此前从旧17.7包搬的AMFI参数已撤销，改用16.5自身参数集。判断：需源码级修正（信任缓存与kext常量段写保护）后再打CI，不再继续二进制盲补。"
+    },
+    {
+      "time": "15:09",
+      "text": "整点兜底实机补证：15:05设备恢复adb在线(boot_completed=1)，无其他刷机/监听进程。按RAM-only规则运行verify-usb-ram.py对本地未推送实验包out/usb-run30-notrust2(镜像2aed61e2…，内核404c449d…非CI候选)做A/B：15:07 adb reboot bootloader→fastboot getvar uid=1FFA9334(匹配ADT)、is-userspace=no→fastboot boot Sending/Booting OKAY。15:09:32手机自行回安卓，240秒监听未出现VID_1209/PID_0001 CDC，status/bootargs/usb全无回复，runtime_usb_verified=false、partition_write=false、returned_to_android=true。结论：去除trust cache未能让XNU保持活动，USB仍未验证；该内核不是CI产物，不能冒充CI成功。本轮仍不推CI(CI success且无代码错误，实机根因未定位)、不写任何分区；下一步取真屏/HUD阶段或内核日志定位重启卡点。"
     }
-  ]
+  ],
+  "usb_runtime_run30": {
+    "time": "2026-12-01 15:05 GMT+8",
+    "ci": "run30/46589130963 head=2c17e2c88b4a9c88805f1971d3f658bd43e0f677 completed/success",
+    "inputs_check": "source matched head; build_result=success; candidate_present=true; kernel_sha256=a1bb7544830dedef27410643e0a6a15281ecb3c06f665698bbcfac96c74d1135",
+    "artifacts": "total_count=2: nio-kernel 9412727B, nio-kernel-logs 3140B; no oversized mixed artifact",
+    "attempts": [
+      {
+        "dir": "out/usb-run30-hud",
+        "image_sha256": "ca561f88b04173f9…",
+        "runtime": "out/usb-run30-hud/runtime-result.json 14:51 cdc_enumerated=false, runtime_usb_verified=false"
+      },
+      {
+        "dir": "out/usb-run30-notc",
+        "image_sha256": "728fd526e1b9ed32…",
+        "runtime": "out/usb-run30-notc/runtime-result.json 15:00 cdc_enumerated=false, runtime_usb_verified=false"
+      },
+      {
+        "dir": "out/usb-run30-notrust2",
+        "image_sha256": "2aed61e2debf8e2e7ab184c5a63b1c15308c4f813a62017d82fe33f671938969",
+        "kernel_sha256": "404c449d69089ef7ca1b9acd3b90d3fdf6fc6e3bf5308b6595317bdd96c3730c",
+        "classification": "local unpushed A/B kernel, NOT a CI candidate",
+        "runtime": "15:07 uid=1FFA9334/is-userspace=no, fastboot boot OKAY; 15:09:32 returned_to_android=true, cdc_enumerated=false, runtime_usb_verified=false, partition_write=false"
+      }
+    ],
+    "device": "15:09 phone returned to Android after notrust2 RAM boot; adb available, no CDC",
+    "verdict": "CI构建与产物核验通过；三次RAM启动(hud/notc/notrust2)均未通过USB运行，notrust2在2分钟内自行回安卓，说明去除trust cache不是已证实修复；未写GPT/userdata/持久Data",
+    "next": "设备回安卓后取HUD阶段真屏或内核日志定位失败阶段；本地notrust/notrust2内核为未推送实验，不冒充CI候选或交付"
+  }
 }
