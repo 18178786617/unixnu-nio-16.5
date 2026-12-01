@@ -38,8 +38,8 @@ def object_closure_controls(namespace, directory):
     required = {'_nprocs', '_initproc', '_nio_boot_stage', '_native_owner_root_trust_enabled'}
     if not required <= exports or measured['mode'] != 'actual-xnu-link-filelist-objects':
         raise AssertionError('Actual ARM64 object providers were not retained')
-    if '_static_only' in exports or '_local' in exports:
-        raise AssertionError('Private object statics must not resolve external imports')
+    if {'_static_only', '_local', '_import_only'} & exports:
+        raise AssertionError('Local statics or unresolved imports must not resolve external imports')
     filelist = directory / 'link.filelist'
     original = filelist.read_bytes()
     (directory / 'unlisted.o').write_bytes((directory / 'kernel-providers.o').read_bytes())
@@ -94,6 +94,12 @@ def main():
                + entries + strings)
     if namespace['kernel_definitions'](fixture) != {'_external', '_private'}:
         raise AssertionError('Closure must keep N_PEXT but refuse static/debug/undefined symbols')
+    # N_UNDF with a nonzero value in a linked executable is not evidence of a
+    # usable definition. The new common case is restricted to MH_OBJECT.
+    common_fixture = bytearray(fixture)
+    struct.pack_into('<Q', common_fixture, 56 + 4 * 16 + 8, 4)
+    if namespace['kernel_definitions'](common_fixture) != {'_external', '_private'}:
+        raise AssertionError('Common storage was incorrectly accepted from an executable')
     flags = ['-O2', '-Wall', '-Wextra', '-Werror', '-ferror-limit=0']
     cflags = ['-std=gnu11', '-Wstrict-prototypes', *flags]
     package = DEVICE / 'package'
@@ -240,15 +246,24 @@ int main() {
         provider_source = closure / 'kernel-providers.c'
         provider_source.write_text('int nprocs, initproc, nio_boot_stage;\n'
                                    'int native_owner_root_trust_enabled = 1;\n'
-                                   'static int static_only __attribute__((used));\n', encoding='utf-8')
+                                   'static int static_only __attribute__((used));\n'
+                                   'extern int import_only;\n'
+                                   'int read_import(void) { return import_only; }\n', encoding='utf-8')
         provider_obj = closure / 'kernel-providers.o'
-        run([*cc, *target, '-ffreestanding', '-c', provider_source, '-o', provider_obj])
         empty = closure / 'empty.c'
         empty.write_text('static int local __attribute__((used));\n', encoding='utf-8')
         for name in ('version.o', 'lastkerneldataconst.o', 'lastkernelconstructor.o', 'nonlto.o'):
             run([*cc, *target, '-ffreestanding', '-c', empty, '-o', closure / name])
         (closure / 'link.filelist').write_text(str(provider_obj.resolve()) + '\n', encoding='utf-8')
-        object_refusals = object_closure_controls(namespace, closure)
+        object_refusals = 0
+        common_modes = []
+        for mode in ('-fcommon', '-fno-common'):
+            # Apple clang and Zig disagree on the default. Force both actual
+            # object encodings on every host instead of relying on a default.
+            run([*cc, *target, '-ffreestanding', mode,
+                 '-c', provider_source, '-o', provider_obj])
+            object_refusals += object_closure_controls(namespace, closure)
+            common_modes.append(mode)
         source = temp / 'fallbacks.c'
         source.write_text(harness, encoding='utf-8')
         startup = temp / 'startup.cpp'
@@ -326,6 +341,8 @@ char *strstr(const char *s, const char *needle) {
                       'arm64_objects_compiled': 3, 'startup_failure_retry_and_once': True,
                       'closure_private_vs_static_control': True,
                       'actual_arm64_object_closure_refusals': object_refusals,
+                      'actual_arm64_common_modes': common_modes,
+                      'executable_common_and_true_imports_refused': True,
                       'runtime_usb_verified': False}, indent=2))
 
 

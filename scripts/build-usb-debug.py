@@ -45,7 +45,14 @@ def kernel_definitions(data, *, filetype=2):
     names = set()
     for index in range(count):
         strx, kind, section, desc, value = struct.unpack_from('<IBBHQ', data, symoff + index * 16)
-        if kind & 0xe0 or not kind & 0x11 or kind & 0x0e not in (0x02, 0x0e):
+        concrete = kind & 0x0e in (0x02, 0x0e)
+        # MH_OBJECT common/tentative storage has N_UNDF|N_EXT, n_sect=0,
+        # n_value=allocation size (not an address). An actual undefined import
+        # has n_value=0. Keep only its definition name for the final linker;
+        # never export the size as an alias or accept it from an executable.
+        common = (filetype == 1 and kind & 0x0e == 0 and kind & 1 and
+                  section == 0 and value > 0)
+        if kind & 0xe0 or not kind & 0x11 or not (concrete or common):
             continue
         if strx >= strsize:
             raise ValueError('Bootstrap symbol string outside table')
