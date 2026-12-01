@@ -401,7 +401,9 @@ static void renderHudOverlay() {
     // debugging overlay -- the USB log channel is the real diagnostic -- so
     // make it opt-in.  Enable with usb-hud=1 when the mapping is known stable.
     unsigned hudEnabled = 0;
-    if (PE_parse_boot_argn("usb-hud", &hudEnabled, sizeof(hudEnabled)) != 8 || !hudEnabled) return;
+    // PE_parse_boot_argn() returns boolean_t (1 on success), never a byte count,
+    // so the old "!= 8" test rejected every value and the HUD could not render.
+    if (!PE_parse_boot_argn("usb-hud", &hudEnabled, sizeof(hudEnabled)) || !hudEnabled) return;
     if (!&native_legacy_gop_virtual || !native_legacy_gop_virtual) return;
     if (&native_gop_gpu_completions && native_gop_gpu_completions > 0u) return;
     const uint32_t w = (&native_legacy_gop_width && native_legacy_gop_width) ? native_legacy_gop_width : 2560u;
@@ -1700,6 +1702,7 @@ static bool bringUpController(TerminalSession &s) {
         logStage("usb: gcc/phy init failed");
         return false;
     }
+    logStage("usb: gcc/phy ok");
 
     if (!hw.core) {
         hw.core = reinterpret_cast<volatile uint32_t *>(
@@ -1709,6 +1712,7 @@ static bool bringUpController(TerminalSession &s) {
             return false;
         }
     }
+    logStage("usb: core mapped");
 
     const uint32_t gsnpsid = hw.rd(DWC3_GSNPSID);
     const uint32_t sid = gsnpsid & DWC3_GSNPSID_MASK;
@@ -1836,7 +1840,23 @@ static void usbDebugThread(void *arg, int waitResult) {
     s->ramoops = reinterpret_cast<volatile const uint8_t *>(
         mapRangeUncached(J716F_RAMOOPS_BASE, J716F_RAMOOPS_SIZE, s->ramoopsMap));
 
-    if (!bringUpController(*s)) return;
+    // A failed bring-up used to return here and leave nothing behind: no CDC
+    // port, no console row, no stage. Retry while the display mapping is still
+    // being published (it arrives during the display driver's late probe), and
+    // keep repainting the last stage so the failure is visible on the panel
+    // instead of being guessed at from the host side.
+    bool up = bringUpController(*s);
+    for (unsigned attempt = 0; !up && attempt < 5u; ++attempt) {
+        renderHudOverlay();
+        IOSleep(2000);
+        up = bringUpController(*s);
+    }
+    if (!up) {
+        for (;;) {
+            renderHudOverlay();
+            IOSleep(1000);
+        }
+    }
     gSession = s;
 
     uint8_t *txScratch = static_cast<uint8_t *>(IOMalloc(DMA_EP3_MAX_CHUNK));
