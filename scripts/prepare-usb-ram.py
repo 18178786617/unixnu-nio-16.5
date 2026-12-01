@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Prepare an isolated USB-only RAM diagnostic image, never flash a partition.
+
+Consumes one SHA-verified CI kernel and reuses only the measured NIO UEFI
+loader. This is not an iOS desktop, full-RAM or permanent-storage delivery.
+"""
+import argparse
+from datetime import datetime
+import gzip
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import tomllib
+
+DEVICE = Path(__file__).resolve().parents[1]
+PROJECT = DEVICE.parents[1]
+BASELINE_SHA = '77f09e0b7675c0fdb3abd34293897abdd77ca6a6a7b6e1700daea0eab4166c97'
+TRUST_SHA = 'd29198a360894248df37b1aab9c470596903048c7333c732e7d7a7f251dbbd5c'
+SEED_SHA = '982e9ea10efeb0146bf5d28e304933ab16a7f2edb741dad6a384d2a5e3dc74f6'
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def run(command):
+    result = subprocess.run(list(map(str, command)), capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(' '.join(map(str, command)) + '\n' + result.stdout + result.stderr)
+    return result.stdout
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--candidate-dir', type=Path, required=True)
+    parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--unique-chip-id', type=lambda value: int(value, 0), required=True)
+    args = parser.parse_args()
+    if not args.out.parent.is_dir() or args.out.exists():
+        raise ValueError('Use a new output directory below an existing parent')
+    meta = json.loads((args.candidate_dir / 'inputs.json').read_text())
+    audit = json.loads((args.candidate_dir / 'candidate-audit.json').read_text())
+    original = (args.candidate_dir / 'kernel.macho').read_bytes()
+    if (meta['build_result'] != 'success' or not meta['candidate_present']
+            or not audit['kernel']['usb_linkage_checked'] or meta['ipsw_build'] != '20F66'
+            or meta['source_xnu'] != '8796.101.5' or sha(original) != meta['kernel_sha256']):
+        raise ValueError('Candidate source/SHA/USB qualification mismatch')
+    baseline = (PROJECT / 'out/Mu-nio-0-raw.img').read_bytes()
+    if sha(baseline) != BASELINE_SHA:
+        raise ValueError('Known first 20F66 RAM baseline changed; do not guess firmware')
+    size = struct.unpack_from('<I', baseline, 8)[0]
+    payload = baseline[4096:4096 + size]
+    insn = struct.unpack_from('<I', payload)[0]
+    shim_size = ((insn >> 29) & 3) | (((insn >> 5) & 0x7ffff) << 2)
+    fd_size = struct.unpack_from('<Q', payload, shim_size + 0x20)[0]
+    if fd_size != 0x300000:
+        raise ValueError('Unexpected NIO firmware geometry')
+    fd = payload[shim_size:shim_size + fd_size]
+    baseline_fat = load('nio_usb_fat_reader', PROJECT / 'tools/integrate-data-seed.py')
+    files = baseline_fat.unpack_fat(payload[shim_size + fd_size:])
+    trust = files['efi/unixnu/payloads/kernel.macho.trustcache'][1]
+    seed = (DEVICE / 'out/ci-seed/nio-data20f66-skip.dbr').read_bytes()
+    if sha(trust) != TRUST_SHA or sha(seed) != SEED_SHA:
+        raise ValueError('Only the verified 20F66 trust bundle and seed are accepted')
+    args.out.mkdir()
+    dest = args.out
+    (dest / 'SILICIUM_UEFI.fd').write_bytes(fd)
+    (dest / 'inputs.json').write_text(json.dumps(meta, indent=2) + '\n')
+
+    # Recompile the existing console source, correcting its old fixed physmap
+    # literals from this exact kernel's symbols. Do not copy old binary hooks.
+    blob = load('nio_usb_blob_helpers', PROJECT / 'tools/patch-xnu-console-blob.py')
+    segments = blob.macho_segments(original)
+    names = blob.macho_symbols(original)
+    source = (PROJECT / 'out/ci-repro/unixnu/scripts/xnu-panic-screen.c').read_text()
+    source, count = re.subn(r'#define GVPHYS_ADDR[^\n]+',
+                           '#define GVPHYS_ADDR 0x%xUL' % names['_gPhysBase'], source)
+    if count != 1 or names['_gVirtBase'] != names['_gPhysBase'] + 0x10:
+        raise ValueError('Unknown console physmap ABI')
+    source, count = re.subn(r'#define KVA_ACTIVE_ADDR[^\n]+',
+                           '#define KVA_ACTIVE_ADDR 0x%xUL' % names['_kva_active'], source)
+    if count != 1:
+        raise ValueError('Unknown console diagnostic source')
+    (dest / 'console.c').write_text(source)
+    cave_va, cave_at, free = blob.cave(original, segments, '__PLK_TEXT_EXEC')
+    zig = PROJECT / 'toolchain/zig/ziglang/zig.exe'
+    font = PROJECT / 'build/uefi-umi/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib'
+    definitions = ['-D%s=0x%xUL' % (macro, names[name])
+                   for macro, name in blob.DEFINES if name in names]
+    run([zig, 'cc', '-target', 'aarch64-freestanding', '-ffreestanding', '-fno-builtin',
+         '-fno-stack-protector', '-fno-sanitize=all', '-mgeneral-regs-only', '-fno-pic',
+         '-mcmodel=tiny', '-ffunction-sections', '-fdata-sections', '-Oz',
+         '-DNO_TOUCH_BRIDGE', '-DNO_FB_CHANNEL', '-I', font, *definitions,
+         '-c', dest / 'console.c', '-o', dest / 'console.o'])
+    script = ('SECTIONS { . = 0x%x; .text : { KEEP(*(.text.a_entry)) '
+              'KEEP(*(.text.a_common)) KEEP(*(.text.console_putc)) '
+              '*(.text*) *(.rodata*) } /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) } }\n') % cave_va
+    (dest / 'console.ld').write_text(script)
+    run([zig, 'ld.lld', '-T', dest / 'console.ld', '--gc-sections', '-e', 'panic_screen',
+         dest / 'console.o', '-o', dest / 'console.elf'])
+    code, address = blob.elf_text(dest / 'console.elf')
+    entry = blob.elf_symbols(dest / 'console.elf')
+    if address != cave_va or len(code) > free:
+        raise ValueError('Console blob does not fit verified executable padding')
+    for name, va, offset, length in blob.elf_sections(dest / 'console.elf'):
+        if name in ('.data', '.bss', '.got') and length:
+            raise ValueError('Diagnostic blob must have no writable globals')
+    modified = bytearray(original)
+    if any(modified[cave_at:cave_at + len(code)]):
+        raise ValueError('Console cave is not empty')
+    modified[cave_at:cave_at + len(code)] = code
+    sites = []
+    for name, target in (('_panic', 'panic_screen'), ('_panic_trap_to_debugger', 'panic_screen_common')):
+        at = blob.file_offset(segments, names[name])
+        before = bytes(modified[at:at + 4])
+        struct.pack_into('<I', modified, at, blob.b_only(names[name], entry[target]))
+        sites.append({'symbol': name, 'fileoff': at, 'before': before.hex(), 'target': hex(entry[target])})
+    for index in (0, 1):
+        at = blob.file_offset(segments, names['_cons_ops']) + index * 16
+        previous = struct.unpack_from('<Q', modified, at)[0]
+        if not 0xfffffff000000000 <= previous < 0xffffffff00000000:
+            raise ValueError('Invalid existing console function pointer')
+        struct.pack_into('<Q', modified, at, entry['console_putc'])
+        sites.append({'symbol': 'cons_ops[%d].putc' % index, 'fileoff': at, 'before': hex(previous),
+                      'target': hex(entry['console_putc'])})
+    kernel = bytes(modified)
+    if len(kernel) != len(original):
+        raise ValueError('Console patch changed kernel length')
+    (dest / 'kernel-console.macho').write_bytes(kernel)
+
+    sys.path.insert(0, str(DEVICE / 'scripts'))
+    from nio_adt import build_tree, apply_platform, decode, load_hardware
+    adt_cli = load('nio_usb_adt_profile', DEVICE / 'scripts/make-nio-adt.py')
+    hardware = load_hardware()
+    # This explicit window matches the earlier RAM bring-up allocation. It is
+    # recorded as diagnostics only, never a claim that full RAM is delivered.
+    tree = build_tree(hardware, dram_size=sum(bank['size'] for bank in hardware['memory_banks']),
+                      cpu_regs=tuple(cpu['affinity'] for cpu in hardware['cpus']),
+                      owned_memory_size=0xc0000000, unique_chip_id=args.unique_chip_id,
+                      chip_id=hardware['platform_chip_id'], packed_data_ramdisk=True, trust_cache=True)
+    platform, _ = adt_cli.load_platform(None)
+    apply_platform(tree, platform)
+    adt = tree.encode()
+    back = decode(adt)
+    if back.encode() != adt or back.properties['model'] != b'iPhone10,3\0':
+        raise ValueError('Not the new phone ADT')
+    if 'root-matching' in back.at('/chosen').properties or 'GpuAddon' in back.at('/chosen/memory-map').properties:
+        raise ValueError('USB-only diagnostics must not carry unqualified root/GPU bindings')
+    menu = '''version = 1
+[boot]
+timeout = 0
+default = "xnu"
+[ui]
+title = "NIO iOS16.5 / 20F66 / USB diagnostics only"
+[[entry]]
+id = "xnu"
+title = "XNU8796 USB kernel run %s"
+type = "xnu"
+path = "Payloads/kernel.macho"
+initrd = "Payloads/scratch-data.img"
+args = "keepsyms=1 -v j716f-usb=1 sheng-smp=1 sheng-data-persist=0 nio-zh-cn=1 panic_on_crash_disabled=1"
+''' % meta['run_number']
+    cfg = tomllib.loads(menu)
+    if any(value in cfg['entry'][0]['args'] for value in ('data-reset', 'persist=2', 'nio-gpu', 'native-ufs')):
+        raise ValueError('Unexpected hardware/persistent-write boot argument')
+    (dest / 'kernel.macho.adt').write_bytes(adt)
+    (dest / 'unixnu.toml').write_text(menu)
+    selected = [(files[key][0], files[key][1]) for key in ('unixnu.efi', 'niohello.efi', 'payload.txt')]
+    selected += [('EFI/UniXNU/unixnu.toml', menu.encode()),
+                 ('EFI/UniXNU/Payloads/kernel.macho', kernel),
+                 ('EFI/UniXNU/Payloads/kernel.macho.adt', adt),
+                 ('EFI/UniXNU/Payloads/kernel.macho.trustcache', trust),
+                 ('EFI/UniXNU/Payloads/scratch-data.img', seed)]
+    fat = load('nio_usb_mkfat', PROJECT / 'tools/mkfat.py')
+    sectors, spc, fat32, fatsz = fat.auto_size(selected)
+    if not fat32:
+        raise ValueError('Expected real FAT32 payload')
+    volume, _ = fat.build(selected, 'PAYLOADVOL', sectors, spc, fat32, fatsz)
+    extracted = baseline_fat.unpack_fat(volume)
+    if len(extracted) != len(selected) or any(extracted[path.lower()][1] != content for path, content in selected):
+        raise ValueError('Isolated FAT readback mismatch')
+    (dest / 'payload.fat').write_bytes(volume)
+    run([zig, 'cc', '-target', 'aarch64-freestanding', '-c',
+         PROJECT / 'build/uefi-umi/BootShim/BootShim.S', '-o', dest / 'BootShim.o',
+         '-DREQUIRES_KERNEL_HEADER=1', '-DFD_BASE=0x9fc00000', '-DFD_SIZE=0x300000',
+         '-DVOL_BASE=0xa4000000', '-DVOL_SIZE=%d' % len(volume), '-DPAINT_FB=1'])
+    shim, address = blob.elf_text(dest / 'BootShim.o')
+    if address != 0:
+        raise ValueError('Unexpected relocatable BootShim origin')
+    (dest / 'BootShim.bin').write_bytes(shim)
+    print(run([sys.executable, PROJECT / 'tools/muimage.py', '--shim', dest / 'BootShim.bin',
+               '--fd', dest / 'SILICIUM_UEFI.fd', '--bakevol', dest / 'payload.fat',
+               '--out-dir', dest, '--name', 'NIO-ios165-usb']), flush=True)
+    image = dest / 'NIO-ios165-usb-raw.img'
+    print(run([sys.executable, PROJECT / 'tools/verify_bootimg.py', image]), flush=True)
+    raw = image.read_bytes()
+    length = struct.unpack_from('<I', raw, 8)[0]
+    if raw[4096:4096 + length] != shim + fd + volume:
+        raise ValueError('Final boot image payload differs from exact inputs')
+    report = {'ci': meta, 'ci_kernel_sha256': sha(original), 'console_kernel_sha256': sha(kernel),
+              'image_sha256': sha(raw), 'image_bytes': len(raw), 'fd_sha256': sha(fd),
+              'adt_sha256': sha(adt), 'trust_sha256': sha(trust), 'seed_encoded_sha256': sha(seed),
+              'console_source_sha256': sha(source.encode()), 'console_cave': hex(cave_va),
+              'console_blob_bytes': len(code), 'patched_sites': sites,
+              'unique_chip_id': hex(args.unique_chip_id), 'cluster_types': 'EEEEPPPP',
+              'diagnostic_owned_window_bytes': 0xc0000000, 'full_ram_verified': False,
+              'runtime_usb_verified': False, 'phone_changed': False, 'partition_write': False,
+              'created': datetime.now().astimezone().isoformat()}
+    (dest / 'ram-identity.json').write_text(json.dumps(report, indent=2) + '\n')
+    if sha((PROJECT / 'out/Mu-nio-0-raw.img').read_bytes()) != BASELINE_SHA:
+        raise ValueError('Baseline changed concurrently; do not boot')
+    print('PASS isolated USB RAM diagnostic image:', image, sha(raw), flush=True)
+
+
+if __name__ == '__main__':
+    main()
