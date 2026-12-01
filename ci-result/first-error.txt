@@ -1,0 +1,32 @@
+--- nio/ios-16.5-20F66/nio/logs/archive-06-build-nio-ufs.log ---
+1: error: unknown warning option '-Wno-unnecessary-virtual-specifier'; did you mean '-Wno-duplicate-decl-specifier'? [-Werror,-Wunknown-warning-option]
+2: 
+
+--- ci/build-console.log ---
+103: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+104: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+105: Undefined symbols for architecture arm64:
+106:   "_native_verified_block_root_authorized", referenced from:
+107:       _bsd_init in bsd_init.o
+108: ld: symbol(s) not found for architecture arm64
+109: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+110: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+111: make[2]: *** [build_all] Error 2
+112: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+127: == kernel: archive-06-build-nio-ufs
+128: + python3 /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-ufs.py
+129: error: unknown warning option '-Wno-unnecessary-virtual-specifier'; did you mean '-Wno-duplicate-decl-specifier'? [-Werror,-Wunknown-warning-option]
+130: 
+131: unixnu: python3 failed (1); full log: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/logs/archive-06-build-nio-ufs.log
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+870717: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+870718: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+870719: Undefined symbols for architecture arm64:
+870720:   "_native_verified_block_root_authorized", referenced from:
+870721:       _bsd_init in bsd_init.o
+870722: ld: symbol(s) not found for architecture arm64
+870723: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+870724: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+870725: make[2]: *** [build_all] Error 2
+870726: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
