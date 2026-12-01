@@ -55,7 +55,7 @@ def main():
     patches = DEVICE / 'patches/xnu-8796'
     names = [line.strip() for line in (patches / 'series').read_text().splitlines()
              if line.strip() and not line.startswith('#')]
-    require(len(names) == 71 and len(set(names)) == 71, 'unexpected patch series count')
+    require(len(names) == 72 and len(set(names)) == 72, 'unexpected patch series count')
     require('nio-skip-security-extensions.patch' in names,
             'security extensions must be skippable: img4 policy panics first')
     driver = (DEVICE / 'drivers/NioUfs/NioUfs.cpp').read_text()
