@@ -85,6 +85,7 @@ def collect(out, stage):
     # The linker dumps the undefined-symbol block into kernel.log. Read a
     # bounded tail; combined with the small console this captures the root
     # cause for the common late-link failure without the whole 300+ MB log.
+    ktail = ''
     kernel_log = out / 'nio/ios-16.5-20F66/nio/logs/kernel.log'
     if not qualified and kernel_log.is_file():
         with kernel_log.open('rb') as stream:
@@ -97,6 +98,15 @@ def collect(out, stage):
             if line not in seen:
                 lines.append(line)
                 seen.add(line)
+    if len(lines) < 5:
+        # Some failures (a sub-make dying without a diagnostic line of its own)
+        # leave nothing for the marker filter.  Fall back to the raw tails so a
+        # 1 KB file still carries the truth instead of an empty digest.
+        for label, text in (('build-console.tail', all_console), ('kernel.tail', ktail)):
+            if not text:
+                continue
+            lines.append('--- ' + label + ' ---')
+            lines.extend(text.splitlines()[-80:])
     (stage / 'first-error.txt').write_text('\n'.join(lines[-120:]) + '\n')
     (stage / 'inputs.json').write_text(json.dumps(result, indent=2) + '\n')
     label = 'source/prelink verified' if qualified else 'failed or incomplete; inspect full logs'
