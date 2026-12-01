@@ -8,10 +8,13 @@ import json
 from pathlib import Path
 import plistlib
 import re
+import shlex
+import struct
 import subprocess
 import sys
 import tempfile
 import tomllib
+from unittest import mock
 
 DEVICE = Path(__file__).resolve().parents[1]
 OS_UUID = '97A3EB1A-5218-4936-BC85-9574EC2C8CC9'
@@ -26,12 +29,53 @@ def require(condition, message):
         raise SystemExit('UFS BRING-UP REFUSED: ' + message)
 
 
+def checked_command(command):
+    """Do not lose the compiler's stderr behind CalledProcessError (R49)."""
+    command = list(map(str, command))
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError('UFS test command failed (exit %d): %s\n%s%s' %
+                           (result.returncode, shlex.join(command), result.stdout, result.stderr))
+    return result.stdout.strip()
+
+
+def command_failure_controls():
+    # Execute the failure path itself; a command-only traceback is not evidence
+    # of a compiler diagnosis. Preserve both output streams even without ':N:N:'.
+    result = subprocess.CompletedProcess(['compiler', 'test.cpp'], 1,
+                                         'compiler stdout sentinel\n',
+                                         'test.cpp:1:1: error: stderr sentinel\n')
+    with mock.patch.object(subprocess, 'run', return_value=result):
+        try:
+            checked_command(['compiler', 'test.cpp'])
+        except RuntimeError as exc:
+            require(all(value in str(exc) for value in
+                        ('exit 1', 'compiler test.cpp', 'stdout sentinel', 'error: stderr sentinel')),
+                    'compiler failure lost command/exit/stdout/stderr')
+        else:
+            raise AssertionError('a failed compiler command was accepted')
+
+
 def pinned_content_controls(zig=None):
-    """Compile the production header; real SHA256/I/O callbacks drive refusal tests."""
-    cc = [str(zig), 'c++'] if zig else ['xcrun', 'clang++']
+    """Compile real ARM64 code and execute real SHA256/I/O controls on this host."""
+    if zig:
+        cc = [str(zig), 'c++']
+        arm64 = ['-target', 'aarch64-ios']
+    else:
+        # R49's independent test omitted the target SDK, unlike the successful
+        # USB preflight. Select iphoneos explicitly; do not borrow macOS headers.
+        sdk = checked_command(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'])
+        require(bool(sdk), 'iPhoneOS SDK path missing')
+        cc = ['xcrun', '--sdk', 'iphoneos', 'clang++']
+        arm64 = ['-target', 'arm64-apple-ios16.5', '-isysroot', sdk]
     source = r'''
 #include <stdint.h>
 #include <stddef.h>
+#if defined(_WIN32)
+#define PIN_EXPORT __declspec(dllexport)
+#else
+#define PIN_EXPORT __attribute__((visibility("default")))
+#endif
 extern "C" int strcmp(const char *a, const char *b) {
     while (*a && *a == *b) { ++a; ++b; }
     return (unsigned char)*a - (unsigned char)*b;
@@ -55,7 +99,7 @@ struct Ops {
     void finish(uint8_t p[32]){final(p);}
     void progress(uint64_t){}
 };
-extern "C" __declspec(dllexport) int pin_test(unsigned mode, const uint8_t digest[32],
+extern "C" PIN_EXPORT int pin_test(unsigned mode, const uint8_t digest[32],
     void (*init)(), int (*read)(uint64_t,uint32_t,void *),
     void (*hash)(const void *,size_t), void (*final)(void *)) {
     UfsPinnedRoot p = *ufsPinnedRoot("OS");
@@ -73,25 +117,36 @@ extern "C" __declspec(dllexport) int pin_test(unsigned mode, const uint8_t diges
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         cpp = td / 'actual-pinned-window.cpp'
-        if sys.platform != 'win32':
-            source = '#define __declspec(x)\n' + source
-            cpp.write_text(source, encoding='utf-8')
-            subprocess.run([*cc, '-target', 'arm64-apple-ios17.0', '-std=c++17',
-                            '-ffreestanding', '-Werror', '-I', str(DEVICE / 'drivers/NioUfs'),
-                            '-c', str(cpp), '-o', str(td / 'actual-pinned-window.o')],
-                           check=True, capture_output=True)
-            return {'compiled': 'real ARM64 production header', 'runtime': '7 callbacks on Windows rig'}
         cpp.write_text(source, encoding='utf-8')
-        obj = td / 'actual-pinned-window.obj'
-        dll = td / 'actual-pinned-window.dll'
-        command = [*cc, '-target', 'x86_64-windows-gnu', '-std=c++17', '-O1', '-Werror',
-                   '-ffreestanding', '-fno-stack-protector', '-fno-sanitize=all',
-                   '-I', str(DEVICE / 'drivers/NioUfs'), '-c', str(cpp), '-o', str(obj)]
-        subprocess.run(command, check=True, capture_output=True)
-        linker = [str(zig), 'lld-link'] if zig else ['lld-link']
-        subprocess.run([*linker, '/dll', '/noentry', '/nodefaultlib', '/machine:x64',
-                        '/out:' + str(dll), str(obj)], check=True, capture_output=True)
-        lib = ctypes.CDLL(str(dll))
+        includes = ['-I', str(DEVICE / 'drivers/NioUfs')]
+        flags = ['-std=c++17', '-O1', '-Werror', '-ffreestanding',
+                 '-fno-stack-protector', '-fno-sanitize=all']
+        arm_obj = td / 'actual-pinned-window-arm64.o'
+        checked_command([*cc, *arm64, *flags, *includes,
+                         '-c', cpp, '-o', arm_obj])
+        require(struct.unpack_from('<4I', arm_obj.read_bytes()) ==
+                (0xfeedfacf, 0x100000c, 0, 1),
+                'content test did not produce a real ARM64 Mach-O object')
+        if sys.platform == 'win32':
+            require(zig is not None, 'Windows content checks require the existing Zig compiler')
+            obj, library = td / 'actual-pinned-window.obj', td / 'actual-pinned-window.dll'
+            checked_command([*cc, '-target', 'x86_64-windows-gnu', *flags, *includes,
+                             '-c', cpp, '-o', obj])
+            checked_command([str(zig), 'lld-link', '/dll', '/noentry', '/nodefaultlib',
+                             '/machine:x64', '/out:' + str(library), obj])
+        elif sys.platform == 'darwin':
+            # Execute all seven controls in CI too, rather than returning after
+            # compilation and citing the separate Windows run as this run's test.
+            host_sdk = checked_command(['xcrun', '--sdk', 'macosx', '--show-sdk-path'])
+            library = td / 'actual-pinned-window.dylib'
+            checked_command(['xcrun', '--sdk', 'macosx', 'clang++',
+                             '-isysroot', host_sdk, *flags, *includes, '-dynamiclib',
+                             cpp, '-o', library])
+        else:
+            require(zig is not None, 'non-Apple host requires an explicit compiler')
+            library = td / 'actual-pinned-window.so'
+            checked_command([*cc, *flags, *includes, '-shared', '-fPIC', cpp, '-o', library])
+        lib = ctypes.CDLL(str(library))
         init_t = ctypes.CFUNCTYPE(None)
         read_t = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_uint64, ctypes.c_uint32, ctypes.c_void_p)
         hash_t = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_size_t)
@@ -129,8 +184,11 @@ extern "C" __declspec(dllexport) int pin_test(unsigned mode, const uint8_t diges
                 code = lib.pin_test(mode, digest, *callbacks)
                 require(code == expected, label + ': unexpected production result ' + str(code))
         finally:
-            ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
-    return {'compiled': True, 'executed': 7, 'sha256': 'real hashlib callbacks, production loop'}
+            if sys.platform == 'win32':
+                ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+    return {'compiled': 'real ARM64 Mach-O production header', 'executed': 7,
+            'host': sys.platform, 'sha256': 'real hashlib callbacks, production loop',
+            'compiler_failure_streams_checked': True}
 
 
 def main():
@@ -323,6 +381,7 @@ def main():
                   'j716f-usb=1', 'ufs_linkage_checked'):
         require(token in ram, 'UFS RAM image recipe lost: ' + token)
     require('root_match_volume_uuid=OS_UUID' in ram, 'RAM image does not set measured root UUID')
+    command_failure_controls()
     content_tests = pinned_content_controls(options.zig)
     print(json.dumps({'pinned_content_tests': content_tests,
                       'profile': 'ios-16.5-20F66', 'stage': 'UFS-only bring-up',

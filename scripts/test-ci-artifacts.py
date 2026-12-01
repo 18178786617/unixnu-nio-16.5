@@ -90,6 +90,13 @@ try:
         log.write_text('make[7]: *** [startup.o] Error 1\n' + 'noise\n' * 50, encoding='utf-8')
         if 'startup.o' not in collector.failure_digest([(log, 'bootstrap')]):
             errors.append('make-only failure missing from diagnostic')
+        # R49 hid all subprocess stderr. Driver errors have no source location
+        # and must survive more than a raw-tail's worth of traceback/warnings.
+        log.write_text("clang: error: SDK refusal sentinel\n" +
+                       "Traceback (most recent call last):\n" +
+                       "warning: trailing worker noise\n" * 100, encoding='utf-8')
+        if 'SDK refusal sentinel' not in collector.failure_digest([(log, 'ci/ufs-preflight.log')]):
+            errors.append('compiler-driver stderr disappeared under the Python traceback')
 except Exception as exc:
     errors.append('diagnostic regression failed: ' + str(exc))
 

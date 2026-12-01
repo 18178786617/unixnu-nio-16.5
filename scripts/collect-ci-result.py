@@ -25,7 +25,8 @@ def digest(path):
 # log rather than only its final warning-heavy megabytes.
 PRIMARY_ERROR = re.compile(
     r'conflicting types|use of undeclared identifier|call to undeclared function|'
-    r'Undefined symbols|undefined reference|fatal error:|ld: (?:error|symbol)|REFUSED')
+    r'Undefined symbols|undefined reference|fatal error:|ld: (?:error|symbol)|REFUSED|'
+    r'(?:^|\s)(?:clang(?:\+\+)?(?:\.exe)?|xcrun|lld-link):\s*error:|^error:')
 LOCATED_ERROR = re.compile(r':\d+:\d+:\s*error:')
 MAKE_ERROR = re.compile(r'\*\*\*.*(?:Error [0-9]+|failed)|Traceback \(most recent call last\)')
 
