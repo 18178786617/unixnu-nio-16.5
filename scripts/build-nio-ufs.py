@@ -132,8 +132,10 @@ def vtable_names(object_path):
 def validate_pin(pin):
     if pin.get('kext') != 'com.apple.iokit.IOStorageFamily' or \
             pin.get('kernelcache_sha256') != DONOR_SHA256 or \
-            pin.get('slot_count') != SLOTS or pin.get('closure_shift') != '-0x1000000' or \
-            pin.get('kernel_text_shift') != '0x78000':
+            pin.get('schema') != 2 or pin.get('slot_count') != SLOTS or \
+            pin.get('closure_shift') != '-0x1000000' or \
+            pin.get('class_name') != CLASS or pin.get('instance_size') != 144 or \
+            pin.get('ancestor_slot_encoding') != 'donor kernel addresses; never bound into the subclass archive':
         raise SystemExit('NioUfs: unexpected 20F66 storage prelink pin')
     slots = [int(value, 16) for value in pin['slots']]
     if len(slots) != SLOTS:
@@ -144,12 +146,20 @@ def validate_pin(pin):
              if text_va <= value < text_va + text_size]
     if owned != pin['kext_owned_slots']:
         raise SystemExit('NioUfs: pin disagrees about kext-owned vtable slots')
+    if int(pin['protected_constructor'], 16) != 0xfffffff0045e1d98 or \
+            int(pin['base_destructor'], 16) != 0xfffffff0045e1db8 or \
+            int(pin['vtable'], 16) != 0xfffffff005c73f50 or \
+            int(pin['metaclass_pointer'], 16) != 0xfffffff005c73f40:
+        raise SystemExit('NioUfs: pin does not identify the independently measured 20F66 class')
     pure = [index for index, value in enumerate(slots) if value == 0]
     if pure != pin['pure_virtual_slots']:
         raise SystemExit('NioUfs: pin disagrees about pure-virtual vtable slots')
-    if slots[0] != int(pin['base_destructor'], 16) - 4 or \
-            slots[1] != int(pin['base_destructor'], 16):
-        raise SystemExit('NioUfs: pin destructors do not match the vtable')
+    if slots[0] != int(pin['base_destructor'], 16) + 4 or \
+            slots[1] != int(pin['base_destructor'], 16) + 8:
+        raise SystemExit('NioUfs: abstract complete/deleting destructors must be the two traps after D2')
+    if int(pin['vtable_address_point'], 16) != int(pin['vtable'], 16) + 16 or \
+            int(pin['metaclass_pointer'], 16) != int(pin['vtable'], 16) - 16:
+        raise SystemExit('NioUfs: vtable header/address point/metaClass roles disagree')
     return slots, text_va, text_size
 
 
@@ -231,6 +241,9 @@ def main():
     pin = json.loads(PIN.read_text())
     slots, text_va, text_size = validate_pin(pin)
     names = vtable_names(reference)
+    expected_pure = [index for index, name in enumerate(names) if name == PURE_VIRTUAL]
+    if expected_pure != pin['pure_virtual_slots']:
+        raise SystemExit('NioUfs: compiled reference pure-virtual layout differs from the measured class')
     bindings = {
         VTABLE: int(pin['vtable'], 16),
         METACLASS: int(pin['metaclass'], 16),

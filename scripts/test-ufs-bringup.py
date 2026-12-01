@@ -138,13 +138,18 @@ def main():
             'e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5' and
             pin['closure_shift'] == '-0x1000000' and pin['slot_count'] == 190,
             'unexpected 20F66 prelink storage pin')
-    require(pin.get('kernel_text_shift') == '0x78000' and
-            pin['vtable'] == '0xfffffff005c76bc8' and
+    require(pin.get('schema') == 2 and pin.get('class_name') == 'IOBlockStorageDevice' and
+            pin.get('instance_size') == 144 and 'kernel_text_shift' not in pin and
+            pin['vtable'] == '0xfffffff005c73f50' and
+            pin['vtable_address_point'] == '0xfffffff005c73f60' and
             pin['metaclass'] == '0xfffffff006a051d0' and
-            pin['metaclass_pointer'] == '0xfffffff005c74568' and
-            pin['protected_constructor'] == '0xfffffff0045df5dc' and
-            pin['base_destructor'] == '0xfffffff0045eaa64',
-            'storage pin addresses changed from the rebased 20F66 values')
+            pin['metaclass_pointer'] == '0xfffffff005c73f40' and
+            pin['protected_constructor'] == '0xfffffff0045e1d98' and
+            pin['base_destructor'] == '0xfffffff0045e1db8',
+            'storage pin must identify the measured 20F66 class, not R47 mutex/vtable aliases')
+    require(pin['kext_owned_slots'] == [0, 1, 7, 21, 33, 44, 171, 182, 183, 185, 186, 187, 188, 189] and
+            pin['pure_virtual_slots'] == [168, 169, 170, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 184],
+            'wrong donor vtable/pure layout; compare with compiled reference before linking')
     slots = [int(value, 16) for value in pin['slots']]
     require(len(slots) == 190 and
             [i for i, value in enumerate(slots) if value == 0] == pin['pure_virtual_slots'],
@@ -162,6 +167,8 @@ def main():
     # methods already defined in XNU's IORegistryEntry/IOService .cpo objects.
     # The builder must therefore alias only IOBlockStorageDevice's own methods
     # (including kernel-text slots), and must record the boundary for audit.
+    require('expected_pure != pin[\'pure_virtual_slots\']' in builder_src,
+            'UFS builder must compare compiled reference pure slots to the actual donor class')
     require('for index in range(SLOTS):' in builder_src and
             "owned_prefixes = ('__ZN' + MANGLED, '__ZNK' + MANGLED)" in builder_src and
             'if not name.startswith(owned_prefixes):' in builder_src and

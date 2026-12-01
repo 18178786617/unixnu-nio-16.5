@@ -108,6 +108,37 @@ def matching_controls(audit, framework, refused):
             raise AssertionError('Invalid UFS matching accepted: ' + label)
 
 
+def storage_controls(audit, framework, donor, refused):
+    """Exercise role checks on the real donor; never patch a runtime kernel."""
+    sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
+    import native_prelink as np
+    data = donor.read_bytes()
+    image = np.macho(data)
+    symbols = {name: value for value, names in np.exports(data, image).items() for name in names}
+    pin = json.loads((DEVICE / 'scripts/prelink-storage-bindings-20F66.json').read_text())
+    result = audit.inspect_storage_class(data, image, symbols, np, pin, donor=True)
+    if not result['class_identity_checked'] or result['constructor_import'] != 'IOService C2':
+        raise AssertionError('Valid donor class identity was not accepted')
+    controls = (
+        ('R47 constructor is mutex unlock', 'protected_constructor', '0xfffffff0045df5dc'),
+        ('R47 wrong instance vtable', 'vtable', '0xfffffff005c76bc8'),
+        ('R47 metaclass pointer is vtable', 'metaclass_pointer', '0xfffffff005c74568'),
+        ('R47 wrong destructor', 'base_destructor', '0xfffffff0045eaa64'),
+        ('vtable address point is header', 'vtable_address_point', pin['vtable']),
+        ('wrong storage instance size', 'instance_size', pin['instance_size'] + 8),
+        ('wrong pure-virtual ABI', 'pure_virtual_slots', pin['pure_virtual_slots'][1:]),
+    )
+    for label, key, bad in controls:
+        changed = copy.deepcopy(pin)
+        changed[key] = bad
+        try:
+            audit.inspect_storage_class(data, image, symbols, np, changed, donor=True)
+        except ValueError:
+            refused.append(label)
+        else:
+            raise AssertionError('Invalid donor storage identity accepted: ' + label)
+
+
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
@@ -183,6 +214,7 @@ def main():
     refused.append('source-only deployment')
     candidate_controls(audit, args.framework, refused)
     matching_controls(audit, args.framework, refused)
+    storage_controls(audit, args.framework, args.donor, refused)
     if args.armcpu:
         adapter = load('armcpu_adapter', DEVICE / 'scripts/build-nio-armcpu.py')
         original = args.armcpu.read_text()

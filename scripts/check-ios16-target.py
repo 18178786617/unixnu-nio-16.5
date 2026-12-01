@@ -161,6 +161,109 @@ def load_shared(framework, soc=None, source=None):
     return ctx.board, report
 
 
+def inspect_storage_class(data, image, symbols, np, pin, *, donor=False, linked=False):
+    """Prove class identity from code/data roles; R47 aliased a mutex unlock as C2."""
+    require(pin.get('schema') == 2 and pin.get('class_name') == 'IOBlockStorageDevice',
+            'Storage pin must carry measured class identity')
+    shift = -int(pin['closure_shift'], 0) if donor else 0
+
+    def address(key):
+        return int(pin[key], 16) + shift
+
+    def read(at, size):
+        offset = np.backed_offset(image['segments'], at, size, len(data))
+        return data[offset:offset + size]
+
+    def word(at):
+        return struct.unpack('<I', read(at, 4))[0]
+
+    def qword(at):
+        return struct.unpack('<Q', read(at, 8))[0]
+
+    def sign(value, bits):
+        return value - (1 << bits) if value & (1 << (bits - 1)) else value
+
+    def page(at, register):
+        insn = word(at)
+        require(insn & 0x9f00001f == 0x90000000 | register, 'Storage identity expected ADRP')
+        immediate = ((insn >> 29) & 3) | (((insn >> 5) & 0x7ffff) << 2)
+        return (at & ~4095) + (sign(immediate, 21) << 12)
+
+    def pointer_pair(at, register):
+        base = page(at, register)
+        insn = word(at + 4)
+        require(insn & 0xffc003ff == 0x91000000 | (register << 5) | register,
+                'Storage identity expected ADD address pair')
+        return base + ((insn >> 10) & 0xfff)
+
+    def branch(at, link):
+        insn = word(at)
+        require(insn & 0xfc000000 == (0x94000000 if link else 0x14000000),
+                'Storage identity expected direct branch')
+        return at + (sign(insn & 0x3ffffff, 26) << 2)
+
+    def import_target(at):
+        base = page(at, 16)
+        insn = word(at + 4)
+        require(insn & 0xffc003ff == 0xf9400210 and word(at + 8) == 0xd61f0200,
+                'Storage identity expected ADRP/LDR/BR import thunk')
+        return qword(base + (((insn >> 10) & 0xfff) * 8))
+
+    vt, meta = address('vtable'), address('metaclass')
+    require(address('vtable_address_point') == vt + 16 and read(vt, 16) == bytes(16),
+            'Storage vtable pin must start at its two-word ABI header')
+    require(address('metaclass_pointer') == vt - 16 and qword(vt - 16) == meta,
+            'Storage metaClass pointer must contain gMetaClass, not a metaclass vtable')
+    slots = list(struct.unpack('<190Q', read(vt + 16, 190 * 8)))
+    getmeta = slots[7]
+    require(pointer_pair(getmeta, 0) == meta and word(getmeta + 8) == 0xd65f03c0,
+            'Storage vtable getMetaClass does not return this gMetaClass')
+    pure = symbols.get('___cxa_pure_virtual')
+    require(pure is not None and [i for i, value in enumerate(slots) if value == pure] ==
+            pin['pure_virtual_slots'], 'Storage pure-virtual slot layout differs from measured class')
+    own = pin['kext_owned_slots']
+    for index, value in enumerate(pin['slots']):
+        expected = int(value, 16)
+        if index in pin['pure_virtual_slots']:
+            require(expected == 0, 'Storage pure-virtual pin must use zero as an unbound sentinel')
+        elif index in own:
+            require(slots[index] == expected + shift, 'Storage class-owned vtable slot mismatch: ' + str(index))
+        elif donor:
+            require(slots[index] == expected, 'Storage donor ancestor slot mismatch: ' + str(index))
+    ctor = address('protected_constructor')
+    require(read(ctor, 8) == bytes.fromhex('fd7bbfa9fd030091') and
+            pointer_pair(ctor + 12, 8) == vt + 16 and word(ctor + 20) == 0xf9000008,
+            'Storage protected constructor must construct IOService then install the correct class vptr')
+    require(import_target(branch(ctor + 8, True)) == symbols['__ZN9IOServiceC2EPK11OSMetaClass'],
+            'Storage protected constructor imports something other than IOService C2')
+    destructor = address('base_destructor')
+    require(import_target(branch(destructor, False)) == symbols['__ZN9IOServiceD2Ev'] and
+            read(destructor + 4, 8) == bytes.fromhex('200020d4200020d4'),
+            'Storage D2 must tail-call IOService D2; complete/deleting abstract destructors are traps')
+    meta_ctor = address('metaclass_constructor')
+    name_address = pointer_pair(meta_ctor + 8, 1)
+    require(read(name_address, 21) == b'IOBlockStorageDevice\0' and
+            word(meta_ctor + 24) == 0x52800003 | (pin['instance_size'] << 5) and
+            pointer_pair(meta_ctor + 32, 8) == address('metaclass_vtable') + 16,
+            'Storage metaclass constructor class name, instance size or vtable identity mismatch')
+    require(import_target(branch(meta_ctor + 28, True)) == symbols['__ZN11OSMetaClassC2EPKcPKS_j'],
+            'Storage metaclass constructor must import OSMetaClass C2')
+    if linked:
+        aliases = {'__ZTV20IOBlockStorageDevice': 'vtable',
+                   '__ZN20IOBlockStorageDevice10gMetaClassE': 'metaclass',
+                   '__ZN20IOBlockStorageDevice9metaClassE': 'metaclass_pointer',
+                   '__ZN20IOBlockStorageDeviceC1EPK11OSMetaClass': 'protected_constructor',
+                   '__ZN20IOBlockStorageDeviceC2EPK11OSMetaClass': 'protected_constructor',
+                   '__ZN20IOBlockStorageDeviceD2Ev': 'base_destructor'}
+        for name, key in aliases.items():
+            require(symbols.get(name) == address(key), 'Linked storage alias is not the measured role: ' + name)
+    return {'class': pin['class_name'], 'instance_size': pin['instance_size'], 'slots': len(slots),
+            'vtable_header': hex(vt), 'metaclass_pointer': hex(vt - 16),
+            'protected_constructor': hex(ctor), 'constructor_import': 'IOService C2',
+            'base_destructor': hex(destructor), 'class_identity_checked': True,
+            'linked_aliases_checked': linked, 'runtime_qualified': False}
+
+
 def inspect_donor(data, config, framework):
     require(hashlib.sha256(data).hexdigest() == DONOR, 'Actual arm64 donor SHA256 mismatch')
     require(struct.unpack_from('<4I', data) == (0xfeedfacf, 0x100000c, 0, 2), 'Expected arm64 MH_EXECUTE donor')
@@ -177,7 +280,10 @@ def inspect_donor(data, config, framework):
     adapter = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(adapter)
     adapter.verify_pool(data, np)
-    return {'sha256': DONOR, 'architecture': 'arm64', 'format': 'MH_EXECUTE', 'bytes': len(data),
+    symbols = {name: address for address, names in np.exports(data, image).items() for name in names}
+    pin = json.loads((DEVICE / 'scripts/prelink-storage-bindings-20F66.json').read_text())
+    storage = inspect_storage_class(data, image, symbols, np, pin, donor=True)
+    return {'storage_class_identity': storage, 'sha256': DONOR, 'architecture': 'arm64', 'format': 'MH_EXECUTE', 'bytes': len(data),
             'selected_roots': len(config['kernel']['prelink']['roots']), 'libm_pool_verified': True,
             'hid_event_driver': 'codeless-personality-bundle',
             'families': {name: entries[name].get('CFBundleVersion') for name in (
@@ -265,9 +371,11 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             require(name in symbols, 'USB candidate missing linked symbol: ' + name)
         for marker in (b'NIOUSB InitIOKit hook', b'NIOUSB probe enable=', b'j716f-usb', b'J716FDBG01'):
             require(marker in data, 'USB candidate missing code/descriptor: ' + marker.decode())
-    matching_report = None
+    matching_report, storage_report = None, None
     if require_ufs:
         matching_report = inspect_ufs_matching(data, image, symbols, np)
+        pin = json.loads((DEVICE / 'scripts/prelink-storage-bindings-20F66.json').read_text())
+        storage_report = inspect_storage_class(data, image, symbols, np, pin, linked=True)
         for name in ('_native_ufs_probe_calls', '_native_ufs_root_step', '_native_ufs_store_read',
                      '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService'):
             require(name in symbols, 'UFS candidate missing linked symbol: ' + name)
@@ -279,7 +387,7 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
     return {'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data), 'version_symbol': version,
             'sparse_prelink_marker': 1, 'usb_linkage_checked': require_usb,
             'ufs_linkage_checked': require_ufs, 'ufs_matching': matching_report,
-            'runtime_qualified': False}
+            'storage_class_identity': storage_report, 'runtime_qualified': False}
 
 
 def main(argv=None):
