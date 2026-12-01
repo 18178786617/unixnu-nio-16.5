@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-12-01 11:30 GMT+8",
-  "headline": "run27/46568244784仍在构建；后台机制已改正：本机curl/urllib/GitHub API全被代理掐死，定时automation盯不住；改用纯SSH常驻进程(ssh-watch-run.sh，PID1996，11:29:45起每20秒ls-remote轮询ci-results/run-27)，终态一到立即核验取内核刷机",
+  "updated": "2026-12-01 11:37 GMT+8",
+  "headline": "SSH后台实证成功：11:34:40结果分支一出现常驻进程立即醒来取回run27终态；产物瘦身达标=Actions日志包仅3,239字节(原26MB)；run27内核编译prelink成功(sha55416d4a)但审计门禁未过candidate_present=false，待按真实错误整改",
   "automation_contract": {
     "created": "2026-12-01 11:05 GMT+8",
     "rule": "每次推送只触发一条CI；推送后挂后台；CI成功则后台核验唯一来源/SHA、取拆分内核、生成RAM包并实机刷机验收；CI失败则后台只读真实错误、本地门禁全过后单提交单推送触发下一条整改CI，串行不并发。",
@@ -17,8 +17,8 @@
       "id": 46568244784,
       "number": 27,
       "head": "954d7c31dffbcd5e4743e2846482b754ac9b3be3",
-      "status": "in_progress",
-      "note": "产物瘦身版唯一CI；成功则后台核验取内核刷机，失败则后台按first-error.txt整改并单推下一条。"
+      "status": "failure",
+      "note": "SSH后台11:34:40捕获终态。产物瘦身达标(Actions日志包3,239字节)。内核编译+prelink成功sha55416d4a，但check-ios16-target审计门禁未过致candidate_present=false；first-error.txt为并行编译乱序文本非真错误，须按build-console/审计真实原因整改后再单推下一条。"
     }
   },
   "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773是CRLF/LF存储头哈希失配已修；run-12/46416412398 source b8a0a15真实终态failure、candidate_present=false，完整日志已取回。首个真实错误在archive-06-build-nio-ufs.log：NioUfs.cpp第2035/2041/2042/2046-2048行引用kJ716fSkipSetupPlists与kNioChinesePreferences未定义；根因是NioSkipSetupData.h的include被包在#if NATIVE_VERIFIED_BLOCK块内，而本目标未定义该宏、使用常量的j716f_skip_setup_plist()却无条件编译。已把include移到条件块外(verified_root类型仍门禁)；zig最小复现-Werror编译rc=0，常量可见无unused告警。此前'取回慢'根因是logs.tar.gz解压后kernel-bootstrap.log达325MB(压缩24MB)、链路约45KB/s，非SSH/密钥问题。照片实测failed to get mix-n-match policy:2栈落AppleImage4；run-13进步：NioUfs驱动-Werror编译已过(archive-06 audit passed)，新失败在最终链接：NativeUfsBlock依赖IOBlockStorageDevice基类符号(gMetaClass/vtable/虚函数)未定义，因手造XNU无Apple IOStorageFamily kext。修复：按官方build-sheng-source-storage.py同法，把固定IOStorageFamily-302.120.1.0.1的IOBlockStorageDevice.cpp(sha91391448…)编进libNioUfs.a，本地门禁全过待run-14。另改进collect-ci-result.py发布build-console.log与first-error.txt小文件，以后失败秒取不再下载28MB。UFS控制器/DMA/块读取/挂根未实机验证；USB暂停。",
@@ -588,6 +588,10 @@
     {
       "time": "11:30",
       "text": "用户指出'我一直都说ssh'，并质疑触发CI后没真挂后台。查明根因：本机curl(经代理http=000空响应)、python urllib(异常)、无gh命令，GitHub HTTP API全线不可用，只有WebFetch(主agent工具)和SSH通道可用；此前把后台监听写进定时automation且其prompt依赖API/WebFetch，加上调度器nextRunAt按整点(12:00/13:00)，做不到CI一出结果就醒，这就是'没挂后台'的真相。已改正：恢复周期任务9c100f71为ACTIVE作兜底、暂停一次性任务c71d702c防并发；新建纯SSH常驻监听脚本E:/nio-unixnu-port/out/ssh-watch-run.sh(本地不上传GitHub)，用run_in_background启动，PID1996从11:29:45起每20秒git ls-remote轮询ci-results/run-27-46568244784-a1，状态写ssh-watch-27.state(已实证poll 1在跑)。结果分支一出现即视为终态，随即SSH取小文件核验SHA、成功打包RAM刷机、失败按first-error单推整改，全程即时写看板。这是真正常驻后台，不依赖定时触发点。"
+    },
+    {
+      "time": "11:37",
+      "text": "SSH常驻后台实证成功：ssh-watch-27.state显示poll 12在11:34:16仍无结果分支，11:34:40结果分支一出现进程立即返回hash7641c506，TaskOutput在CI出结果瞬间收到，证明SSH后台做到'CI一终态就醒'。SSH fetch结果分支(仅5个小文件)取inputs.json：build_result=failure/candidate_present=false/source=954d7c3；first-error.txt仍是并行编译输出交错乱序文本(in_gid_t field、io_lock_held:122)，非真错误不得据此整改。build-console.log(8,061字节)实证编译走完所有archive(ArmDTPlatform/ArmCpu/pthread/NioUfs/link-stubs/UsbDebug)、prelink成功，末行kernel.macho sha256=55416d4af853bede2a1ccbe5fc9b0edbd9c4f4bf4906a78f9adc61cf9ec2487d；失败发生在构建后check-ios16-target审计门禁(candidate-audit未生成)。产物瘦身硬指标达标：GitHub Actions API实证run27唯一产物nio-kernel-logs=3,239字节(对比run26的29,141,728字节/26MB)，失败轮秒级下载。内核虽编译成功但未过审计门禁，不能称交付可用；下一步按审计真实原因整改后单推唯一CI。"
     }
   ]
 }
