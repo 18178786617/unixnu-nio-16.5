@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: macOS image (leave empty; the workflow picks arm64 macos-15. Host architecture does not change the arm64 target.)
+        description: macOS image (leave empty; the workflow picks arm64 macos-26. Host architecture does not change the arm64 target.)
         type: string
         required: false
         default: ''
@@ -45,7 +45,7 @@ env:
 
 jobs:
   kernel:
-    runs-on: ${{ inputs.runner || 'macos-15' }}
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 180
     env:
       UNIXNU_DEVICE: ${{ github.workspace }}/device

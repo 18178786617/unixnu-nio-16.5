@@ -47,8 +47,8 @@ for name, paths in uploads:
 
 if 'type: string' not in text or "default: ''" not in text:
     errors.append('workflow_dispatch runner must be a blank string like the proven repo')
-if "runs-on: ${{ inputs.runner || 'macos-15' }}" not in text:
-    errors.append('blank runner must select arm64 macos-15')
+if "runs-on: ${{ inputs.runner || 'macos-26' }}" not in text:
+    errors.append('blank runner must select arm64 macos-26')
 if 'Match the warning flags to this clang' not in text or '-Wno-unnecessary-virtual-specifier' not in text:
     errors.append('warning-flag compatibility step is missing')
 for forbidden in ('.dmg', 'fullimg', 'release:') :

@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-12-01 10:57 GMT+8",
-  "headline": "唯一CI=run25/46564873441(queued)；产物已实证拆分5.4MB日志包，修复run24未知警告参数错误",
+  "updated": "2026-12-01 10:59 GMT+8",
+  "headline": "run25已由用户取消；默认macos-26本地验证通过，准备单推触发唯一新CI",
   "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773是CRLF/LF存储头哈希失配已修；run-12/46416412398 source b8a0a15真实终态failure、candidate_present=false，完整日志已取回。首个真实错误在archive-06-build-nio-ufs.log：NioUfs.cpp第2035/2041/2042/2046-2048行引用kJ716fSkipSetupPlists与kNioChinesePreferences未定义；根因是NioSkipSetupData.h的include被包在#if NATIVE_VERIFIED_BLOCK块内，而本目标未定义该宏、使用常量的j716f_skip_setup_plist()却无条件编译。已把include移到条件块外(verified_root类型仍门禁)；zig最小复现-Werror编译rc=0，常量可见无unused告警。此前'取回慢'根因是logs.tar.gz解压后kernel-bootstrap.log达325MB(压缩24MB)、链路约45KB/s，非SSH/密钥问题。照片实测failed to get mix-n-match policy:2栈落AppleImage4；run-13进步：NioUfs驱动-Werror编译已过(archive-06 audit passed)，新失败在最终链接：NativeUfsBlock依赖IOBlockStorageDevice基类符号(gMetaClass/vtable/虚函数)未定义，因手造XNU无Apple IOStorageFamily kext。修复：按官方build-sheng-source-storage.py同法，把固定IOStorageFamily-302.120.1.0.1的IOBlockStorageDevice.cpp(sha91391448…)编进libNioUfs.a，本地门禁全过待run-14。另改进collect-ci-result.py发布build-console.log与first-error.txt小文件，以后失败秒取不再下载28MB。UFS控制器/DMA/块读取/挂根未实机验证；USB暂停。",
   "latest_runtime_evidence": {
     "time": "2026-11-30 23:16 GMT+8",
@@ -534,6 +534,14 @@
     {
       "time": "10:57",
       "text": "单提交08ab63fa162818d7267bfc5cb4e2eafa5e363167(ci: trim unsupported warning flags for 20F66 build)经SSH一次推送main，远端逐字一致。GitHub Actions API(total_count=1)确认唯一新CI=run25/46564873441(head=08ab63f，event=push，created 02:56:51Z，queued)。run23取消、run24失败，均不再动；只等run25真实终态。"
+    },
+    {
+      "time": "10:58",
+      "text": "用户确认26已不排队，要求默认改回macos-26。API确认run25已in_progress；为避免同一时间发布两条CI，先把本地workflow的空白runner fallback改为macos-26并通过本地门禁(产物拆分PASS、YAML PASS、diff --check PASS)，暂不推送。等run25真实终态后再单推这一笔，预期只触发一条新CI。"
+    },
+    {
+      "time": "10:59",
+      "text": "用户手动取消run25；API终态completed/cancelled(updated 02:59:08Z)，jobs显示实际label=macos-15且'Match the warning flags to this clang'步骤已success，证明run24的未知警告参数修复方向有效；Fetch pinned source dependencies被用户取消，后续构建/产物步骤跳过。当前无活跃CI，准备单推默认macos-26。"
     }
   ]
 }
