@@ -1,8 +1,23 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-12-01 10:59 GMT+8",
-  "headline": "唯一CI=run26/46565219940(in_progress, label=macos-26)；默认macos-26已单推生效，产物仍拆分内核/日志",
+  "updated": "2026-12-01 11:05 GMT+8",
+  "headline": "run26/46565219940后台监视中；已固化单CI串行闭环：推送后后台等终态，成功后台刷机，失败后台整改并只推下一条CI",
+  "automation_contract": {
+    "created": "2026-12-01 11:05 GMT+8",
+    "rule": "每次推送只触发一条CI；推送后挂后台；CI成功则后台核验唯一来源/SHA、取拆分内核、生成RAM包并实机刷机验收；CI失败则后台只读真实错误、本地门禁全过后单提交单推送触发下一条整改CI，串行不并发。",
+    "single_ci": true,
+    "background": true,
+    "success_path": "核对inputs.json.source==触发head与kernel_sha256；只取nio-kernel；scripts/prepare-usb-ram.py生成RAM包；scripts/verify-usb-ram.py实机boot并读CDC真实回复；未拿到runtime_usb_verified=true不得称USB可用；每步即时写看板。",
+    "failure_path": "只fetch ci-results小文件(first-error.txt/inputs.json/build-console.log)；按真实错误整改；本地门禁全过；确认无queued/in_progress后才单提交单推送；API确认新head只触发1条CI；每步即时写看板。",
+    "no_override": "用户手动取消/手动触发优先，后台不得擅自rerun或并发推送。",
+    "current_run": {
+      "id": 46565219940,
+      "number": 26,
+      "head": "0460e1337e15d599a183a441bfb892f8a0a5d516",
+      "status": "in_progress"
+    }
+  },
   "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773是CRLF/LF存储头哈希失配已修；run-12/46416412398 source b8a0a15真实终态failure、candidate_present=false，完整日志已取回。首个真实错误在archive-06-build-nio-ufs.log：NioUfs.cpp第2035/2041/2042/2046-2048行引用kJ716fSkipSetupPlists与kNioChinesePreferences未定义；根因是NioSkipSetupData.h的include被包在#if NATIVE_VERIFIED_BLOCK块内，而本目标未定义该宏、使用常量的j716f_skip_setup_plist()却无条件编译。已把include移到条件块外(verified_root类型仍门禁)；zig最小复现-Werror编译rc=0，常量可见无unused告警。此前'取回慢'根因是logs.tar.gz解压后kernel-bootstrap.log达325MB(压缩24MB)、链路约45KB/s，非SSH/密钥问题。照片实测failed to get mix-n-match policy:2栈落AppleImage4；run-13进步：NioUfs驱动-Werror编译已过(archive-06 audit passed)，新失败在最终链接：NativeUfsBlock依赖IOBlockStorageDevice基类符号(gMetaClass/vtable/虚函数)未定义，因手造XNU无Apple IOStorageFamily kext。修复：按官方build-sheng-source-storage.py同法，把固定IOStorageFamily-302.120.1.0.1的IOBlockStorageDevice.cpp(sha91391448…)编进libNioUfs.a，本地门禁全过待run-14。另改进collect-ci-result.py发布build-console.log与first-error.txt小文件，以后失败秒取不再下载28MB。UFS控制器/DMA/块读取/挂根未实机验证；USB暂停。",
   "latest_runtime_evidence": {
     "time": "2026-11-30 23:16 GMT+8",
@@ -546,6 +561,10 @@
     {
       "time": "10:59",
       "text": "单提交0460e1337e15d599a183a441bfb892f8a0a5d516(ci: default blank runner to macos-26)经SSH一次推送main，远端逐字一致。GitHub Actions API(total_count=1)确认唯一新CI=run26/46565219940(head=0460e13，event=push，created 02:59:41Z，in_progress)；jobs API实证label=macos-26，warning裁剪与产物拆分门禁均在步骤列表中，待真实终态。"
+    },
+    {
+      "time": "11:05",
+      "text": "用户明确后台闭环规则：每次推送一个CI，推送后挂后台；成功则后台完成刷机，失败也后台完成整改并触发下一条CI，串行顺换。已把规则固化到progress/state.json的automation_contract，并挂持续后台任务接管run26及后续每一轮：每步即时写看板，不改用户手动取消/触发的结果，不并发发布多条CI。"
     }
   ]
 }
