@@ -53,8 +53,12 @@ for name, paths in uploads:
 
 if 'type: string' not in text or "default: ''" not in text:
     errors.append('workflow_dispatch runner must be a blank string like the proven repo')
-if "runs-on: ${{ inputs.runner || 'macos-26' }}" not in text:
-    errors.append('blank runner must select arm64 macos-26')
+if "runs-on: ${{ inputs.runner || 'macos-15-intel' }}" not in text:
+    errors.append('R52 capacity fallback must select only the standard macos-15-intel host')
+if 'concurrency:' not in text or 'cancel-in-progress: false' not in text or 'matrix:' in text:
+    errors.append('host capacity fallback must remain one serial job, not a runner matrix')
+if 'macos-26 remains an explicit override' not in text:
+    errors.append('temporary Intel host fallback must preserve explicit arm64-host override')
 if 'Match the warning flags to this clang' not in text or '-Wno-unnecessary-virtual-specifier' not in text:
     errors.append('warning-flag compatibility step is missing')
 for forbidden in ('.dmg', 'fullimg', 'release:') :

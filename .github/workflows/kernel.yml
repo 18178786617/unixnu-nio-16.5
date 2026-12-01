@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: macOS image (leave empty; the workflow picks arm64 macos-26. Host architecture does not change the arm64 target.)
+        description: macOS host image (blank uses macos-15-intel temporarily after R52 hosted-arm64 capacity failure; macos-26 remains an explicit override. The kernel target stays arm64/iOS16.5.)
         type: string
         required: false
         default: ''
@@ -45,7 +45,10 @@ env:
 
 jobs:
   kernel:
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    # R52 never acquired a hosted runner: runner_id=0, steps=[], capacity
+    # annotations only. Switch the host pool, not any source or phone target.
+    # Keep a single build and the explicit macos-26 override; no paid large pool.
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 180
     env:
       UNIXNU_DEVICE: ${{ github.workspace }}/device
