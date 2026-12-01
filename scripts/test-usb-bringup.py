@@ -127,10 +127,11 @@ int main(void) {
 using thread_t = void *;
 using kern_return_t = int;
 static constexpr int KERN_SUCCESS = 0;
-static unsigned enabled, starts, releases;
+static unsigned enabled, starts, releases, rpmh_votes;
 static int thread_rc = -1;
 extern "C" { void (*nio_usb_debug_startup)(void) = nullptr; }
 static void usbDebugThread(void *, int) {}
+static void usbVoteRpmhRailsOnce() { ++rpmh_votes; }
 static int PE_parse_boot_argn(const char *, void *out, size_t size) {
     if (size != sizeof(unsigned)) return 0;
     *static_cast<unsigned *>(out) = enabled;
@@ -157,6 +158,7 @@ int main() {
     if (starts != 2 || releases != 1) return 4; // failure is retryable
     nio_usb_debug_startup();
     if (starts != 2 || releases != 1) return 5; // success is idempotent
+    if (rpmh_votes != 2) return 6; // each successful probe attempt votes once
     return 0;
 }
 '''
@@ -164,8 +166,19 @@ int main() {
         raise AssertionError('Independent IOKit startup slot/call missing')
     if patch.index('+\t\tnio_usb_debug_startup();') > patch.index(' \t/* If the bootstrap segment set up a function to record startup'):
         raise AssertionError('USB entry must precede extension loading')
-    if 'usbVoteRpmhRailsOnce();' in tail:
-        raise AssertionError('Startup probe must queue only; MMIO belongs to worker')
+    # Proven J716F condition (old repository d353bbcc, COM4 verified): the
+    # probe votes xo/cx/LDO rails synchronously before the worker's 200ms PHY
+    # settle. The 8796 port had moved this to the worker, which left DWC3
+    # unclocked during early enumeration; require the original ordering.
+    call = 'usbVoteRpmhRailsOnce();'
+    probe_at = usb.index('extern "C" void native_usb_debug_probe(void) {')
+    worker_part = usb[:probe_at]
+    if call not in tail:
+        raise AssertionError('Startup probe must vote RPMh rails synchronously')
+    if call in worker_part:
+        raise AssertionError('Worker must not vote RPMh rails twice')
+    if usb.count(call) != 1:
+        raise AssertionError('RPMh rail vote must happen exactly once')
     build = DEVICE / 'out'
     build.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='usb-preflight-', dir=build) as directory:

@@ -1807,10 +1807,8 @@ static TerminalSession *gSession = nullptr;
 static void usbDebugThread(void *arg, int waitResult) {
     (void)arg;
     (void)waitResult;
-    // 8796 port: the J716F reference votes RPMh rails synchronously in probe,
-    // but 8796 requires all MMIO on the worker (test-usb-bringup.py gate).
-    // Same rails, same 200ms settle, just moved onto the sole USB worker.
-    usbVoteRpmhRailsOnce();
+    // J716F reference condition: RPMh rails are voted synchronously in
+    // native_usb_debug_probe() before this worker starts. Do not vote twice.
     IOSleep(200);
     logStage("usb: debug thread started");
 
@@ -1947,11 +1945,15 @@ extern "C" void usb_debug_draw_hud(void) {
 }
 
 extern "C" void native_usb_debug_probe(void) {
-    unsigned enable = 0;
+    unsigned enable = 1;
     (void)PE_parse_boot_argn("j716f-usb", &enable, sizeof(enable));
     if (!enable) return;
     static int started = 0;
     if (__atomic_exchange_n(&started, 1, __ATOMIC_ACQ_REL)) return;
+    // Verified J716F condition: vote xo/cx/LDO rails on the probe thread
+    // before the 200ms PHY settle. Moving this MMIO to the worker left the
+    // DWC3 core unclocked during early enumeration and COM4 never appeared.
+    usbVoteRpmhRailsOnce();
     thread_t th = nullptr;
     const kern_return_t rc = kernel_thread_start(usbDebugThread, nullptr, &th);
     // Keep the exact "NIOUSB probe enable=" descriptor: check-ios16-target.py

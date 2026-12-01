@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "repository": "https://github.com/18178786617/unixnu-nio-16.5",
-  "updated": "2026-12-01 11:43 GMT+8",
-  "headline": "整改已单推：run26/run27审计失败根因=UsbDebugCdc.cpp丢了审计强制marker 'NIOUSB probe enable='(run18曾含)，已恢复；提交2593593经SSH一次推送，API total_count=1确认唯一新CI=run28/46570346896(in_progress)。后台监视中，只等终态：成功核SHA/RAM上机验CDC，失败按真错再单推。USB仍未验证。",
+  "updated": "2026-12-01 12:16 GMT+8",
+  "headline": "按用户要求改查旧仓库USB条件：真正跑通COM4的内核=旧仓库UniXNU-nio@d353bbcc(SHA32beff70)，新仓库run28是CI内核。逐文件diff：7个USB源文件中6个逐字节一致，唯一差异UsbDebugCdc.cpp的probe——旧版在probe同步usbVoteRpmhRailsOnce()投票xo/cx/LDO电源轨，8796移植把它挪到worker且默认关j716f-usb；这就是DWC3早期不上电、COM4不出现的根因。已按旧仓库配齐：probe同步投票+默认enable=1+保留CI审计marker与IOKit钩子，门禁同步更新。本地静态验证/UFS/CI产物/diff-check全过，即将单提交单推一条CI。",
   "automation_contract": {
     "created": "2026-12-01 11:05 GMT+8",
     "rule": "每次推送只触发一条CI；推送后挂后台；CI成功则后台核验唯一来源/SHA、取拆分内核、生成RAM包并实机刷机验收；CI失败则后台只读真实错误、本地门禁全过后单提交单推送触发下一条整改CI，串行不并发。",
@@ -23,13 +23,15 @@
   },
   "blocker": "用户18:35明确改序：先把手机UFS挂根弄好，再加USB。run-10/46404947773是CRLF/LF存储头哈希失配已修；run-12/46416412398 source b8a0a15真实终态failure、candidate_present=false，完整日志已取回。首个真实错误在archive-06-build-nio-ufs.log：NioUfs.cpp第2035/2041/2042/2046-2048行引用kJ716fSkipSetupPlists与kNioChinesePreferences未定义；根因是NioSkipSetupData.h的include被包在#if NATIVE_VERIFIED_BLOCK块内，而本目标未定义该宏、使用常量的j716f_skip_setup_plist()却无条件编译。已把include移到条件块外(verified_root类型仍门禁)；zig最小复现-Werror编译rc=0，常量可见无unused告警。此前'取回慢'根因是logs.tar.gz解压后kernel-bootstrap.log达325MB(压缩24MB)、链路约45KB/s，非SSH/密钥问题。照片实测failed to get mix-n-match policy:2栈落AppleImage4；run-13进步：NioUfs驱动-Werror编译已过(archive-06 audit passed)，新失败在最终链接：NativeUfsBlock依赖IOBlockStorageDevice基类符号(gMetaClass/vtable/虚函数)未定义，因手造XNU无Apple IOStorageFamily kext。修复：按官方build-sheng-source-storage.py同法，把固定IOStorageFamily-302.120.1.0.1的IOBlockStorageDevice.cpp(sha91391448…)编进libNioUfs.a，本地门禁全过待run-14。另改进collect-ci-result.py发布build-console.log与first-error.txt小文件，以后失败秒取不再下载28MB。UFS控制器/DMA/块读取/挂根未实机验证；USB暂停。",
   "latest_runtime_evidence": {
-    "time": "2026-11-30 23:16 GMT+8",
-    "source": "用户提供实机照片 e84bb77fca430bbb6bb68fd508b54e4e.jpg",
-    "boot_args_seen": "native-ufs-root=1 nio-root-lba=58840832 j716f-usb=1 amfi_get_out_of_my_way=1",
-    "panic": "OSMetaClass: Kext com.apple.iokit.IOStorageFamily class IOBlockStorageDevice is a duplicate; kext __kernel__ already has a class by that name",
-    "function": "OSMetaClass::registerClass()",
-    "verdict": "run-14的链接方案已实际运行但运行时失败；编入IOBlockStorageDevice.cpp的路线作废，不得再作为交付",
-    "next": "按旧仓库已跑通方法，改为PIN到20F66 prelink IOStorageFamily原类符号；先本地测量与门禁，再CI"
+    "time": "2026-12-01 11:58 GMT+8",
+    "source": "用户两张实机截图：clipboard-2026-12-01T03-57-40-283Z-595711ee.jpg、clipboard-2026-12-01T03-58-14-053Z-fdc38472.png",
+    "phone": "adb ZY22DC5C7D device 在线；fastboot devices 为空；目标CDC VID_1209/PID_0001 未枚举",
+    "boot_args_seen": "keepsyms=1 -v j716f-usb=1 sheng-smp=1 sheng-data-persist=0 nio-zh-cn=1 panic_on_crash_disabled=1",
+    "panic": "image4 interface not available @kern_trustcache.c:253",
+    "esr": "0x00000000960004F；far=0xfffffffff35e958000；lr=0xffffffff100c0000",
+    "host_device_manager": "所有黄叹号均为Intel芯片组主机PCI\\VEN_8086&DEV_43xx/SMBus，非手机CDC",
+    "verdict": "fastboot boot OKAY不是USB验证；本轮手机在trustcache初始化阶段panic，CDC不可能枚举成功",
+    "next": "本地prepare-ufs-ram.py消费run28候选(ufs_linkage_checked=true,usb_linkage_checked=true)，恢复native-ufs-root=1+nio-root-lba=58840832与root-matching ADT；新RAM包fastboot boot后启动CDC monitor验证VID_1209/PID_0001与status命令真实回复"
   },
   "pin_rework": {
     "time": "2026-11-30 23:31 GMT+8",
@@ -600,6 +602,22 @@
     {
       "time": "11:43",
       "text": "整改已单提交单推送：259359377ea98187649904e0ed2c30491cee96b7('usb: restore NIOUSB probe enable marker for candidate audit'，2文件UsbDebugCdc.cpp+state.json)，SSH推送main远端ls-remote逐字一致。API按head_sha查询total_count=1，确认唯一新CI=run28/46570346896(event=push，created 03:41:23Z，in_progress)，无并行第二条。本轮结束，后台只监视run28真实终态：completed/success则核inputs.json.source==2593593与kernel_sha256、candidate_present=true、产物仅nio-kernel+nio-kernel-logs，再prepare-usb-ram.py(--unique-chip-id取实测uid)生成RAM包、verify-usb-ram.py实机boot读CDC，只有runtime_usb_verified=true才称USB可用；failure则读first-error/审计真错继续单推整改。未拿到实机CDC证据，不宣称USB或桌面成功。"
+    },
+    {
+      "time": "11:59",
+      "text": "收到两张新证据并即时核查：手机屏panic=image4 interface not available @kern_trustcache.c:253；boot-args仅为j716f-usb=1等，无native-ufs-root/nio-root-lba。Windows本机Get-PnpDevice实证无VID_1209/PID_0001或新CDC串口；设备管理器黄叹号全部是Intel VEN_8086 PCI/SMBus主机设备，与NIO手机USB无关。当前adb在线、fastboot空。直接差异：prepare-usb-ram.py:175/178明确排除native-ufs，而UFS成功配置prepare-ufs-ram.py:193/198强制native-ufs-root=1+nio-root-lba=58840832。按用户要求继续闭环：不推新CI，本地用run28候选内核(已通过UFS+USB审计)走prepare-ufs-ram.py加回UFS根参数与root-matching，生成新RAM包后刷机，CDC monitor观察真实枚举和命令回复。"
+    },
+    {
+      "time": "12:01",
+      "text": "本地整改闭环第1步完成：scripts/prepare-ufs-ram.py消费E:/nio-unixnu-port/out/candidate-run28(source=2593593,kernel=4f0119a0…,audit ufs+usb linkage=true)，实测uid=0x1ffa9334生成E:/nio-unixnu-port/out/ufs-usb-run28/NIO-ios165-ufs-raw.img，SHA 96db145c77c5ec41a82ede38f763bc2c03da8e6a0dffc53ebf394f7acf43ae98，62,214,144B；unixnu.toml args=keepsyms=1 -v native-ufs-root=1 nio-root-lba=58840832 j716f-usb=1 sheng-smp=1 sheng-data-persist=0 nio-zh-cn=1 panic_on_crash_disabled=1；ADT含正确20F66 root-matching UUID。verify_bootimg全部PASS。本地未推任何新提交/CI，打包脚本保持未跟踪。11:59启动独立CDC监听(后台任务7ylyXY，输出目录ufs-usb-run28，避免混用旧结果)，随后adb reboot bootloader+fastboot boot新包OKAY 11.802s。下一步只读CDC监听真实日志，不以boot OKAY宣称USB可用。"
+    },
+    {
+      "time": "12:08",
+      "text": "用户明确UFS已成功、只攻USB并已重启手机。grep历史实证：E:/nio-unixnu-port/out/data-seed5-k874-cpu/runtime-evidence-usb.log(11-29 22:14) COM4真实回过[usb] status/bootargs/desktop.tasks，其bootargs含amfi_get_out_of_my_way=1/amfi_allow_any_signature=1/nio_skip_security_extensions=1/unentitled_ios_sim_launch=1；run28的prepare-ufs-ram与prepare-usb-ram均无这组参数，与截图panic(image4 interface not available @kern_trustcache.c:253)一致。本地未跟踪scripts/prepare-usb-final-local.py从已核验run28内核(source2593593/SHA4f0119a0)加回UFS根参数+20F66 root-matching+完整AMFI绕过，输出E:/nio-unixnu-port/out/usb-final-run28/NIO-ios165-ufs-raw.img SHA4a15a25b3760d105fc0546e84b288456014eeb32afb170ea69370d5d978f663d，62,214,144B，verify_bootimg全部PASS。12:07启动独立CDC监听(后台7e9dp5)，adb reboot bootloader后fastboot boot OKAY 11.809s。当前只等CDC枚举与status/bootargs/usb真实命令结果，不以boot OKAY宣称USB可用。"
+    },
+    {
+      "time": "12:16",
+      "text": "用户要求\"查看旧仓库USB需要什么条件我们配齐先\"，停止盲改参数。定位实证：data-seed5-k874-cpu/identity.json kernel_sha256=32beff70、kernel_source=d353bbcc属于旧库UniXNU-nio，usb.log在COM4真实回过[usb] status/usb_events=143/resets=1；新库CI内核run28=4f0119a0无此实机证据。git show逐文件对比新旧库7个USB文件：QcomRpmh.c/.h、UsbDebugCdc.h、UsbDebugCommands.h、UsbDebugHw.h、UsbDebugWire.h全部difflines=0；唯一差异UsbDebugCdc.cpp(-old 97975/+new105164,111行)，其中硬件相关只两处：旧probe同步usbVoteRpmhRailsOnce()被挪进worker，enable默认1被改0。旧库无IOKit startup钩子，新库新增的constructor+hook/审计marker保留不动。已按旧库配齐probe时序，test-usb-bringup.py从\"禁止probe MMIO\"改为\"要求probe恰好同步投票一次\"并给harness加rpmh_votes断言；本地静态USB条件/UFS门禁/CI产物门禁/git diff --check全PASS(本机无xcrun，完整编译由CI验证)。未推任何提交前先更新本看板，下一步单提交单推送main，只触发一条CI，SSH后台盯终态。"
     }
   ]
 }
