@@ -62,6 +62,7 @@ def inspect_config(config, switches):
     require(config['adt']['root']['string']['model'] == 'iPhone10,3' and
             config['adt']['product']['string']['artwork-device-idiom'] == 'phone', 'Wrong phone ADT identity')
     require(switches.get('XNU_NATIVE_UFS') is True, 'Board UFS transport not enabled for this stage')
+    require(switches.get('XNU_TRUST_CACHE_RUNTIME') is True, 'R56 requires the real trust-cache runtime and lock before exec')
     require(switches.get('XNU_OWNER_ROOT_AUDIT') is True and
             switches.get('XNU_OWNER_ROOT_TRUST') is True,
             'R48 needs local pinned-content mounted-media binding, not an unused boot argument')
@@ -353,6 +354,67 @@ def inspect_ufs_matching(data, image, symbols, np):
             'personalities': rows, 'runtime_qualified': False}
 
 
+def inspect_trust_cache_startup(data, image, np):
+    """Check real bootstrap BL calls, not just an enabled switch or linked symbol.
+
+    kernel_bootstrap_thread is local/private in this build. Inspect its actual
+    N_SECT symbol and bounded __TEXT_EXEC body without promoting it to a provider.
+    """
+    table = next(offset for command, offset, length in image['commands'] if command == 2)
+    symoff, count, stroff, strsize = struct.unpack_from('<4I', data, table + 8)
+    require(symoff + count * 16 <= len(data) and stroff + strsize <= len(data),
+            'Trust-cache startup symbols outside image')
+    names, entries = {}, []
+    for index in range(count):
+        strx, kind, section, _, address = struct.unpack_from('<IBBHQ', data, symoff + index * 16)
+        if kind & 0xe0 or kind & 0x0e != 0x0e or not address:
+            continue
+        require(strx < strsize, 'Trust-cache startup symbol name outside strings')
+        end = data.find(b'\0', stroff + strx, stroff + strsize)
+        require(end >= 0, 'Trust-cache startup symbol name unterminated')
+        name = data[stroff + strx:end].decode()
+        names.setdefault(name, set()).add((address, section))
+        entries.append((address, section))
+    required = ('_kernel_bootstrap_thread', '_mac_policy_initmach', '_trust_cache_runtime_init',
+                '_load_static_trust_cache', '_machine_lockdown', '_nio_trust_cache_stage')
+    for name in required[:-1]:
+        require(len(names.get(name, ())) == 1, 'Real trust-cache startup symbol missing/ambiguous: ' + name)
+    resolved = {name: next(iter(names[name])) for name in required[:-1]}
+    start, section = resolved['_kernel_bootstrap_thread']
+    ends = [address for address, sect in entries if sect == section and address > start]
+    require(bool(ends), 'Trust-cache bootstrap body has no upper bound')
+    end = min(ends)
+    require(0 < end - start <= 0x2000 and (end - start) % 4 == 0,
+            'Trust-cache bootstrap body has invalid bounds')
+    text = next(s for s in image['segments'] if s['name'] == '__TEXT_EXEC')
+    require(text['initprot'] & 4 and text['va'] <= start < end <= text['va'] + text['filesize'],
+            'Trust-cache bootstrap body is not backed executable kernel text')
+    at = np.backed_offset(image['segments'], start, end - start, len(data))
+    calls = {name: [] for name in required[1:-1]}
+    for offset in range(0, end - start, 4):
+        word = struct.unpack_from('<I', data, at + offset)[0]
+        if word & 0xfc000000 != 0x94000000:
+            continue
+        immediate = word & 0x03ffffff
+        if immediate & 0x02000000:
+            immediate -= 0x04000000
+        target = (start + offset + immediate * 4) & ((1 << 64) - 1)
+        for name in calls:
+            if target == resolved[name][0]:
+                calls[name].append(start + offset)
+    for name, sites in calls.items():
+        require(len(sites) == 1, 'Bootstrap must call real trust-cache path exactly once: ' + name)
+    order = [calls[name][0] for name in required[1:-1]]
+    require(order == sorted(order), 'Trust-cache runtime/static load must follow MAC policy and precede lockdown')
+    require(len(names.get(required[-1], ())) == 1, 'Real trust-cache execution stage symbol missing/ambiguous')
+    resolved[required[-1]] = next(iter(names[required[-1]]))
+    return {'mode': 'actual-arm64-bootstrap-calls',
+            'bootstrap': hex(start), 'body_bytes': end - start,
+            'calls': {name: hex(sites[0]) for name, sites in calls.items()},
+            'runtime_stage_symbol': hex(resolved['_nio_trust_cache_stage'][0]),
+            'runtime_verified': False}
+
+
 def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
     data = path.read_bytes()
     require(struct.unpack_from('<4I', data) == (0xfeedfacf, 0x100000c, 0, 2), 'Candidate is not arm64 MH_EXECUTE')
@@ -374,8 +436,9 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             require(name in symbols, 'USB candidate missing linked symbol: ' + name)
         for marker in (b'NIOUSB InitIOKit hook', b'NIOUSB probe enable=', b'j716f-usb', b'J716FDBG01'):
             require(marker in data, 'USB candidate missing code/descriptor: ' + marker.decode())
-    matching_report, storage_report = None, None
+    matching_report, storage_report, trust_report = None, None, None
     if require_ufs:
+        trust_report = inspect_trust_cache_startup(data, image, np)
         matching_report = inspect_ufs_matching(data, image, symbols, np)
         pin = json.loads((DEVICE / 'scripts/prelink-storage-bindings-20F66.json').read_text())
         storage_report = inspect_storage_class(data, image, symbols, np, pin, linked=True)
@@ -400,7 +463,8 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
     return {'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data), 'version_symbol': version,
             'sparse_prelink_marker': 1, 'usb_linkage_checked': require_usb,
             'ufs_linkage_checked': require_ufs, 'ufs_matching': matching_report,
-            'storage_class_identity': storage_report, 'runtime_qualified': False}
+            'storage_class_identity': storage_report, 'trust_cache_startup': trust_report,
+            'runtime_qualified': False}
 
 
 def main(argv=None):

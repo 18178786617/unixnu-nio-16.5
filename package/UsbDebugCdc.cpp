@@ -30,6 +30,7 @@ extern "C" {
 extern void (*nio_usb_debug_startup)(void);
 // Strong definitions in the 8796 boot-state observer: never zero-filled stubs.
 extern volatile unsigned int nio_boot_stage, nio_boot_startup_phase;
+extern volatile unsigned int nio_trust_cache_stage;
 extern volatile unsigned long long nio_boot_startup_function;
 extern volatile unsigned int nio_match_probe_enter, nio_match_probe_return;
 extern volatile unsigned int nio_match_start_enter, nio_match_start_return;
@@ -832,6 +833,9 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         snprintf(buf, sizeof(buf),
                  "[usb] BOOTSTATE: stage=%u startup_phase=%u callback=0x%llx provider=real-xnu8796\r\n",
                  nio_boot_stage, nio_boot_startup_phase, nio_boot_startup_function);
+        s.reply.writeStr(buf);
+        snprintf(buf, sizeof(buf), "[usb] TRUSTCACHE: stage=%u provider=real-xnu8796 (1=runtime-enter 2=lock-ready 3=static-load-return)\r\n",
+                 nio_trust_cache_stage);
         s.reply.writeStr(buf);
         snprintf(buf, sizeof(buf),
                  "[usb] MATCHSTATE: probe_enter=%u probe_return=%u last_probe=%s start_enter=%u start_return=%u last_start=%s sample=racy\r\n",

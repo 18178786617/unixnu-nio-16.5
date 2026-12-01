@@ -108,6 +108,62 @@ def matching_controls(audit, framework, refused):
             raise AssertionError('Invalid UFS matching accepted: ' + label)
 
 
+def trust_startup_controls(audit, framework, refused):
+    """Exercise actual ARM64 call decoding with private bootstrap symbol semantics."""
+    sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
+    import native_prelink as np
+    base = 0xfffffff007000000
+    symbols = (
+        ('_kernel_bootstrap_thread', 0x1000, 0x0e),
+        ('_after_bootstrap', 0x1100, 0x0e),
+        ('_mac_policy_initmach', 0x1200, 0x0f),
+        ('_trust_cache_runtime_init', 0x1240, 0x0f),
+        ('_load_static_trust_cache', 0x1280, 0x0f),
+        ('_machine_lockdown', 0x12c0, 0x0f),
+        ('_nio_trust_cache_stage', 0x1300, 0x0f),
+    )
+    strings, entries = bytearray(b'\0'), bytearray()
+    for name, offset, kind in symbols:
+        strx = len(strings)
+        strings.extend(name.encode() + b'\0')
+        entries.extend(struct.pack('<IBBHQ', strx, kind, 1, 0, base + offset))
+    data = bytearray(0x3000)
+    struct.pack_into('<8I', data, 0, 0xfeedfacf, 0x100000c, 0, 2, 2, 96, 0, 0)
+    struct.pack_into('<2I16s4Q4I', data, 32, 0x19, 72, b'__TEXT_EXEC', base,
+                     0x2000, 0, 0x2000, 5, 5, 0, 0)
+    struct.pack_into('<6I', data, 104, 2, 24, 0x2000, len(symbols), 0x2200, len(strings))
+    data[0x2000:0x2000 + len(entries)] = entries
+    data[0x2200:0x2200 + len(strings)] = strings
+    targets = [0x1200, 0x1240, 0x1280, 0x12c0]
+    for index, target in enumerate(targets):
+        at = 0x1000 + index * 4
+        struct.pack_into('<I', data, at, 0x94000000 | ((target - at) // 4 & 0x03ffffff))
+    result = audit.inspect_trust_cache_startup(data, np.macho(data), np)
+    if result['mode'] != 'actual-arm64-bootstrap-calls' or len(result['calls']) != 4:
+        raise AssertionError('Actual bootstrap initialization calls were not verified')
+    controls = []
+    for label, words in (
+        ('R56 linked trust init but never called', {0x1004: 0xd503201f}),
+        ('static cache loader never called', {0x1008: 0xd503201f}),
+        ('trust init after machine lockdown', {0x1004: 0x94000000 | ((0x12c0-0x1004)//4 & 0x03ffffff),
+                                               0x100c: 0x94000000 | ((0x1240-0x100c)//4 & 0x03ffffff)}),
+    ):
+        altered = bytearray(data)
+        for at, word in words.items():
+            struct.pack_into('<I', altered, at, word)
+        controls.append((label, altered))
+    altered = bytearray(data)
+    struct.pack_into('<I', altered, 0x1010, 0x94000000 | ((0x1240-0x1010)//4 & 0x03ffffff))
+    controls.append(('trust runtime initialized twice', altered))
+    for label, altered in controls:
+        try:
+            audit.inspect_trust_cache_startup(altered, np.macho(altered), np)
+        except ValueError:
+            refused.append(label)
+        else:
+            raise AssertionError('Invalid trust-cache startup accepted: ' + label)
+
+
 def storage_controls(audit, framework, donor, refused):
     """Exercise role checks on the real donor; never patch a runtime kernel."""
     sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
@@ -180,6 +236,7 @@ def main():
         ('wrong donor', lambda c, s: c['kernel']['prelink'].update(kernelcache_sha256='0' * 64)),
         ('old root identity', lambda c, s: c['payload']['adt'].update(root_match_volume_uuid='04769D26-2CA0-4825-B443-E2E5F88300F2')),
         ('UFS switched off', lambda c, s: s.update(XNU_NATIVE_UFS=False)),
+        ('trust-cache initialization switched off', lambda c, s: s.update(XNU_TRUST_CACHE_RUNTIME=False)),
         ('root binding audit switched off', lambda c, s: s.update(XNU_OWNER_ROOT_AUDIT=False)),
         ('root mounted-media acceptance switched off', lambda c, s: s.update(XNU_OWNER_ROOT_TRUST=False)),
         ('unqualified second transport', lambda c, s: s.update(XNU_NATIVE_AES=True)),
@@ -216,6 +273,7 @@ def main():
     refused.append('source-only deployment')
     candidate_controls(audit, args.framework, refused)
     matching_controls(audit, args.framework, refused)
+    trust_startup_controls(audit, args.framework, refused)
     storage_controls(audit, args.framework, args.donor, refused)
     if args.armcpu:
         adapter = load('armcpu_adapter', DEVICE / 'scripts/build-nio-armcpu.py')

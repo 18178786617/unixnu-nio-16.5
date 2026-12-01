@@ -175,6 +175,49 @@ def warning_recipe_controls(namespace, zig=None, sdk=None):
             'host_target_fallback': False}
 
 
+def trust_cache_gate_controls(cc, target):
+    """Compile the production patch's conditional block, including its real calls."""
+    patch = (DEVICE / 'patches/xnu-8796/native-trust-cache-runtime.patch').read_text()
+    start = patch.index('+#if !defined(BCM2837)')
+    lines = []
+    for line in patch[start:].splitlines():
+        if line.startswith(('+', ' ')):
+            lines.append(line[1:])
+        if line == ' #endif':
+            break
+    block = '\n'.join(lines)
+    prefix = ('extern void trust_cache_runtime_init(void), load_static_trust_cache(void);\n'
+              'extern void kernel_bootstrap_log(const char *);\n'
+              'volatile unsigned int nio_trust_cache_stage;\n'
+              'void actual_trust_cache_startup(void) {\n')
+    with tempfile.TemporaryDirectory() as td:
+        directory = Path(td)
+        source, obj = directory / 'actual-trust-startup.c', directory / 'actual-trust-startup.o'
+        source.write_text(prefix + block + '\n}\n', encoding='utf-8')
+        modes = ((['-DBCM2837=1', '-DXNU_NATIVE_TRUST_CACHE=1'], True),
+                 (['-DBCM2837=1', '-DXNU_NATIVE_TRUST_CACHE=0'], False),
+                 (['-DBCM2837=1'], False),
+                 (['-DXNU_NATIVE_TRUST_CACHE=0'], True))
+        for definitions, enabled in modes:
+            text = run([*cc, *target, '-ffreestanding', *definitions, '-E', '-P', source])
+            body = text.split('void actual_trust_cache_startup(void) {', 1)[1]
+            expected = ('nio_trust_cache_stage = 1;', 'trust_cache_runtime_init();',
+                        'nio_trust_cache_stage = 2;', 'load_static_trust_cache();',
+                        'nio_trust_cache_stage = 3;')
+            if enabled:
+                if any(body.count(token) != 1 for token in expected):
+                    raise AssertionError('Real trust init/static loader missing under ' + repr(definitions))
+                order = [body.index(token) for token in expected]
+                if order != sorted(order):
+                    raise AssertionError('Trust-cache execution checkpoint order changed')
+            elif any(token in body for token in expected):
+                raise AssertionError('Disabled board gate was ignored')
+            run([*cc, *target, '-ffreestanding', '-Werror', *definitions, '-c', source, '-o', obj])
+            check_arm64(obj)
+    return {'production_gate_modes': len(modes), 'actual_arm64_compiled': True,
+            'real_calls_preserved': True, 'runtime_verified': False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--zig', type=Path, help='Existing Zig compiler for local Windows checks')
@@ -194,6 +237,7 @@ def main():
     namespace = {'struct': struct, 'Path': Path, 'hashlib': hashlib, 're': re}
     exec(compile(ast.Module(body=functions, type_ignores=[]), '<actual-usb-closure>', 'exec'), namespace)
     warning_controls = warning_recipe_controls(namespace, args.zig, sdk)
+    trust_controls = trust_cache_gate_controls(cc, target)
     records = [('_external', 0x0f), ('_private', 0x1e), ('_static', 0x0e),
                ('_debug', 0x24), ('_missing', 0x01)]
     strings = bytearray(b'\0')
@@ -223,6 +267,10 @@ def main():
     if 'nio-skip-the-armcpu-probe-and-publish-the-cpu-count.patch' in series:
         raise AssertionError('R45 ArmCpu skip must not return to the active series')
     observer = (DEVICE / 'patches/xnu-8796/nio-boot-state-observer.patch').read_text(encoding='utf-8')
+    trust_patch = (DEVICE / 'patches/xnu-8796/native-trust-cache-runtime.patch').read_text(encoding='utf-8')
+    if ('nio_trust_cache_stage' not in trust_patch or 'nio_trust_cache_stage' not in usb or
+            'nio_trust_cache_stage' in stubs or 'TRUSTCACHE: stage=' not in usb):
+        raise AssertionError('Trust-cache execution stage must come from real XNU startup, not a stub')
     for symbol in ('nio_boot_stage', 'nio_boot_startup_phase', 'nio_boot_startup_function',
                    'nio_match_probe_enter', 'nio_match_probe_return',
                    'nio_match_start_enter', 'nio_match_start_return'):
@@ -457,6 +505,7 @@ char *strstr(const char *s, const char *needle) {
                       'actual_arm64_common_modes': common_modes,
                       'executable_common_and_true_imports_refused': True,
                       'warning_recipe_controls': warning_controls,
+                      'trust_cache_gate_controls': trust_controls,
                       'runtime_usb_verified': False}, indent=2))
 
 
