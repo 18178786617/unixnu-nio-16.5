@@ -77,4 +77,4 @@ nio-skip-security-extensions.patch
 nio-kext-data-const-stays-writable.patch
 nio-kernel-data-const-stays-writable.patch
 nio-skip-incompatible-security-kexts.patch
-nio-skip-the-armcpu-probe-and-publish-the-cpu-count.patch
+nio-boot-state-observer.patch

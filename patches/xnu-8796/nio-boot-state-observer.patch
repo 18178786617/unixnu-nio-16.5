@@ -1,0 +1,179 @@
+Observe the real bootstrap and IOKit path without disabling ArmCpu
+
+R45 declined every ArmCpu candidate and then panicked in AppleARMCPU.cpp:111.
+The working 892 boot instead ran the architectural ArmCpu driver and recorded
+seven secondaries at step 7. Restore that path. These observations only copy
+scalars and bounded class names; they neither publish a fake CPU count nor
+skip a driver, subsystem, security callback or hardware operation.
+
+The USB boot.state command reads these real definitions, never weak stubs.
+A callback address is diagnostic data for offline symbolisation, not a pointer
+for the host to dereference. Class-name samples may race concurrent matching.
+---
+diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -177,6 +177,10 @@
+ #include <i386/pmCPU.h>
+ static void             kernel_bootstrap_thread(void);
+ 
++volatile unsigned int nio_boot_stage = 0;
++volatile unsigned int nio_boot_startup_phase = 0;
++volatile unsigned long long nio_boot_startup_function = 0;
++
+ static void             load_context(
+ 	thread_t        thread);
+ 
+@@ -410,7 +414,11 @@
+ 		}
+ 		startup_phase = cur->subsystem - 1;
+ 		kernel_startup_log(cur->subsystem);
++		nio_boot_startup_phase = (unsigned int)cur->subsystem;
++		nio_boot_startup_function = (unsigned long long)(uintptr_t)cur->func;
+ 		cur->func(cur->arg);
++		nio_boot_startup_function = 0;
++		nio_boot_startup_phase = (unsigned int)cur->subsystem;
+ 		startup_entry_cur = ++cur;
+ 	}
+ 	kernel_startup_log(upto);
+@@ -690,7 +698,9 @@
+ 
+ #ifdef  IOKIT
+ 	kernel_bootstrap_log("PE_init_iokit");
++	nio_boot_stage = 10;
+ 	PE_init_iokit();
++	nio_boot_stage = 11;
+ #endif
+ 
+ 	assert(ml_get_interrupts_enabled() == FALSE);
+@@ -699,13 +709,17 @@
+ 	 * Past this point, kernel subsystems that expect to operate with
+ 	 * interrupts or preemption enabled may begin enforcement.
+ 	 */
++	nio_boot_stage = 20;
+ 	kernel_startup_initialize_upto(STARTUP_SUB_EARLY_BOOT);
++	nio_boot_stage = 21;
+ 
+ #if SCHED_HYGIENE_DEBUG
+ 	// Reset interrupts masked timeout before we enable interrupts
+ 	ml_spin_debug_clear_self();
+ #endif
++	nio_boot_stage = 30;
+ 	(void) spllo();         /* Allow interruptions */
++	nio_boot_stage = 31;
+ 
+ 	/*
+ 	 * This will start displaying progress to the user, start as early as possible
+@@ -715,12 +729,16 @@
+ 	/*
+ 	 *	Initialize the shared region module.
+ 	 */
++	nio_boot_stage = 40;
+ 	vm_commpage_init();
+ 	vm_commpage_text_init();
++	nio_boot_stage = 41;
+ 
+ #if CONFIG_MACF
+ 	kernel_bootstrap_log("mac_policy_initmach");
++	nio_boot_stage = 50;
+ 	mac_policy_initmach();
++	nio_boot_stage = 51;
+ #if CONFIG_VNGUARD
+ 	kernel_bootstrap_log("vnguard_policy_init");
+ 	vnguard_policy_init();
+@@ -774,7 +792,9 @@
+ 
+ #ifdef  IOKIT
+ 	kernel_bootstrap_log("PE_lockdown_iokit");
++	nio_boot_stage = 60;
+ 	PE_lockdown_iokit();
++	nio_boot_stage = 61;
+ #endif
+ 	/*
+ 	 * max_cpus must be nailed down by the time PE_lockdown_iokit() finishes,
+@@ -784,14 +804,18 @@
+ 
+ 
+ #if KPERF
++	nio_boot_stage = 70;
+ 	kperf_init_early();
++	nio_boot_stage = 71;
+ #endif
+ 
+ 	/*
+ 	 *	Start the user bootstrap.
+ 	 */
+ #ifdef  MACH_BSD
++	nio_boot_stage = 80;
+ 	bsd_init();
++	nio_boot_stage = 81;
+ #endif
+ 
+ 
+diff --git a/iokit/Kernel/IOStartIOKit.cpp b/iokit/Kernel/IOStartIOKit.cpp
+--- a/iokit/Kernel/IOStartIOKit.cpp
++++ b/iokit/Kernel/IOStartIOKit.cpp
+@@ -53,6 +53,9 @@
+ /* Null in the bootstrap; the USB archive's constructor installs its probe. */
+ extern "C" {
+ void (*nio_usb_debug_startup)(void) = NULL;
++volatile unsigned int nio_match_probe_enter = 0, nio_match_probe_return = 0;
++volatile unsigned int nio_match_start_enter = 0, nio_match_start_return = 0;
++char nio_match_probe_class[64] = {}, nio_match_start_class[64] = {};
+ }
+ 
+ const OSSymbol * gIOProgressBackbufferKey;
+diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
+--- a/iokit/Kernel/IOService.cpp
++++ b/iokit/Kernel/IOService.cpp
+@@ -67,6 +67,12 @@
+ 
+ #include <machine/pal_routines.h>
+ 
++extern "C" {
++extern volatile unsigned int nio_match_probe_enter, nio_match_probe_return;
++extern volatile unsigned int nio_match_start_enter, nio_match_start_return;
++extern char nio_match_probe_class[64], nio_match_start_class[64];
++}
++
+ #define LOG kprintf
+ //#define LOG IOLog
+ #define MATCH_DEBUG     0
+@@ -4066,7 +4072,18 @@
+ 					    inst->getMetaClass()->getClassName(), getName());
+ 				}
+ #endif
++				{
++				const char *nio_class = symbol ? symbol->getCStringNoCopy() : "?";
++				unsigned nio_index = 0;
++				while (nio_index + 1 < sizeof(nio_match_probe_class) && nio_class[nio_index]) {
++					nio_match_probe_class[nio_index] = nio_class[nio_index];
++					++nio_index;
++				}
++				nio_match_probe_class[nio_index] = 0;
++				__atomic_add_fetch(&nio_match_probe_enter, 1U, __ATOMIC_RELAXED);
+ 				newInst = inst->probe( this, &score );
++				__atomic_add_fetch(&nio_match_probe_return, 1U, __ATOMIC_RELAXED);
++				}
+ 				inst->detach( this );
+ 				if (NULL == newInst) {
+ #if IOMATCHDEBUG
+@@ -4858,7 +4875,18 @@
+ 		clock_get_uptime(&startTime);
+ 	}
+ 
++	{
++	const char *nio_class = service->getMetaClass()->getClassName();
++	unsigned nio_index = 0;
++	while (nio_index + 1 < sizeof(nio_match_start_class) && nio_class[nio_index]) {
++		nio_match_start_class[nio_index] = nio_class[nio_index];
++		++nio_index;
++	}
++	nio_match_start_class[nio_index] = 0;
++	__atomic_add_fetch(&nio_match_start_enter, 1U, __ATOMIC_RELAXED);
+ 	ok = service->start(this);
++	__atomic_add_fetch(&nio_match_start_return, 1U, __ATOMIC_RELAXED);
++	}
+ 
+ 	if (recordTime) {
+ 		clock_get_uptime(&endTime);

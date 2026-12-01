@@ -143,7 +143,8 @@ undefined = {f.split()[0] for f in nm if len(f.split()) > 1 and f.split()[1] == 
 bootstrap = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped'
 stubs = ROOT / 'build/link-stubs/libLinkStubs.a'
 providers = (bootstrap, stubs, ROOT / 'build/armcpu/libArmCpu.a',
-             ROOT / 'build/armdt-platform/libArmDTPlatform.a')
+             ROOT / 'build/armdt-platform/libArmDTPlatform.a',
+             ROOT / 'build/sheng-ufs/libShengUfs.a')
 resolved = set(defined)
 for provider in providers:
     if not provider.is_file():

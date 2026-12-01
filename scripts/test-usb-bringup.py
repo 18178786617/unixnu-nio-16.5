@@ -67,6 +67,17 @@ def main():
     stubs = (package / 'LinkStubs.c').read_text(encoding='utf-8')
     usb = (package / 'UsbDebugCdc.cpp').read_text(encoding='utf-8')
     patch = (DEVICE / 'patches/xnu-8796/nio-iokit-registry-trace.patch').read_text(encoding='utf-8')
+    series = (DEVICE / 'patches/xnu-8796/series').read_text(encoding='utf-8')
+    if 'nio-skip-the-armcpu-probe-and-publish-the-cpu-count.patch' in series:
+        raise AssertionError('R45 ArmCpu skip must not return to the active series')
+    observer = (DEVICE / 'patches/xnu-8796/nio-boot-state-observer.patch').read_text(encoding='utf-8')
+    for symbol in ('nio_boot_stage', 'nio_boot_startup_phase', 'nio_boot_startup_function',
+                   'nio_match_probe_enter', 'nio_match_probe_return',
+                   'nio_match_start_enter', 'nio_match_start_return'):
+        if symbol not in observer or symbol not in usb or symbol in stubs:
+            raise AssertionError('Boot diagnostic must have a real XNU provider, not a stub: ' + symbol)
+    if 'boot.state' not in usb or 'build/sheng-ufs/libShengUfs.a' not in (DEVICE / 'scripts/build-usb-debug.py').read_text():
+        raise AssertionError('Boot state command or real UFS diagnostic closure missing')
     # Compare the real struct bodies, not same-named dummy byte arrays.
     layouts = re.findall(r'struct (nio_(?:metal_\w+|exit_rec)_usb)\s*\{[^}]*\};', usb)
     for name in layouts:

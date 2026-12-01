@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Collect one exact-source CI result; build success is never a runtime verdict."""
 import argparse
+from collections import deque
 from datetime import datetime, timezone
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import tarfile
 
@@ -16,6 +18,71 @@ def digest(path):
         for chunk in iter(lambda: stream.read(1 << 20), b''):
             value.update(chunk)
     return value.hexdigest()
+
+
+# Bootstrap can fail long before kernel.log exists. Parallel clang output may
+# interleave source locations, so retain nearby raw lines and scan the entire
+# log rather than only its final warning-heavy megabytes.
+PRIMARY_ERROR = re.compile(
+    r'conflicting types|use of undeclared identifier|call to undeclared function|'
+    r'Undefined symbols|undefined reference|fatal error:|ld: (?:error|symbol)|REFUSED')
+LOCATED_ERROR = re.compile(r':\d+:\d+:\s*error:')
+MAKE_ERROR = re.compile(r'\*\*\*.*(?:Error [0-9]+|failed)|Traceback \(most recent call last\)')
+
+
+def failure_digest(paths, *, max_matches=12, max_chars=24000):
+    """Stream source logs and return a small, source-labelled failure digest."""
+    blocks, fallback = [], []
+    any_primary = False
+    for path, label in paths:
+        if not path.is_file():
+            continue
+        before, tail = deque(maxlen=2), deque(maxlen=12)
+        emitted = set()
+        picked, following, count, strong = [], 0, 0, False
+        with path.open(encoding='utf-8', errors='replace') as stream:
+            for number, line in enumerate(stream, 1):
+                line = line.rstrip()[:1600]
+                row = (number, line)
+                tail.append(row)
+                semantic = PRIMARY_ERROR.search(line) is not None
+                primary = semantic or LOCATED_ERROR.search(line) is not None
+                # Parallel stderr can splice an error into a source snippet.
+                # Explicit diagnostic phrases must survive that prefix too.
+                if not semantic and re.match(r'^\s*\d+\s*\|', line):
+                    primary = False
+                hit = primary or MAKE_ERROR.search(line) is not None
+                if primary and not strong:
+                    # Do not let early cascading make errors crowd out the
+                    # actual compiler diagnostic later in the same file.
+                    picked, emitted, count = [], set(), 0
+                    strong = True
+                if hit and (primary or not strong) and count < max_matches:
+                    for n, text in (*before, row):
+                        if n not in emitted:
+                            picked.append(f'{n}: {text}')
+                            emitted.add(n)
+                    count += 1
+                    following = 3
+                elif following:
+                    if number not in emitted:
+                        picked.append(f'{number}: {line}')
+                        emitted.add(number)
+                    following -= 1
+                before.append(row)
+        if picked:
+            blocks.append((strong, '--- ' + label + ' ---\n' + '\n'.join(picked)))
+            any_primary = any_primary or strong
+        fallback.append('--- ' + label + ' (raw tail) ---\n' +
+                        '\n'.join(f'{n}: {text}' for n, text in tail))
+    if any_primary:
+        text = '\n\n'.join(body for strong, body in blocks if strong)
+    else:
+        text = '\n\n'.join([body for _, body in blocks] + fallback[:4])
+    encoded = text.encode('utf-8')
+    if len(encoded) > max_chars:
+        text = encoded[:max_chars].decode('utf-8', 'ignore') + '\n[diagnostic byte limit]\n'
+    return text.rstrip() + '\n'
 
 
 def collect(out, stage):
@@ -58,56 +125,25 @@ def collect(out, stage):
         for path in logs:
             if path.is_file():
                 archive.add(path, arcname=path.relative_to(out), recursive=False)
-    # Publish the small build console and a distilled first-error digest beside
-    # the big tarball, so a failed run can be diagnosed over a slow link without
-    # downloading the 300+ MB uncompressed kernel log.
+    # Only these four small texts go to nio-kernel-logs. The complete logs
+    # stay on the SSH result branch; scan them here while they are local.
     console = out / 'ci/build-console.log'
     if console.is_file():
         shutil.copy2(console, stage / 'build-console.log')
-        # build-console.log is small (a few KB): keep every diagnostic line.
-        all_console = console.read_text(errors='replace')
     else:
-        all_console = ''
-    markers = ('error:', 'Undefined symbols', 'ld:', 'fatal error:', 'REFUSED',
-               'failed', 'Error 1', 'not found', 'referenced from')
-    def diagnostics(text):
-        picked = []
-        for line in text.splitlines():
-            stripped = line.rstrip()
-            if any(m in stripped for m in markers) or (
-                    stripped.startswith('  "') and '::' in stripped):
-                # Skip compiler warning chatter; keep real errors and symbols.
-                if 'warning:' in stripped:
-                    continue
-                picked.append(stripped)
-        return picked
-    lines = diagnostics(all_console)
-    # The linker dumps the undefined-symbol block into kernel.log. Read a
-    # bounded tail; combined with the small console this captures the root
-    # cause for the common late-link failure without the whole 300+ MB log.
-    ktail = ''
-    kernel_log = out / 'nio/ios-16.5-20F66/nio/logs/kernel.log'
-    if not qualified and kernel_log.is_file():
-        with kernel_log.open('rb') as stream:
-            stream.seek(0, 2)
-            size = stream.tell()
-            stream.seek(max(0, size - (2 << 20)))
-            ktail = stream.read().decode('utf-8', 'replace')
-        seen = set(lines)
-        for line in diagnostics(ktail):
-            if line not in seen:
-                lines.append(line)
-                seen.add(line)
-    if len(lines) < 5:
-        # Some failures (a sub-make dying without a diagnostic line of its own)
-        # leave nothing for the marker filter.  Fall back to the raw tails so a
-        # 1 KB file still carries the truth instead of an empty digest.
-        for label, text in (('build-console.tail', all_console), ('kernel.tail', ktail)):
-            if not text:
-                continue
-            lines.append('--- ' + label + ' ---')
-            lines.extend(text.splitlines()[-80:])
-    (stage / 'first-error.txt').write_text('\n'.join(lines[-120:]) + '\n')
+        (stage / 'build-console.log').write_text('No build console was produced.\n')
+    build_logs = out / 'nio/ios-16.5-20F66/nio/logs'
+    ordered = [build_logs / 'kernel-bootstrap.log', build_logs / 'kernel.log']
+    ordered.extend(sorted(build_logs.glob('*.log')))
+    ordered.extend([path for path in logs if path.name.endswith('.log')])
+    ordered.append(console)
+    selected, seen = [], set()
+    for path in ordered:
+        if path not in seen:
+            seen.add(path)
+            selected.append((path, path.relative_to(out).as_posix()))
+    digest_text = '\n' if qualified else failure_digest(selected)
+    (stage / 'first-error.txt').write_text(digest_text, encoding='utf-8')
     (stage / 'inputs.json').write_text(json.dumps(result, indent=2) + '\n')
     label = 'source/prelink verified' if qualified else 'failed or incomplete; inspect full logs'
     summary = ('NIO iOS16.5 / 20F66 / arm64\n'

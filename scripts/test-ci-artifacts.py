@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Verify CI publishes the kernel and diagnostics as separate artifacts."""
 from pathlib import Path
+import importlib.util
 import re
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / '.github/workflows/kernel.yml'
@@ -66,6 +68,30 @@ if "'logs.tar.gz'" not in collect:
 publish = PUBLISH.read_text(encoding='utf-8')
 if "'ci-result'" not in publish or 'refs/heads/ci-results/run-' not in publish:
     errors.append('complete immutable result branch publication was removed')
+
+# Keep the expensive failure from recurring: an early bootstrap error must
+# survive a warning-heavy tail, and interleaved clang output must not hide it.
+try:
+    spec = importlib.util.spec_from_file_location('nio_ci_collector', ROOT / 'scripts/collect-ci-result.py')
+    collector = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(collector)
+    with tempfile.TemporaryDirectory() as directory:
+        log = Path(directory) / 'kernel-bootstrap.log'
+        log.write_text(
+            'startup.c:787:22: error: conflicting types for ml_get_max_cpu_number\n'
+            '  268 | parallel source.cc :787 error: conflicting types for ml_get_max_cpu_number\n'
+            'warning: another worker; error: call to undeclared function nio_dc_puts\n'
+            + 'warning: unused declaration\n' * 100000, encoding='utf-8')
+        text = collector.failure_digest([(log, 'kernel-bootstrap.log')])
+        if not all(token in text for token in ('kernel-bootstrap.log', 'conflicting types', 'nio_dc_puts')):
+            errors.append('bootstrap diagnostic disappeared under warnings/interleaved output')
+        if len(text.encode('utf-8')) > 24576:
+            errors.append('first-error diagnostic exceeded the small-text budget')
+        log.write_text('make[7]: *** [startup.o] Error 1\n' + 'noise\n' * 50, encoding='utf-8')
+        if 'startup.o' not in collector.failure_digest([(log, 'bootstrap')]):
+            errors.append('make-only failure missing from diagnostic')
+except Exception as exc:
+    errors.append('diagnostic regression failed: ' + str(exc))
 
 if errors:
     for error in errors:

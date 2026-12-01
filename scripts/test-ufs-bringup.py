@@ -58,6 +58,16 @@ def main():
     require(len(names) == 75 and len(set(names)) == 75, 'unexpected patch series count')
     require('nio-skip-security-extensions.patch' in names,
             'security extensions must be skippable: img4 policy panics first')
+    require('nio-skip-the-armcpu-probe-and-publish-the-cpu-count.patch' not in names,
+            'R45 declining ArmCpu selects AppleARMCPU and panics; keep the real CPU driver')
+    require('nio-boot-state-observer.patch' in names,
+            'missing real startup/probe/start observation provider')
+    observer = (patches / 'nio-boot-state-observer.patch').read_text()
+    for token in ('nio_boot_stage', 'nio_boot_startup_function', 'nio_match_probe_enter',
+                  'nio_match_probe_return', 'nio_match_start_enter', 'nio_match_start_return'):
+        require(token in observer, 'boot observer lost: ' + token)
+    require('ml_set_max_cpus(' not in observer and 'nio_dc_puts' not in observer,
+            'observer must not fake CPU readiness or reference historical private console helpers')
     driver = (DEVICE / 'drivers/NioUfs/NioUfs.cpp').read_text()
     for value in (OS_UUID, SYSTEMOS_UUID, 'NIO_UFS_USERDATA_LUN'):
         require(value in driver, 'UFS source lost: ' + value)

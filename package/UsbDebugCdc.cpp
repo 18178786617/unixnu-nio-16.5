@@ -28,6 +28,14 @@ extern "C" {
 // pointer. The constructor at the end of this file installs the unmodified
 // J716F probe. Hardware bring-up stays exactly as in the proven reference.
 extern void (*nio_usb_debug_startup)(void);
+// Strong definitions in the 8796 boot-state observer: never zero-filled stubs.
+extern volatile unsigned int nio_boot_stage, nio_boot_startup_phase;
+extern volatile unsigned long long nio_boot_startup_function;
+extern volatile unsigned int nio_match_probe_enter, nio_match_probe_return;
+extern volatile unsigned int nio_match_start_enter, nio_match_start_return;
+extern char nio_match_probe_class[64], nio_match_start_class[64];
+extern volatile uint32_t native_ufs_probe_calls, native_ufs_matched;
+extern volatile uint32_t native_ufs_root_step;
 
 extern void boot_progress_stage(const char *text) __attribute__((weak_import));
 extern char boot_progress_ext[8][48] __attribute__((weak_import));
@@ -813,7 +821,24 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     if (!*raw) return;
     char buf[512];
 
-    if (strEq(raw, "services")) {
+    if (strEq(raw, "boot.state")) {
+        char probeClass[64] = {}, startClass[64] = {};
+        memcpy(probeClass, nio_match_probe_class, sizeof(probeClass) - 1);
+        memcpy(startClass, nio_match_start_class, sizeof(startClass) - 1);
+        snprintf(buf, sizeof(buf),
+                 "[usb] BOOTSTATE: stage=%u startup_phase=%u callback=0x%llx provider=real-xnu8796\r\n",
+                 nio_boot_stage, nio_boot_startup_phase, nio_boot_startup_function);
+        s.reply.writeStr(buf);
+        snprintf(buf, sizeof(buf),
+                 "[usb] MATCHSTATE: probe_enter=%u probe_return=%u last_probe=%s start_enter=%u start_return=%u last_start=%s sample=racy\r\n",
+                 nio_match_probe_enter, nio_match_probe_return, probeClass,
+                 nio_match_start_enter, nio_match_start_return, startClass);
+        s.reply.writeStr(buf);
+        snprintf(buf, sizeof(buf), "[usb] UFSSTATE: probes=%u matched=%u root_step=%u\r\n",
+                 native_ufs_probe_calls, native_ufs_matched, native_ufs_root_step);
+        s.reply.writeStr(buf);
+        s.reply.writeStr("[usb] STAGEMAP: 10/11=iokit 20/21=early_boot 30/31=interrupts 40/41=commpage 50/51=mac_policy 60/61=iokit_lockdown 70/71=kperf 80/81=bsd_init\r\n");
+    } else if (strEq(raw, "services")) {
         if (&nio_hid_stage) {
             snprintf(buf,sizeof(buf),"[usb] HIDLOAD: stage=%u family=%d event=%d\r\n",
                      nio_hid_stage, &nio_hid_family_status ? nio_hid_family_status : -1,
@@ -825,7 +850,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
             "IOMobileFramebuffer", "IOMobileFramebufferService", "IOMobileFramebufferLegacy",
             "IOCoreSurfaceRoot", "IOSurfaceRoot", "IOAcceleratorES", "AGXAccelerator",
             "AppleKeyStore", "IOHIDSystem", "IOHIDEventSystem", "IOHIDEventService",
-            "IOHIDResource", "IOHIDDevice", "IOHIDEventDriver"};
+            "IOHIDResource", "IOHIDDevice", "IOHIDEventDriver", "ArmCpu", "AppleARMCPU", "NativeUfs"};
         for (unsigned k=0;k<sizeof(classes)/sizeof(classes[0]);++k) {
             OSDictionary *match=IOService::serviceMatching(classes[k]);
             OSIterator *it=match ? IOService::getMatchingServices(match) : nullptr;
@@ -1271,7 +1296,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if (strEq(raw, "ping")) {
         s.reply.writeStr("[usb] PONG TB-J716F\r\n");
     } else if (strEq(raw, "features")) {
-        s.reply.writeStr("FEATURES: procs exitlog display2 diag vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("FEATURES: boot.state procs exitlog display2 diag vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "help")) {
         s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "info") || strEq(raw, "uptime") || strEq(raw, "status")) {
