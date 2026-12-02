@@ -110,13 +110,64 @@ def adapt(text):
     return text
 
 
+PURE_OVERRIDES = {
+    168: '__ZN14NativeRamBlock12doEjectMediaEv',
+    169: '__ZN14NativeRamBlock13doFormatMediaEy',
+    170: '__ZNK14NativeRamBlock21doGetFormatCapacitiesEPyj',
+    172: '__ZN14NativeRamBlock15getVendorStringEv',
+    173: '__ZN14NativeRamBlock16getProductStringEv',
+    174: '__ZN14NativeRamBlock17getRevisionStringEv',
+    175: '__ZN14NativeRamBlock29getAdditionalDeviceInfoStringEv',
+    176: '__ZN14NativeRamBlock15reportBlockSizeEPy',
+    177: '__ZN14NativeRamBlock18reportEjectabilityEPb',
+    178: '__ZN14NativeRamBlock19reportMaxValidBlockEPy',
+    179: '__ZN14NativeRamBlock16reportMediaStateEPbS0_',
+    180: '__ZN14NativeRamBlock18reportRemovabilityEPb',
+    181: '__ZN14NativeRamBlock21reportWriteProtectionEPb',
+    184: '__ZN14NativeRamBlock16doAsyncReadWriteEP18IOMemoryDescriptoryyP19IOStorageAttributesP19IOStorageCompletion',
+}
+
+
 def inherited_signature_matches(wanted, actual):
-    if wanted == '___cxa_pure_virtual':return True
+    """Compare method encodings without losing their substitution context.
+
+    R81 slot86 is IOService::start(IOService*) encoded as startEPS_. In a
+    NativeRamBlock override the identical parameter is startEP9IOService.
+    S_ refers to the original enclosing class, not the class after stripping
+    it. Expand only this exact start/stop form; do not erase substitutions,
+    qualifiers, pointer types or other signature differences globally.
+    """
     def suffix(symbol):
-        m=re.match(r'__ZN(K?)([0-9]+)',symbol)
-        need(m is not None,'invalid method mangling')
-        return m[1]+symbol[m.end()+int(m[2]):]
-    return suffix(actual)==suffix(wanted)
+        m = re.match(r'__ZN(K?)([0-9]+)', symbol)
+        need(m is not None, 'invalid method mangling: ' + symbol)
+        end = m.end() + int(m[2])
+        owner, method = symbol[m.end():end], symbol[end:]
+        need(len(owner) == int(m[2]) and bool(method), 'truncated method mangling: ' + symbol)
+        if method in ('5startEPS_', '4stopEPS_'):
+            method = method[:-2] + str(len(owner)) + owner
+        return m[1] + method
+    return suffix(actual) == suffix(wanted)
+
+
+def verify_vtable(base, concrete):
+    need(len(base) == len(concrete) == 190, 'expected complete190 base and concrete slots')
+    pure = {index for index, name in enumerate(base) if name == '___cxa_pure_virtual'}
+    need(pure == set(PURE_OVERRIDES), 'reference pure-slot layout differs from pinned20F66')
+    overrides = []
+    for index, (wanted, actual) in enumerate(zip(base, concrete)):
+        own = actual.startswith(('__ZN14NativeRamBlock', '__ZNK14NativeRamBlock'))
+        detail = 'slot=' + str(index) + ' expected=' + repr(wanted) + ' actual=' + repr(actual)
+        need(actual != '___cxa_pure_virtual' and (own or actual == wanted), 'concrete190 slot mismatch: ' + detail)
+        if index in (0, 1):
+            need(actual == '__ZN14NativeRamBlockD' + ('1' if index == 0 else '0') + 'Ev',
+                 'concrete destructor differs: ' + detail)
+        elif index in PURE_OVERRIDES:
+            need(actual == PURE_OVERRIDES[index], 'pure override signature/slot differs: ' + detail)
+        elif own:
+            need(inherited_signature_matches(wanted, actual), 'override signature/slot differs: ' + detail)
+        if own:
+            overrides.append({'slot': index, 'base': wanted, 'concrete': actual})
+    return overrides
 
 
 def main():
@@ -162,11 +213,7 @@ def main():
     try:concrete=ufs.vtable_names(obj)
     finally:ufs.VTABLE=saved
     base=ufs.vtable_names(ufs_out/'IOBlockStorageDevice.reference.o')
-    for index,(wanted,actual) in enumerate(zip(base,concrete)):
-        own=actual.startswith(('__ZN14NativeRamBlock','__ZNK14NativeRamBlock'))
-        need(actual!='___cxa_pure_virtual' and (own or actual==wanted), 'concrete190 slot mismatch: '+str(index))
-        if own and index not in (0,1):
-            need(inherited_signature_matches(wanted,actual),'override signature/slot differs: '+str(index))
+    overrides = verify_vtable(base, concrete)
     nm=subprocess.check_output(['xcrun','nm','-gP',str(obj)],text=True)
     undefined={r[0] for line in nm.splitlines() if len(r:=line.split())>1 and r[1]=='U'}
     aliases=set(report['inherited_entries_bound'])
@@ -179,7 +226,8 @@ def main():
     aes=importlib.util.module_from_spec(aes_spec);aes_spec.loader.exec_module(aes)
     aes.verify_archive(archive.read_bytes(),{'NativeRamBlock.o':obj.read_bytes()})
     output={'source':SOURCE,'actual_fixed_git_blobs':HASHES,'target':TRIPLE,'compiled_object_sha256':hashlib.sha256(obj.read_bytes()).hexdigest(),
-            'virtual_methods_checked':190,'base_alias_provider':'only already-linked audited libNioUfs.a',
+            'virtual_methods_checked':190,'actual_override_slots':overrides,
+            'base_alias_provider':'only already-linked audited libNioUfs.a',
             'persistent_store_imports':False,'volatile_only':True,'seed_bytes':SEED_BYTES,'seed_sha256':SEED_SHA,'seed_uuid':SEED_UUID,
             'adapted_source_sha256':hashlib.sha256(adapted.read_bytes()).hexdigest(),'runtime_verified':False}
     (out/'bindings.json').write_text(json.dumps(output,indent=2)+'\n')

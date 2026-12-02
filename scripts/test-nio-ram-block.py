@@ -130,6 +130,93 @@ extern "C" int ram_test(unsigned char*bytes,size_t n,hash_callback backend,unsig
 '''
 
 
+def object_symbols(path):
+    """Read actual compiled Mach-O symbol names, not host nm output spelling."""
+    blob = Path(path).read_bytes()
+    if struct.unpack_from('<I', blob)[0] != 0xfeedfacf:
+        raise AssertionError('ABI probe did not produce Mach-O')
+    at, table = 32, None
+    for _ in range(struct.unpack_from('<I', blob, 16)[0]):
+        kind, size = struct.unpack_from('<II', blob, at)
+        if kind == 2:
+            table = struct.unpack_from('<4I', blob, at + 8)
+        at += size
+    if table is None:
+        raise AssertionError('ABI probe has no symbol table')
+    symoff, count, stroff, strsize = table
+    strings = blob[stroff:stroff + strsize]
+    result = set()
+    for i in range(count):
+        offset = struct.unpack_from('<I', blob, symoff + i * 16)[0]
+        end = strings.find(b'\0', offset)
+        if offset >= strsize or end < 0:
+            raise AssertionError('Malformed ABI probe symbol')
+        result.add(strings[offset:end].decode())
+    return result
+
+
+def abi_controls(builder, compiler, target, flags, root):
+    """Real ARM64 compiler substitution probe plus strict190 verifier controls.
+
+    This tiny hierarchy tests Itanium encodings only, not IOKit object layout.
+    Full production190 reference/concrete comparison remains mandatory in CI.
+    """
+    source, obj = root / 'substitution.cpp', root / 'substitution.o'
+    source.write_text('''class IOService {
+public: virtual bool start(IOService *); virtual void stop(IOService *);
+};
+class NativeRamBlock : public IOService {
+public: bool start(IOService *) override; void stop(IOService *) override;
+};
+bool IOService::start(IOService *) { return true; }
+void IOService::stop(IOService *) {}
+bool NativeRamBlock::start(IOService *) { return false; }
+void NativeRamBlock::stop(IOService *) {}
+''')
+    run([*compiler, *target, *flags, '-c', source, '-o', obj])
+    names = object_symbols(obj)
+    pairs = [('__ZN9IOService5startEPS_', '__ZN14NativeRamBlock5startEP9IOService'),
+             ('__ZN9IOService4stopEPS_', '__ZN14NativeRamBlock4stopEP9IOService')]
+    for wanted, actual in pairs:
+        if wanted not in names or actual not in names or not builder.inherited_signature_matches(wanted, actual):
+            raise AssertionError('Actual ARM64 S_ inherited signature rejected: ' + repr((wanted, actual)))
+    bad_pairs = [
+        (pairs[0][0], '__ZN14NativeRamBlock5startEPv'),
+        (pairs[0][0], '__ZN14NativeRamBlock5startEPS_'),
+        (pairs[0][0], '__ZNK14NativeRamBlock5startEP9IOService'),
+        (pairs[0][0], pairs[1][1]),
+        (pairs[1][0], '__ZN14NativeRamBlock4stopEPK9IOService'),
+        ('__ZNK8OSObject9serializeEP11OSSerialize', '__ZN14NativeRamBlock9serializeEP11OSSerialize'),
+    ]
+    for wanted, actual in bad_pairs:
+        if builder.inherited_signature_matches(wanted, actual):
+            raise AssertionError('Different method ABI accepted: ' + repr((wanted, actual)))
+    base = ['__ZN9IOService8reservedEv'] * 190
+    concrete = list(base)
+    base[0], base[1] = '__ZN20IOBlockStorageDeviceD1Ev', '__ZN20IOBlockStorageDeviceD0Ev'
+    concrete[0], concrete[1] = '__ZN14NativeRamBlockD1Ev', '__ZN14NativeRamBlockD0Ev'
+    for i, (wanted, actual) in zip((86, 87), pairs):
+        base[i], concrete[i] = wanted, actual
+    for i, actual in builder.PURE_OVERRIDES.items():
+        base[i], concrete[i] = '___cxa_pure_virtual', actual
+    builder.verify_vtable(base, concrete)
+    controls = [('short concrete', base, concrete[:-1]), ('short base', base[:-1], concrete)]
+    for index, wrong in ((86, pairs[1][1]), (87, pairs[0][1]),
+                         (168, builder.PURE_OVERRIDES[169]), (179, builder.PURE_OVERRIDES[180]),
+                         (0, '__ZN14NativeRamBlockD0Ev'), (184, '___cxa_pure_virtual')):
+        changed = list(concrete); changed[index] = wrong
+        controls.append(('wrong slot ' + str(index), base, changed))
+    for label, before, after in controls:
+        try:
+            builder.verify_vtable(before, after)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Unsafe190 vtable accepted: ' + label)
+    return {'real_arm64_substitution_pairs': len(pairs), 'different_signatures_refused': len(bad_pairs),
+            'malformed190_tables_refused': len(controls), 'production_layout_claimed': False}
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source',type=Path,default=Path(os.environ.get('NIO_RAM_SOURCE','')))
@@ -151,8 +238,12 @@ def main():
     flags=['-O2','-ffreestanding','-fno-builtin','-fno-exceptions','-fno-rtti','-fno-stack-protector','-fno-sanitize=all','-std=c++17','-Werror']
     with tempfile.TemporaryDirectory() as td:
         root=Path(td);src=root/'actual-ram.cpp';arm=root/'actual-ram.o';src.write_text(code)
+        abi_report = abi_controls(builder, compiler, target, flags, root)
         run([*compiler,*target,*flags,'-c',src,'-o',arm])
         if arm.read_bytes()[:8]!=bytes.fromhex('cffaedfe0c000001'):raise AssertionError('Not an actualARM64 object')
+        symbols = object_symbols(arm)
+        missing = sorted(set(builder.PURE_OVERRIDES.values()) - symbols)
+        if missing:raise AssertionError('Pinned pure override differs from actual compiled source: ' + repr(missing))
         if b'native_ufs_store_' in arm.read_bytes():raise AssertionError('Actual RAM object still contains persistent store references')
         if sys.platform=='win32':
             src.write_text(code.replace('extern "C" int ram_test(','extern "C" __declspec(dllexport) int ram_test('))
@@ -194,6 +285,7 @@ def main():
         if sys.platform=='win32':ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
     print(json.dumps({'fixed_official_source':builder.SOURCE,'five_original_git_blobs_verified':True,'actual_adapted_source_arm64_compiled':True,
         'volatile_object_has_no_persistent_store_refs':True,'actual_host_provider_refusals':controls,'actual_sparse_IO_callback_and_seed_SHA':bool(args.seed),
+        'actual_arm64_mangling_and_strict190_verifier': abi_report,
         'original_seed2GiB_not_full_RAM_or_ROM':True,'kernel_storage_ABI':'real190slot compilation remains required in full macOS build',
         'runtime_verified':False},indent=2))
 
