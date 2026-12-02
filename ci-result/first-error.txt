@@ -1,0 +1,38 @@
+--- nio/ios-16.5-20F66/nio/logs/component-RamBlock.log ---
+8:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-ram-block.py", line 28, in need
+9:     raise ValueError('NIO volatile RamBlock: ' + message)
+10: ValueError: NIO volatile RamBlock: override signature/slot differs: 86
+
+--- ci/build-console.log ---
+92: ld: warning: -new_linker is obsolete
+93: ld: warning: search path '/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform' not found
+94: Undefined symbols for architecture arm64:
+95:   "_native_ram_block_gpu_addon", referenced from:
+96:       _native_gpu_addon_prepare in kern_exec.o
+97:       _native_gpu_addon_prepare in kern_exec.o
+106:   "_native_verified_block_volume_device", referenced from:
+107:       _native_owner_cache_prepare in kern_exec.o
+108: ld: symbol(s) not found for architecture arm64
+109: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+110: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+111: make[2]: *** [build_all] Error 2
+112: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+140:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-ram-block.py", line 28, in need
+141:     raise ValueError('NIO volatile RamBlock: ' + message)
+142: ValueError: NIO volatile RamBlock: override signature/slot differs: 86
+143: unixnu: python3 failed (1); full log: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/logs/component-RamBlock.log
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+2864990: ld: warning: -new_linker is obsolete
+2864991: ld: warning: search path '/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform' not found
+2864992: Undefined symbols for architecture arm64:
+2864993:   "_native_ram_block_gpu_addon", referenced from:
+2864994:       _native_gpu_addon_prepare in kern_exec.o
+2864995:       _native_gpu_addon_prepare in kern_exec.o
+2865004:   "_native_verified_block_volume_device", referenced from:
+2865005:       _native_owner_cache_prepare in kern_exec.o
+2865006: ld: symbol(s) not found for architecture arm64
+2865007: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+2865008: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+2865009: make[2]: *** [build_all] Error 2
+2865010: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
