@@ -28,7 +28,10 @@ CONFIG_XNU_SOURCE_MOCKFS=n
 # off until it gets the same treatment; SoftwareAES's fallback assembly still
 # contains original21H461 addresses and cannot be an unqualified default.
 CONFIG_XNU_NATIVE_UFS=y
-CONFIG_XNU_NATIVE_AES=n
+# R68 real Image4 ignition handler waits for its original IOAESAccelerator
+# consumer chain. The pinned software provider must pass its real CBC KAT and
+# interface tests, reject hardware selectors, and bind only measured20F66 slots.
+CONFIG_XNU_NATIVE_AES=y
 CONFIG_XNU_NATIVE_IOSTORAGE=n
 CONFIG_XNU_NATIVE_VIRTIO_BLOCK=n
 CONFIG_XNU_NATIVE_RAM_BLOCK=n

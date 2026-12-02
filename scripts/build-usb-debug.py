@@ -261,7 +261,8 @@ kernel_symbols, kernel_report = kernel_object_definitions(kernel_objects)
 stubs = ROOT / 'build/link-stubs/libLinkStubs.a'
 ufs_provider = ROOT / 'build/sheng-ufs/libShengUfs.a'
 providers = (stubs, ROOT / 'build/armcpu/libArmCpu.a',
-             ROOT / 'build/armdt-platform/libArmDTPlatform.a', ufs_provider)
+             ROOT / 'build/armdt-platform/libArmDTPlatform.a', ufs_provider,
+             ROOT / 'build/software-aes/libSoftwareAES.a')
 resolved = set(defined) | kernel_symbols
 for provider in providers:
     if not provider.is_file():

@@ -1111,6 +1111,47 @@ extern int _copyout_atomic32(uint32_t,const char *),_copyout_atomic64(uint64_t,c
                       'global_pan_disabled': False, 'runtime_verified': False}))
 
 
+def aes_provider_controls(audit, framework, donor, refused):
+    """Measure the real20F66 table and refuse mutated identities/old candidates."""
+    builder = load('nio_aes_controls', DEVICE / 'scripts/build-nio-aes.py')
+    sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
+    import native_prelink as np
+    data = donor.read_bytes()
+    image, slots = builder.measure(data, np)
+    if len(slots) != 181 or len(builder.OWN) != 19:
+        raise AssertionError('Actual20F66 AES measurement changed')
+    # Measure the unchanged relocated donor closure too. This proves the
+    # rigid slide, not a claim that a software provider has run on the phone.
+    for address, label in ((builder.TEXT + 0x18, 'AES wrong real class size'),
+                           (builder.TABLE - 16, 'AES wrong metaclass pointer'),
+                           (builder.TABLE + 16, 'AES wrong destructor slot'),
+                           (builder.TEXT + 0x3e0, 'AES wrong algorithm getter')):
+        changed = bytearray(data)
+        at = np.backed_offset(image['segments'], address, 1, len(data))
+        changed[at] ^= 1
+        try:
+            builder.measure(changed, np)
+        except ValueError:
+            refused.append(label)
+        else:
+            raise AssertionError('Invalid originalAES accepted: ' + label)
+    source = Path(os.environ.get('NIO_AES_SOURCE', str(DEVICE.parents[1] / 'tmp/ios16-aes-qualification')))
+    if source.is_dir():
+        if subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip() != builder.SOURCE:
+            raise AssertionError('SoftwareAES local source revision differs')
+        import hashlib
+        for name, digest in (('NativeAES.cpp', builder.SOURCE_HASH), ('OriginalAESABI.h', builder.HEADER_HASH)):
+            if hashlib.sha256((source / name).read_bytes()).hexdigest() != digest:
+                raise AssertionError('Pinned SoftwareAES source bytes changed: ' + name)
+    adapter = load('nio_aes_recipe_adapter', DEVICE / 'scripts/prepare-ios16-ci.py')
+    catalog = (framework / 'components.toml').read_text()
+    if 'build = ["build-nio-aes.py"]' not in catalog or 'build = ["build-arm-driver.py", "SoftwareAES"]' in catalog:
+        raise AssertionError('Actual selected AES recipe still consumes17.7 bindings')
+    print(json.dumps({'actual20F66AESslots': 181, 'owned': 19, 'ancestors': 162,
+                      'size': 0x120, 'actual_recipe_selected': True, 'source_checked': source.is_dir(),
+                      'runtime_verified': False}))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--framework', type=Path, required=True)
@@ -1156,7 +1197,8 @@ def main():
         ('local policy encoded with wrong width', lambda c, s: c['adt']['chosen']['asmb'].update(u64=c['adt']['chosen']['asmb'].pop('u32'))),
         ('root binding audit switched off', lambda c, s: s.update(XNU_OWNER_ROOT_AUDIT=False)),
         ('root mounted-media acceptance switched off', lambda c, s: s.update(XNU_OWNER_ROOT_TRUST=False)),
-        ('unqualified second transport', lambda c, s: s.update(XNU_NATIVE_AES=True)),
+        ('R68 required AES provider disabled', lambda c, s: s.update(XNU_NATIVE_AES=False)),
+        ('unqualified second transport', lambda c, s: s.update(XNU_NATIVE_VIRTIO_BLOCK=True)),
         ('missing UFS root arg', lambda c, s: c['payload'].update(kernel_args=[a for a in c['payload']['kernel_args'] if a != 'native-ufs-root=1'])),
         ('UFS ABI overclaim', lambda c, s: c['qualification'].update(storage_abi_qualified=True)),
         ('runtime overclaim', lambda c, s: c['qualification'].update(runtime_qualified=True)),
@@ -1168,6 +1210,7 @@ def main():
     process_snapshot_source_contract(Path(report['source']['path']))
     process_snapshot_boundary_controls(Path(report['source']['path']), refused)
     native_pan_source_controls(Path(report['source']['path']), args.framework, refused)
+    aes_provider_controls(audit, args.framework, args.donor, refused)
     for name, mutate in controls:
         candidate, test_switches = copy.deepcopy(config), copy.deepcopy(switches)
         mutate(candidate, test_switches)

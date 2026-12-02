@@ -5,6 +5,9 @@ commit = "a6e7e36caab58f5b9a5625dbdb8da2bf290fa5cc"
 [source."ArmCpu"]
 commit = "a9c4585dbb1b75b8594dd0ae54962cc59969d98f"
 
+[source."SoftwareAES"]
+commit = "4a45326da5c2cd6fe6813d79ee43db20805628af"
+
 [source."AvailabilityVersions"]
 commit = "933f9360f1b70dfbda5548386a3d65e0358b4f7d"
 

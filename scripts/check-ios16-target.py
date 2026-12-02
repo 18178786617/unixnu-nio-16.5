@@ -45,7 +45,7 @@ def inspect_config(config, switches):
     require(config['kernel']['prelink']['tool'] == 'scripts/emit-prelink-nio.py', 'Wrong prelink entry')
     require(config['kernel']['prelink']['kernel'].endswith('.unstripped'), '8796 has no .unstripped.noctf output')
     require(config['kernel']['patch_series'] == ['device:patches/xnu-8796/series'], 'Darwin23 patch leakage')
-    require(set(config['components']['include']) == {'ArmDTPlatform', 'ArmCpu', 'XnuPrelink'},
+    require(set(config['components']['include']) == {'ArmDTPlatform', 'ArmCpu', 'SoftwareAES', 'XnuPrelink'},
             'Unqualified original-driver wrapper selected in source stage')
     # The USB CDC diagnostic console is a user-authorized bring-up transport:
     # j716f-usb=1 hands live kernel logs to a CDC-ACM port so boots are read
@@ -54,7 +54,7 @@ def inspect_config(config, switches):
     # libUsbDebug is the shared DWC3 console. Both are linked
     # by CONFIG_XNU_EXTRA_LD_ARCHIVES. They add no storage/display/HID ABI.
     require(config['kernel']['archives'] == ['build-corecrypto-14.py', 'build-corecrypto-14.py --namespace',
-            'component:ArmDTPlatform', 'component:ArmCpu', 'build-libpthread-kernel.py',
+            'component:ArmDTPlatform', 'component:ArmCpu', 'component:SoftwareAES', 'build-libpthread-kernel.py',
             'build-nio-ufs.py', 'build-link-stubs.py', 'build-usb-debug.py'], 'Unexpected archive plan')
     require(not config.get('root') and
             config['payload']['adt'].get('root_match_volume_uuid') == UFS_OS_UUID, 'Old root UUID leaked')
@@ -75,7 +75,11 @@ def inspect_config(config, switches):
     require(switches.get('XNU_OWNER_ROOT_AUDIT') is True and
             switches.get('XNU_OWNER_ROOT_TRUST') is True,
             'R48 needs local pinned-content mounted-media binding, not an unused boot argument')
-    for name in ('NATIVE_AES', 'NATIVE_IOSTORAGE', 'NATIVE_LEGACY_DISPLAY', 'NATIVE_MOBILE_DISPLAY',
+    require(switches.get('XNU_NATIVE_AES') is True, 'R68 Image4 requires the measured20F66 real AES provider')
+    lock = tomllib.loads((DEVICE / 'unixnu.lock').read_text())
+    require(lock['source']['SoftwareAES']['commit'] == '4a45326da5c2cd6fe6813d79ee43db20805628af',
+            'SoftwareAES source must be pinned to the audited implementation')
+    for name in ('NATIVE_IOSTORAGE', 'NATIVE_LEGACY_DISPLAY', 'NATIVE_MOBILE_DISPLAY',
                  'NATIVE_ADRENO', 'NATIVE_VIRTIO_BLOCK', 'NATIVE_RAM_BLOCK',
                  'OWNER_CACHE_MOUNT', 'OWNER_DATA_MOUNT', 'OWNER_BOOT_MANIFEST'):
         require(switches.get('XNU_' + name) is False, 'Unqualified source-stage switch: ' + name)
@@ -743,6 +747,32 @@ def inspect_native_pan_scopes(data, image, np):
             'global_pan_disabled': False, 'runtime_verified': False}
 
 
+def inspect_aes_provider(data, image, np):
+    spec = importlib.util.spec_from_file_location('nio_aes_build_gate', DEVICE / 'scripts/build-nio-aes.py')
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    builder.measure(data, np, linked=True)
+    exports = {name: address for address, names in np.exports(data, image).items() for name in names}
+    expected = {'__ZN16IOAESAccelerator10gMetaClassE': builder.META + builder.SHIFT,
+                '__ZTV16IOAESAccelerator': builder.TABLE + builder.SHIFT,
+                '__ZN16IOAESAcceleratorC2EPK11OSMetaClass': builder.TEXT + 0x38 + builder.SHIFT,
+                '__ZN16IOAESAcceleratorD2Ev': builder.TEXT + 0x78 + builder.SHIFT}
+    for name, value in expected.items():
+        require(exports.get(name) == value, 'Actual20F66 AES base alias missing/wrong: ' + name)
+    for name in ('__ZN9NativeAES5startEP9IOService', '__ZTV9NativeAES',
+                 '_native_aes_kat_status', '_native_aes_interface_status', '_native_aes_registered',
+                 '_native_aes_completed', '_native_aes_unsupported_key'):
+        require(name in exports, 'Actual SoftwareAES provider absent: ' + name)
+    for marker in (b'NativeAESSoftwareKeysOnly', b'provider=real-SoftwareAES20F66'):
+        require(marker in data, 'AES provider/consumer not connected')
+    table = exports['__ZTV9NativeAES']
+    start = np.backed_offset(image['segments'], table + 16, 181 * 8, len(data))
+    slots = struct.unpack_from('<181Q', data, start)
+    require(slots[86] == exports['__ZN9NativeAES5startEP9IOService'], 'Actual AES start vtable dispatch differs')
+    return {'mode': 'real-SoftwareAES-measured20F66', 'original_slots': 181,
+            'base_instance_size': 0x120, 'software_keys_only': True, 'runtime_verified': False}
+
+
 def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
     data = path.read_bytes()
     require(struct.unpack_from('<4I', data) == (0xfeedfacf, 0x100000c, 0, 2), 'Candidate is not arm64 MH_EXECUTE')
@@ -769,8 +799,9 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             require(name in symbols, 'USB candidate missing linked symbol: ' + name)
         for marker in (b'NIOUSB InitIOKit hook', b'NIOUSB probe enable=', b'j716f-usb', b'J716FDBG01'):
             require(marker in data, 'USB candidate missing code/descriptor: ' + marker.decode())
-    matching_report, storage_report, trust_report, security_report, vm_report, pan_report = (None,) * 6
+    matching_report, storage_report, trust_report, security_report, vm_report, pan_report, aes_report = (None,) * 7
     if require_ufs:
+        aes_report = inspect_aes_provider(data, image, np)
         pan_report = inspect_native_pan_scopes(data, image, np)
         vm_report = inspect_native_vm_geometry(data, image, np)
         security_report = inspect_security_registration(data, image, np)
@@ -803,7 +834,7 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             'ufs_linkage_checked': require_ufs, 'ufs_matching': matching_report,
             'storage_class_identity': storage_report, 'trust_cache_startup': trust_report,
             'security_registration': security_report, 'native_vm_geometry': vm_report,
-            'native_pan_scopes': pan_report,
+            'native_pan_scopes': pan_report, 'aes_provider': aes_report,
             'process_snapshot_provider': process_report, 'execution_snapshot_provider': execution_report,
             'sysctl_snapshot_provider': sysctl_report,
             'runtime_qualified': False}

@@ -15,7 +15,7 @@ description = "Motorola Edge S: iPhone X iOS16.5 arm64 migration, independent of
 [components]
 # Keep all NIO hardware implementations in the repository, but do not compile
 # the 21H461 storage/display/HID absolute bindings into a 20F66 kernel.
-include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink"]
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink"]
 
 [kernel]
 defconfig = "nio_defconfig"
@@ -28,6 +28,8 @@ archives = [
   "build-corecrypto-14.py --namespace",
   "component:ArmDTPlatform",
   "component:ArmCpu",
+  # Measured20F66 IOAESAccelerator base; no recorded17.7 absolute bindings.
+  "component:SoftwareAES",
   "build-libpthread-kernel.py",
   # Board UFS transport against the exact 8796 compile record and the pinned
   # 20F66-era Apple IOStorageFamily headers. The archive is only linked when

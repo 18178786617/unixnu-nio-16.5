@@ -121,6 +121,19 @@ if identifier == 'ArmCpu':
     adapted_adt = adapt_chosen_children(original_adt)
     if adapted_adt != original_adt:
         adt.write_text(adapted_adt, encoding='utf-8', newline='\n')
+    # Use the selected, pinned SoftwareAES source, but never its recorded17.7
+    # binding recipe: the board recipe derives all181slots from the real20F66.
+    catalog = framework / 'components.toml'
+    catalog_text = catalog.read_text(encoding='utf-8')
+    source_build = 'build = ["build-arm-driver.py", "SoftwareAES"]'
+    board_build = 'build = ["build-nio-aes.py"]'
+    if source_build in catalog_text:
+        if catalog_text.count(source_build) != 1:
+            raise ValueError('Pinned SoftwareAES component recipe is ambiguous')
+        catalog_text = catalog_text.replace(source_build, board_build, 1)
+        catalog.write_text(catalog_text, encoding='utf-8', newline='\n')
+    elif catalog_text.count(board_build) != 1:
+        raise ValueError('Pinned SoftwareAES component recipe anchor mismatch')
     # No source reset, old binary cache, DriverKit23 substitution, fake probe
     # provider, old symbol-name fixture or CI retry is installed here.
     return {'framework_commit': revision, 'adapter': marker,

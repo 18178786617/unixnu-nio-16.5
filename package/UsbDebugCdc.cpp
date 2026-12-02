@@ -38,6 +38,8 @@ int nio_sysctl_snapshot(uint64_t *, unsigned int);
 extern volatile unsigned int nio_trust_cache_stage;
 extern volatile unsigned int nio_security_stage, nio_security_img4_version, nio_security_amfi_version;
 extern volatile unsigned int nio_security_owner_mode;
+extern volatile uint32_t native_aes_kat_status, native_aes_interface_status, native_aes_registered;
+extern volatile uint32_t native_aes_completed, native_aes_unsupported_key;
 extern unsigned int page_shift_user32;
 extern volatile unsigned long long nio_boot_startup_function;
 extern volatile unsigned int nio_match_probe_enter, nio_match_probe_return;
@@ -866,6 +868,11 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                  (unsigned long long)native_ufs_pin_bytes);
         s.reply.writeStr(buf);
         s.reply.writeStr("[usb] STAGEMAP: 10/11=iokit 20/21=early_boot 30/31=interrupts 40/41=commpage 50/51=mac_policy 60/61=iokit_lockdown 70/71=kperf 80/81=bsd_init\r\n");
+    } else if (strEq(raw, "aes.state")) {
+        snprintf(buf, sizeof(buf), "[usb] AES: provider=real-SoftwareAES20F66 kat=%u interface=%u registered=%u completed=%u unsupported_key=%u software-keys-only=1\r\n",
+                 native_aes_kat_status, native_aes_interface_status, native_aes_registered,
+                 native_aes_completed, native_aes_unsupported_key);
+        s.reply.writeStr(buf);
     } else if (strEq(raw, "services")) {
         if (&nio_hid_stage) {
             snprintf(buf,sizeof(buf),"[usb] HIDLOAD: stage=%u family=%d event=%d\r\n",
@@ -878,7 +885,8 @@ static void handleCommand(TerminalSession &s, const char *raw) {
             "IOMobileFramebuffer", "IOMobileFramebufferService", "IOMobileFramebufferLegacy",
             "IOCoreSurfaceRoot", "IOSurfaceRoot", "IOAcceleratorES", "AGXAccelerator",
             "AppleKeyStore", "IOHIDSystem", "IOHIDEventSystem", "IOHIDEventService",
-            "IOHIDResource", "IOHIDDevice", "IOHIDEventDriver", "ArmCpu", "AppleARMCPU", "NativeUfs"};
+            "IOHIDResource", "IOHIDDevice", "IOHIDEventDriver", "ArmCpu", "AppleARMCPU", "NativeUfs",
+            "AppleImage4", "IOAESAccelerator", "NativeAES"};
         for (unsigned k=0;k<sizeof(classes)/sizeof(classes[0]);++k) {
             OSDictionary *match=IOService::serviceMatching(classes[k]);
             OSIterator *it=match ? IOService::getMatchingServices(match) : nullptr;
@@ -1414,7 +1422,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if (strEq(raw, "ping")) {
         s.reply.writeStr("[usb] PONG TB-J716F\r\n");
     } else if (strEq(raw, "features")) {
-        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state sysctl.state exitlog display2 diag vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state sysctl.state aes.state exitlog display2 diag vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "help")) {
         s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "info") || strEq(raw, "uptime") || strEq(raw, "status")) {

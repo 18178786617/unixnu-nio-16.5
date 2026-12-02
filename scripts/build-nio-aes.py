@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Build the pinned real SoftwareAES provider against the measured20F66 base.
+
+The reference AES class is compiled for slot names only and never archived.
+No17.7 addresses, dummy AES provider, device-key substitute or Image4 changes.
+"""
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+
+DEVICE = Path(os.environ.get('UNIXNU_DEVICE', Path(__file__).resolve().parents[1]))
+TREE = Path(__file__).resolve().parents[1]
+DONOR = 'e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5'
+SOURCE = '4a45326da5c2cd6fe6813d79ee43db20805628af'
+SOURCE_HASH = '55e58969bc440cf69452eef163a77053ba5bb58c96038a8381352f3f807c5987'
+HEADER_HASH = '8ee4cc3051999b0c6dd1a6d45b05c873ac58fc70b93f4b7c68b507ae76fd7733'
+TABLE = 0xfffffff006ca88f8
+TEXT = 0xfffffff0056dc000
+TEXT_BYTES = 10852
+TEXT_SHA = '3f38ff2d52d157aa28618cafc6d1222489f70a3a71ddeafbcca59f88c44ddeb5'
+META = 0xfffffff007a0c050
+SHIFT = -0x1000000
+OWN = {
+    0: '__ZN16IOAESAcceleratorD1Ev', 1: '__ZN16IOAESAcceleratorD0Ev',
+    7: '__ZNK16IOAESAccelerator12getMetaClassEv',
+    86: '__ZN16IOAESAccelerator5startEP9IOService',
+    111: '__ZNK16IOAESAccelerator11getWorkLoopEv',
+    117: '__ZN16IOAESAccelerator20callPlatformFunctionEPK8OSSymbolbPvS3_S3_S3_',
+    168: '__ZN16IOAESAccelerator16getAlgorithmNameEv',
+    169: '__ZN16IOAESAccelerator10performAESEPvS0_P4taskyP7IOAESIV14IOAESOperationP12IOAESKeyDataPFvS0_iES0_',
+    170: '__ZN16IOAESAccelerator10performAESEP18IOMemoryDescriptorS1_yP7IOAESIV14IOAESOperationP12IOAESKeyDatayyPFvPviES7_',
+    171: '__ZN16IOAESAccelerator14isKeySupportedEj',
+    172: '__ZN16IOAESAccelerator19getSupportedOptionsEv',
+    173: '__ZN16IOAESAccelerator17performAESQuantumEP23IOAESAcceleratorCommand',
+    174: '__ZN16IOAESAccelerator18completeAESQuantumEP23IOAESAcceleratorCommand',
+    175: '__ZN16IOAESAccelerator19performImmediateAESEP23IOAESAcceleratorCommand',
+    176: '__ZN16IOAESAccelerator18disableHardwareKeyEj',
+    177: '__ZN16IOAESAccelerator17createSpecialKeysEv',
+    178: '__ZN16IOAESAccelerator12_queueLockedEP23IOAESAcceleratorCommand',
+    179: '__ZN16IOAESAccelerator13_startCommandEv',
+    180: '__ZN16IOAESAccelerator12_completeAESEP23IOAESAcceleratorCommand',
+}
+
+REFERENCE = '''#include "OriginalAESABI.h"
+OSDefineMetaClassAndStructors(IOAESAccelerator, IOCryptoAccelerator)
+bool IOAESAccelerator::start(IOService *p) { return IOService::start(p); }
+IOWorkLoop *IOAESAccelerator::getWorkLoop() const { return IOService::getWorkLoop(); }
+IOReturn IOAESAccelerator::callPlatformFunction(const OSSymbol *n,bool w,void*a,void*b,void*c,void*d) { return IOService::callPlatformFunction(n,w,a,b,c,d); }
+const char *IOAESAccelerator::getAlgorithmName() { return "AES-CBC"; }
+IOReturn IOAESAccelerator::performAES(void*,void*,task_t,unsigned long long,IOAESIV*,IOAESOperation,IOAESKeyData*,IOAESCompletion,void*) { return kIOReturnUnsupported; }
+IOReturn IOAESAccelerator::performAES(IOMemoryDescriptor*,IOMemoryDescriptor*,unsigned long long,IOAESIV*,IOAESOperation,IOAESKeyData*,unsigned long long,unsigned long long,IOAESCompletion,void*) { return kIOReturnUnsupported; }
+bool IOAESAccelerator::isKeySupported(unsigned) { return false; }
+unsigned IOAESAccelerator::getSupportedOptions() { return 0; }
+IOReturn IOAESAccelerator::performAESQuantum(IOAESAcceleratorCommand*) { return kIOReturnUnsupported; }
+void IOAESAccelerator::completeAESQuantum(IOAESAcceleratorCommand*) {}
+IOReturn IOAESAccelerator::performImmediateAES(IOAESAcceleratorCommand*) { return kIOReturnUnsupported; }
+void IOAESAccelerator::disableHardwareKey(unsigned) {}
+void IOAESAccelerator::createSpecialKeys() {}
+IOReturn IOAESAccelerator::_queueLocked(IOAESAcceleratorCommand*) { return kIOReturnUnsupported; }
+void IOAESAccelerator::_startCommand() {}
+void IOAESAccelerator::_completeAES(IOAESAcceleratorCommand*) {}
+'''
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def check(value, message):
+    if not value:
+        raise ValueError('20F66 AES refused: ' + message)
+
+
+def measure(data, np, *, linked=False):
+    """Derive class identity from this donor's code/data, not nearby symbols."""
+    image = np.macho(data)
+    check(hashlib.sha256(data).hexdigest() == DONOR if not linked else True, 'wrong original donor')
+    delta = SHIFT if linked else 0
+    def read(address, size):
+        at = np.backed_offset(image['segments'], address + delta, size, len(data))
+        return data[at:at + size]
+    def address_return(address, expected):
+        a, add, ret = struct.unpack('<3I', read(address, 12))
+        check(a & 0x9f00001f == 0x90000000 and add & 0xffc003ff == 0x91000000 and ret == 0xd65f03c0,
+              'class identity is not an original ADRP/ADD/RET')
+        imm = ((a >> 29) & 3) | (((a >> 5) & 0x7ffff) << 2)
+        if imm & (1 << 20):
+            imm -= 1 << 21
+        actual = ((address + delta) & ~4095) + (imm << 12) + ((add >> 10) & 4095)
+        check(actual == expected + delta, 'class identity pointer differs')
+    check(hashlib.sha256(read(TEXT, TEXT_BYTES)).hexdigest() == TEXT_SHA, 'original AES executable bytes altered')
+    check(read(TABLE, 16) == bytes(16) and read(TABLE + 16 + 181 * 8, 24) == bytes(24), '181-slot table boundary')
+    check(struct.unpack('<Q', read(TABLE - 16, 8))[0] == META + delta, 'AES metaClass pointer')
+    address_return(TEXT + 0xc4, META)
+    address_return(TEXT + 0x3e0, 0xfffffff004e1cec4)
+    check(read(0xfffffff004e1cec4, 8) == b'AES-CBC\0', 'algorithm identity')
+    check(read(TEXT + 0x18, 4) == struct.pack('<I', 0x52802403), 'original class size is not0x120')
+    slots = list(struct.unpack('<181Q', read(TABLE + 16, 181 * 8)))
+    owned = [i for i, value in enumerate(slots) if TEXT + delta <= value < TEXT + delta + TEXT_BYTES]
+    check(owned == sorted(OWN), 'original19owned slot layout changed')
+    check(slots[0] == TEXT + delta + 0x7c and slots[1] == TEXT + delta + 0x80,
+          'complete/deleting destructor identity')
+    check(read(TEXT + 0x38, 32)[0:8] == read(TEXT + 0x58, 32)[0:8] and
+          struct.unpack('<I', read(TEXT + 0x38 + 8, 4))[0] & 0xfc000000 == 0x94000000,
+          'two original protected constructor forms')
+    return image, slots
+
+
+def main():
+    sys.path.insert(0, str(TREE / 'kits/XnuPrelink'))
+    import native_prelink as np
+    sys.path.insert(0, str(TREE / 'scripts'))
+    from kernel_target import TRIPLE, check_object
+    source = TREE / 'drivers/SoftwareAES'
+    revision = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
+    check(revision == SOURCE, 'software source revision')
+    for name, digest in (('NativeAES.cpp', SOURCE_HASH), ('OriginalAESABI.h', HEADER_HASH)):
+        check(hashlib.sha256((source / name).read_bytes()).hexdigest() == digest, 'source changed: ' + name)
+    donor = Path(os.environ['UNIXNU_OUT']) / 'ipsw/20F66/kernelcache.decompressed'
+    original = donor.read_bytes()
+    image, slots = measure(original, np)
+    recipe = TREE / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json'
+    record = json.loads(recipe.read_text().strip().rstrip(','))
+    out = TREE / 'build/software-aes'
+    out.mkdir(parents=True, exist_ok=True)
+    helper = load('nio_aes_storage_compile_helpers', TREE / 'scripts/build-nio-ufs.py')
+    sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
+    probe = helper.probe_warning_flags([record['arguments'][0], '-isysroot', sdk], TRIPLE,
+        ['-Wno-unused-parameter', '-Wno-deprecated-declarations', '-Wno-c99-designator',
+         '-Wno-reorder-init-list', '-Wno-unnecessary-virtual-specifier', '-Wno-deprecated-enum-enum-conversion'], out)
+    def compile_one(src, dest):
+        command, index = [], 0
+        while index < len(record['arguments']):
+            value = record['arguments'][index]
+            if value == record['file']:
+                command.append(str(src))
+            elif value == '-o':
+                command += ['-o', str(dest)]; index += 1
+            elif value in ('-MF', '-MT', '-MQ', '-MJ'):
+                index += 1
+            elif value == '-Xclang' and record['arguments'][index + 1].startswith('-W'):
+                index += 1
+            elif value not in ('-MD', '-MMD', '-MP') and not value.startswith('-W'):
+                command.append(value)
+            index += 1
+        command += ['-I', str(source), '-I', str(TREE / '.cache/xnu-work/osfmk'),
+                    '-Wall', '-Wextra', '-Werror', *probe['supported'], '-mgeneral-regs-only']
+        (out / (src.stem + '.command.json')).write_text(json.dumps(command, indent=2) + '\n')
+        result = subprocess.run(command, cwd=record['directory'], capture_output=True, text=True)
+        (out / (src.stem + '.compile.log')).write_text(result.stdout + result.stderr)
+        check(result.returncode == 0, result.stdout + result.stderr)
+        check_object(dest.read_bytes(), src.name)
+    obj, reference = out / 'NativeAES.o', out / 'IOAESAccelerator.reference.cpp'
+    reference.write_text(REFERENCE)
+    compile_one(source / 'NativeAES.cpp', obj)
+    compile_one(reference, out / 'IOAESAccelerator.reference.o')
+    # These globals affect the reference name decoder only, never storage code.
+    helper.VTABLE, helper.SLOTS = '__ZTV16IOAESAccelerator', 181
+    names = helper.vtable_names(out / 'IOAESAccelerator.reference.o')
+    exports = np.exports(original, image)
+    for index, name in enumerate(names):
+        if index in OWN:
+            check(name == OWN[index], 'compiled own-slot signature/index: ' + str(index))
+        else:
+            check(name in exports.get(slots[index], []), 'compiled ancestor ABI/index: ' + str(index))
+    bindings = {name: slots[index] + SHIFT for index, name in OWN.items()}
+    bindings.update({'__ZN16IOAESAccelerator10gMetaClassE': META + SHIFT,
+                     '__ZN16IOAESAccelerator9metaClassE': TABLE - 16 + SHIFT,
+                     '__ZTV16IOAESAccelerator': TABLE + SHIFT,
+                     '__ZN16IOAESAcceleratorC1EPK11OSMetaClass': TEXT + 0x38 + SHIFT,
+                     '__ZN16IOAESAcceleratorC2EPK11OSMetaClass': TEXT + 0x38 + SHIFT,
+                     '__ZN16IOAESAcceleratorD2Ev': TEXT + 0x78 + SHIFT})
+    assembly, bound = out / 'original-bindings.S', out / 'original-bindings.o'
+    assembly.write_text(''.join('.globl %s\n.set %s, %#x\n' % (name, name, value)
+                                for name, value in sorted(bindings.items())))
+    subprocess.run(['xcrun', 'clang', '-target', TRIPLE, '-Werror', '-Wno-incompatible-sysroot',
+                    '-c', str(assembly), '-o', str(bound)], check=True)
+    archive = out / 'libSoftwareAES.a'
+    archive.unlink(missing_ok=True)
+    subprocess.run(['xcrun', 'ar', 'rcs', str(archive), str(obj), str(bound)], check=True)
+    members = subprocess.check_output(['xcrun', 'ar', '-t', str(archive)], text=True).split()
+    check(set(members) == {'NativeAES.o', 'original-bindings.o'}, 'reference object leaked into archive')
+    report = {'source': SOURCE, 'target': TRIPLE, 'donor': DONOR, 'original_class_slots': 181,
+              'own_slots': sorted(OWN), 'ancestor_slots_checked': 162, 'instance_size': 0x120,
+              'bindings': {name: hex(value) for name, value in bindings.items()},
+              'reference_is_not_archived': True, 'software_keys_only': True,
+              'kat_and_interface_required_before_register': True,
+              'runtime_verified': False, 'phone_changed': False}
+    (out / 'build-report.json').write_text(json.dumps(report, indent=2) + '\n')
+    print('PASS measured20F66 AES181slots/162ancestors/19owned, original base aliases, real provider compiled with-Werror')
+
+
+if __name__ == '__main__':
+    main()

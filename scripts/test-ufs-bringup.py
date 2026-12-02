@@ -284,7 +284,9 @@ def main():
     for symbol in ('_native_ufs_probe_calls', '_native_ufs_root_step', '_native_ufs_store_read',
                    '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService'):
         require(symbol in builder, 'UFS archive symbol check lost: ' + symbol)
-    for name in ('NATIVE_AES', 'NATIVE_IOSTORAGE', 'NATIVE_VIRTIO_BLOCK', 'NATIVE_RAM_BLOCK',
+    require('CONFIG_XNU_NATIVE_AES=y' in defconfig and 'component:SoftwareAES' in board['kernel']['archives'],
+            'R68 realImage4 AES dependency must use the measured20F66 provider')
+    for name in ('NATIVE_IOSTORAGE', 'NATIVE_VIRTIO_BLOCK', 'NATIVE_RAM_BLOCK',
                  'NATIVE_LEGACY_DISPLAY', 'NATIVE_MOBILE_DISPLAY', 'NATIVE_ADRENO'):
         require('CONFIG_XNU_%s=n' % name in defconfig, 'unqualified transport enabled: ' + name)
 
