@@ -71,6 +71,7 @@ def inspect_config(config, switches):
             config['adt']['product']['string']['artwork-device-idiom'] == 'phone', 'Wrong phone ADT identity')
     require(switches.get('XNU_NATIVE_UFS') is True, 'Board UFS transport not enabled for this stage')
     require(switches.get('XNU_TRUST_CACHE_RUNTIME') is True, 'R56 requires the real trust-cache runtime and lock before exec')
+    require(switches.get('XNU_NATIVE_PAN') is True, 'R66 requires native PAN scopes for kernel user-memory copies')
     require(switches.get('XNU_OWNER_ROOT_AUDIT') is True and
             switches.get('XNU_OWNER_ROOT_TRUST') is True,
             'R48 needs local pinned-content mounted-media binding, not an unused boot argument')
@@ -679,6 +680,69 @@ def inspect_execution_snapshot_provider(data, image, np):
     return report
 
 
+def inspect_native_pan_scopes(data, image, np):
+    """Require actual PAN clear -> original copy -> PAN restore instructions."""
+    exported = {name: address for address, names in np.exports(data, image).items() for name in names}
+    pairs = (('_copyin', '__bcopyin'), ('_copyout', '__bcopyout'),
+             ('_copyinstr', '__bcopyinstr'), ('_copyin_atomic32', '__copyin_atomic32'),
+             ('_copyin_atomic64', '__copyin_atomic64'),
+             ('_copyin_atomic32_wait_if_equals', '__copyin_atomic32_wait_if_equals'),
+             ('_copyout_atomic32', '__copyout_atomic32'), ('_copyout_atomic64', '__copyout_atomic64'))
+    table = next(offset for command, offset, _ in image['commands'] if command == 2)
+    symoff, count, _, _ = struct.unpack_from('<4I', data, table + 8)
+    bounds = []
+    for index in range(count):
+        _, kind, section, _, address = struct.unpack_from('<IBBHQ', data, symoff + index * 16)
+        if not kind & 0xe0 and kind & 0x0e == 0x0e and address:
+            bounds.append((address, section))
+
+    def body(name):
+        require(name in exported, 'Native PAN scope missing real symbol: ' + name)
+        start = exported[name]
+        sections = {section for address, section in bounds if address == start}
+        require(len(sections) == 1, 'Ambiguous native PAN function section: ' + name)
+        section = next(iter(sections))
+        ends = [address for address, sect in bounds if sect == section and address > start]
+        require(bool(ends), 'Unbounded native PAN function: ' + name)
+        length = min(ends) - start
+        require(4 <= length <= 0x10000 and length % 4 == 0, 'Invalid native PAN body: ' + name)
+        require(any(s['name'] == '__TEXT_EXEC' and s['initprot'] & 4 and
+                    s['va'] <= start and start + length <= s['va'] + s['filesize']
+                    for s in image['segments']), 'Native PAN scope outside kernel text: ' + name)
+        offset = np.backed_offset(image['segments'], start, length, len(data))
+        return start, struct.unpack_from('<' + str(length // 4) + 'I', data, offset)
+
+    checked = {}
+    for name, target_name in pairs:
+        require(target_name in exported, 'Missing original PAN copy target: ' + target_name)
+        start, words = body(name)
+        clears = [i for i, word in enumerate(words) if word == 0xd500409f]
+        restores = [i for i, word in enumerate(words) if word == 0xd500419f]
+        calls = []
+        for index, word in enumerate(words):
+            if word & 0xfc000000 != 0x94000000:
+                continue
+            immediate = word & 0x3ffffff
+            if immediate & 0x2000000:
+                immediate -= 0x4000000
+            if start + index * 4 + immediate * 4 == exported[target_name]:
+                calls.append(index)
+        require(len(clears) == len(restores) == len(calls) == 1 and clears[0] < calls[0] < restores[0],
+                'R66 missing or unordered native PAN clear/original-copy/restore: ' + name)
+        checked[name] = {'clear': hex(start + clears[0] * 4), 'copy': hex(start + calls[0] * 4),
+                         'restore': hex(start + restores[0] * 4), 'target': target_name}
+    for name in ('_arm_init_cpu', '_arm_init_idle_cpu'):
+        _, words = body(name)
+        require(0xd500419f in words and 0xd500409f not in words,
+                'Native PAN must remain enabled on CPU entry: ' + name)
+    _, switch_words = body('_machine_switch_context')
+    require(any(word & 0xffffffe0 == 0xd5384260 for word in switch_words),
+            'Original context-switch PAN safety assertion absent')
+    return {'mode': 'actual-arm64-native-PAN-scopes', 'copy_scopes': checked,
+            'cpu_entries_pan_enabled': True, 'context_switch_check_retained': True,
+            'global_pan_disabled': False, 'runtime_verified': False}
+
+
 def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
     data = path.read_bytes()
     require(struct.unpack_from('<4I', data) == (0xfeedfacf, 0x100000c, 0, 2), 'Candidate is not arm64 MH_EXECUTE')
@@ -703,8 +767,9 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             require(name in symbols, 'USB candidate missing linked symbol: ' + name)
         for marker in (b'NIOUSB InitIOKit hook', b'NIOUSB probe enable=', b'j716f-usb', b'J716FDBG01'):
             require(marker in data, 'USB candidate missing code/descriptor: ' + marker.decode())
-    matching_report, storage_report, trust_report, security_report, vm_report = None, None, None, None, None
+    matching_report, storage_report, trust_report, security_report, vm_report, pan_report = (None,) * 6
     if require_ufs:
+        pan_report = inspect_native_pan_scopes(data, image, np)
         vm_report = inspect_native_vm_geometry(data, image, np)
         security_report = inspect_security_registration(data, image, np)
         trust_report = inspect_trust_cache_startup(data, image, np)
@@ -736,6 +801,7 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             'ufs_linkage_checked': require_ufs, 'ufs_matching': matching_report,
             'storage_class_identity': storage_report, 'trust_cache_startup': trust_report,
             'security_registration': security_report, 'native_vm_geometry': vm_report,
+            'native_pan_scopes': pan_report,
             'process_snapshot_provider': process_report, 'execution_snapshot_provider': execution_report,
             'runtime_qualified': False}
 

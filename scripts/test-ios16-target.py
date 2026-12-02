@@ -839,6 +839,238 @@ def process_snapshot_source_contract(source):
                       'runtime_verified': False}))
 
 
+def native_pan_binary_controls(audit, framework, refused):
+    """Refuse absent/reordered scopes and disabled CPU/context PAN protection."""
+    sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
+    import native_prelink as np
+    base = 0xfffffff007000000
+    pairs = (('_copyin', '__bcopyin'), ('_copyout', '__bcopyout'),
+             ('_copyinstr', '__bcopyinstr'), ('_copyin_atomic32', '__copyin_atomic32'),
+             ('_copyin_atomic64', '__copyin_atomic64'),
+             ('_copyin_atomic32_wait_if_equals', '__copyin_atomic32_wait_if_equals'),
+             ('_copyout_atomic32', '__copyout_atomic32'), ('_copyout_atomic64', '__copyout_atomic64'))
+
+    def fixture(*, mutation=''):
+        data = bytearray(0x6000)
+        segment = struct.pack('<2I16s4Q4I', 0x19, 72, b'__TEXT_EXEC', base, 0x4000, 0, 0x4000, 5, 5, 0, 0)
+        data[0x1000:0x4000] = struct.pack('<I', 0xd503201f) * (0x3000 // 4)
+        records = []
+        for index, (name, target) in enumerate(pairs):
+            at = 0x1000 + index * 0x200
+            low = at + 0x100
+            records += [(name, at), (target, low)]
+            words = [0xd500409f, 0x94000000 | ((low - (at + 4)) // 4), 0xd500419f, 0xd65f03c0]
+            if index == 0:
+                if mutation == 'clear-absent': words[0] = 0xd503201f
+                if mutation == 'restore-absent': words[2] = 0xd503201f
+                if mutation == 'reversed': words[0], words[2] = words[2], words[0]
+                if mutation == 'wrong-copy': words[1] += 1
+                if mutation == 'duplicate-clear': words[3] = words[0]
+            struct.pack_into('<4I', data, at, *words)
+            struct.pack_into('<I', data, low, 0xd65f03c0)
+        for index, name in enumerate(('_arm_init_cpu', '_arm_init_idle_cpu', '_machine_switch_context')):
+            at = 0x2000 + index * 0x100
+            records.append((name, at))
+            word = 0xd5384268 if index == 2 else 0xd500419f
+            if mutation == 'cpu-protection-absent' and index == 0: word = 0xd503201f
+            if mutation == 'context-assert-absent' and index == 2: word = 0xd503201f
+            struct.pack_into('<2I', data, at, word, 0xd65f03c0)
+        records.append(('_after_pan_functions', 0x2300))
+        strings, entries = bytearray(b'\0'), bytearray()
+        for name, at in records:
+            key = len(strings)
+            strings.extend(name.encode() + b'\0')
+            entries.extend(struct.pack('<IBBHQ', key, 0x0f, 1, 0, base + at))
+        symtab = struct.pack('<6I', 2, 24, 0x4000, len(records), 0x4800, len(strings))
+        data[:32] = struct.pack('<8I', 0xfeedfacf, 0x100000c, 0, 2, 2, 96, 0, 0)
+        data[32:104], data[104:128] = segment, symtab
+        data[0x4000:0x4000 + len(entries)], data[0x4800:0x4800 + len(strings)] = entries, strings
+        return bytes(data)
+
+    data = fixture()
+    report = audit.inspect_native_pan_scopes(data, np.macho(data), np)
+    if len(report['copy_scopes']) != 8 or report['global_pan_disabled']:
+        raise AssertionError('Native PAN scoped-copy binary positive control failed')
+    for label in ('clear-absent', 'restore-absent', 'reversed', 'wrong-copy', 'duplicate-clear',
+                  'cpu-protection-absent', 'context-assert-absent'):
+        data = fixture(mutation=label)
+        try:
+            audit.inspect_native_pan_scopes(data, np.macho(data), np)
+        except ValueError:
+            refused.append('PAN binary ' + label)
+        else:
+            raise AssertionError('Invalid native PAN candidate accepted: ' + label)
+
+
+def native_pan_source_controls(source, framework, refused):
+    """Reproduce R66 using actual8796 make expansion/header/copyio function bytes."""
+    import re
+    import shutil
+    import shlex
+    prepare = load('nio_pan_adapter', DEVICE / 'scripts/prepare-ios16-ci.py')
+    build = (framework / 'scripts/build-xnu-4k-baseline.sh').read_text()
+    # Test from the pinned unadapted entry even after prepare() has run locally.
+    adapted = prepare.adapt_native_pan_flags(build)
+    if prepare.adapt_native_pan_flags(adapted) != adapted:
+        raise AssertionError('PAN make adapter is not idempotent')
+    old = '  CFLAGS_EXTRA="$EXTRA_CFLAGS" "${EXTRA_MAKE_ARGS[@]}"'
+    new = ('  CFLAGS_EXTRA="$EXTRA_CFLAGS" '
+           'RC_NONARCH_CFLAGS="${RC_NONARCH_CFLAGS:-} -DXNU_NATIVE_PAN=$NATIVE_PAN" '
+           '"${EXTRA_MAKE_ARGS[@]}"')
+    original = adapted.replace(new, old)
+    if original == adapted or adapted.count(new) != 1:
+        raise AssertionError('Actual PAN argument replacement absent/ambiguous')
+    # Execute the actual adapted shell argv line with a read-only fake make
+    # capture. Existing flags and the0/1value must reach the8796 carrier once.
+    invocation = next(line for line in adapted.splitlines() if new in line).rstrip().removesuffix('\\')
+    for mode in (0, 1):
+        script = ('make() { printf "%s\\n" "$@"; }; '
+                  'EXTRA_CFLAGS="-DXNU_NATIVE_PAN=' + str(mode) + '"; '
+                  'RC_NONARCH_CFLAGS="-DNIO_PRESERVE_CALLER=7"; NATIVE_PAN=' + str(mode) + '; '
+                  'EXTRA_MAKE_ARGS=(); make ' + invocation + '\n')
+        result = subprocess.run([shutil.which('bash') or 'bash', '-s'], input=script,
+                                capture_output=True, text=True)
+        expected = 'RC_NONARCH_CFLAGS=-DNIO_PRESERVE_CALLER=7 -DXNU_NATIVE_PAN=' + str(mode)
+        if result.returncode or result.stdout.splitlines().count(expected) != 1:
+            raise AssertionError('Actual PAN shell argv carrier failed: ' + result.stdout + result.stderr)
+    for bad in ('unrelated shell source', original + '\n' + old):
+        try:
+            prepare.adapt_native_pan_flags(bad)
+        except ValueError:
+            refused.append('unknown/ambiguous PAN make argument refused')
+        else:
+            raise AssertionError('Unknown PAN build script accepted')
+    source_def = (source / 'makedefs/MakeInc.def').read_text()
+    make_block = re.search(r'(?m)^ifdef RC_NONARCH_CFLAGS\nOTHER_CFLAGS = .*\nendif', source_def)[0]
+    flags_block = re.search(r'(?m)^CFLAGS_GEN = .*?(?=\n\n)', source_def, re.S)[0]
+    # Apply only the existing production compatibility deletion to this exact
+    # source block, as the real75-patch build does; never invent make flags.
+    compatibility = (DEVICE / 'patches/xnu-8796/linux-clang-auto-var-init.patch').read_text()
+    removals = [line[1:] for line in compatibility.splitlines() if line.startswith('-') and not line.startswith('---')]
+    if len(removals) != 1 or flags_block.count(removals[0]) != 1:
+        raise AssertionError('Actual8796 production compiler-compatibility anchor changed')
+    flags_block = flags_block.replace(removals[0] + '\n', '', 1)
+    if 'CFLAGS_EXTRA' in source_def:
+        raise AssertionError('R66 unused8796flag reproduction requires the fixed unadapted source')
+    copyio = (source / 'osfmk/arm64/copyio.c').read_text()
+    accessors = copyio[copyio.index('static inline void\nuser_access_enable'):copyio.index('/*\n * Copy sizes bigger')]
+    names = ('copyin', 'copyout', 'copyinstr', 'copyin_atomic32', 'copyin_atomic64',
+             'copyin_atomic32_wait_if_equals', 'copyout_atomic32', 'copyout_atomic64')
+    bodies = []
+    for name in names:
+        start = copyio.index('\nint\n' + name + '(') + 1
+        end = copyio.index('\n}\n', start) + 3
+        bodies.append(copyio[start:end])
+    prefix = '''typedef unsigned long long user_addr_t;
+typedef unsigned long vm_size_t;
+typedef unsigned long uintptr_t;
+typedef unsigned long size_t;
+typedef unsigned uint32_t;
+typedef unsigned long long uint64_t;
+#define __improbable(x) (x)
+#define EXDEV 18
+#define EFAULT 14
+#define ENAMETOOLONG 63
+#define COPYIO_IN 1
+#define COPYIO_OUT 2
+#define COPYIO_ALLOW_KERNEL_TO_KERNEL 4
+#define COPYIO_VALIDATE_USER_ONLY 8
+#define COPYIO_ATOMIC 16
+extern void panic(const char *, ...) __attribute__((noreturn));
+#define assert(x) do { if(!(x)) panic("original PAN invariant"); } while(0)
+extern int copy_validate(user_addr_t,uintptr_t,vm_size_t,unsigned);
+extern int copyin_kern(user_addr_t,void *,vm_size_t),copyout_kern(const void *,user_addr_t,vm_size_t);
+extern int _bcopyin(const char *,void *,vm_size_t),_bcopyout(const void *,char *,vm_size_t);
+extern int _bcopyinstr(const char *,char *,vm_size_t,vm_size_t *);
+extern int _copyin_atomic32(const char *,uint32_t *),_copyin_atomic64(const char *,uint64_t *);
+extern int _copyin_atomic32_wait_if_equals(const char *,uint32_t);
+extern int _copyout_atomic32(uint32_t,const char *),_copyout_atomic64(uint64_t,const char *);
+'''
+    patch = (DEVICE / 'patches/xnu-8796/native-arm-pan.patch').read_text()
+    macro = '\n'.join(line[1:] for line in patch.splitlines() if line.startswith('+') and not line.startswith('+++'))
+    header = (source / 'pexpert/pexpert/arm64/BCM2837.h').read_text()
+    anchor = '#define __ARM64_PMAP_SUBPAGE_L1__ 1\n'
+    if header.count(anchor) != 1:
+        raise AssertionError('Actual8796 BCM2837 header changed')
+    header = header.replace(anchor, anchor + '\n' + macro + '\n')
+    compiler = ([str(DEVICE.parents[1] / 'toolchain/zig/ziglang/zig.exe'), 'clang',
+                 '-target', 'arm64-apple-ios17.0'] if sys.platform == 'win32' else
+                ['xcrun', '--sdk', 'iphoneos', 'clang', '-target', 'arm64-apple-ios17.0'])
+    make = str(DEVICE.parents[1] / 'toolchain/bin/make.exe') if sys.platform == 'win32' else shutil.which('make')
+    if not make or not Path(make).is_file():
+        raise AssertionError('Actual GNU make required for the PAN flag-consumption regression')
+    modes = (('r66-extra-only', False, 1, False), ('enabled', True, 1, True), ('disabled', True, 0, False))
+    with tempfile.TemporaryDirectory() as directory:
+        directory = Path(directory)
+        h = directory / 'actual-BCM2837.h'
+        h.write_text(header)
+        c = directory / 'actual-copyio.c'
+        c.write_text('#include "' + h.as_posix() + '"\n' + prefix + accessors + '\n'.join(bodies))
+        m = directory / 'actual-flags.mk'
+        # These are original MakeInc.def definitions, not invented flag wiring.
+        m.write_text(make_block + '\n' + flags_block + '\n$(info NIO_FLAGS=$(CFLAGS_GEN))\nall:;\n')
+        for label, fixed, mode, enabled in modes:
+            args = ['CFLAGS_EXTRA=-DXNU_NATIVE_PAN=' + str(mode)]
+            if fixed:
+                args.append('RC_NONARCH_CFLAGS=-DNIO_PRESERVE_CALLER=7 -DXNU_NATIVE_PAN=' + str(mode))
+            result = subprocess.run([make, '-f', str(m), *args], capture_output=True, text=True)
+            if result.returncode:
+                raise AssertionError('Actual8796make expansion failed: ' + result.stdout + result.stderr)
+            line = next(line for line in result.stdout.splitlines() if line.startswith('NIO_FLAGS='))
+            flags = shlex.split(line.partition('=')[2])
+            if fixed and '-DNIO_PRESERVE_CALLER=7' not in flags:
+                raise AssertionError('Existing make flags were overwritten')
+            obj = directory / (label + '.o')
+            command = [*compiler, '-O2', '-march=armv8.1-a', '-ffreestanding', '-Werror',
+                       *flags, '-c', str(c), '-o', str(obj)]
+            result = subprocess.run(command, capture_output=True, text=True)
+            if result.returncode:
+                raise AssertionError('Actual8796copyio PAN compilation failed: ' + result.stdout + result.stderr)
+            data = obj.read_bytes()
+            if struct.unpack_from('<4I', data) != (0xfeedfacf, 0x100000c, 0, 1):
+                raise AssertionError('PAN test did not produce an actualARM64 MachO')
+            at, text, table = 32, None, None
+            for _ in range(struct.unpack_from('<I', data, 16)[0]):
+                kind, length = struct.unpack_from('<II', data, at)
+                if kind == 2:
+                    table = struct.unpack_from('<4I', data, at + 8)
+                if kind == 0x19:
+                    for i in range(struct.unpack_from('<I', data, at + 64)[0]):
+                        sec = at + 72 + i * 80
+                        if data[sec:sec + 16].split(b'\0')[0] == b'__text':
+                            va, size = struct.unpack_from('<QQ', data, sec + 32)
+                            offset = struct.unpack_from('<I', data, sec + 48)[0]
+                            text = data[offset:offset + size]
+                at += length
+            if text is None or table is None:
+                raise AssertionError('Actual PAN object lacks code/symbol evidence')
+            a, n, strings, size = table
+            symbols = {}
+            for i in range(n):
+                key, kind, section, _, value = struct.unpack_from('<IBBHQ', data, a + i * 16)
+                if kind & 0x0e == 0x0e and kind & 1:
+                    end = data.find(b'\0', strings + key, strings + size)
+                    symbols[data[strings + key:end].decode()] = value
+            for name in names:
+                start = symbols['_' + name]
+                end = min([value for value in symbols.values() if value > start] + [len(text)])
+                words = struct.unpack('<' + str((end - start) // 4) + 'I', text[start:end])
+                clears = [i for i, word in enumerate(words) if word == 0xd500409f]
+                restores = [i for i, word in enumerate(words) if word == 0xd500419f]
+                if enabled:
+                    if len(clears) != 1 or len(restores) != 1 or clears[0] >= restores[0]:
+                        raise AssertionError('Original PAN copy scope not generated: ' + label + '/' + name)
+                    if not any(word & 0xfc000000 == 0x94000000 for word in words[clears[0] + 1:restores[0]]):
+                        raise AssertionError('Original copy call is not inside PAN scope')
+                elif clears or restores:
+                    raise AssertionError('R66/disabled original macro mode unexpectedly generated PAN')
+    refused.append('R66 real8796 CFLAGS_EXTRA leaves all8PAN scopes absent')
+    print(json.dumps({'actual_8796_make_definitions_expanded': True, 'actual_BCM2837_header': True,
+                      'actual_copyio_functions_compiled': len(names), 'actual_arm64_modes': len(modes),
+                      'r66_missing_scope_reproduced': True, 'preserved_existing_RC_NONARCH_CFLAGS': True,
+                      'global_pan_disabled': False, 'runtime_verified': False}))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--framework', type=Path, required=True)
@@ -874,6 +1106,7 @@ def main():
         ('old root identity', lambda c, s: c['payload']['adt'].update(root_match_volume_uuid='04769D26-2CA0-4825-B443-E2E5F88300F2')),
         ('UFS switched off', lambda c, s: s.update(XNU_NATIVE_UFS=False)),
         ('trust-cache initialization switched off', lambda c, s: s.update(XNU_TRUST_CACHE_RUNTIME=False)),
+        ('native PAN copy scopes switched off', lambda c, s: s.update(XNU_NATIVE_PAN=False)),
         ('R57 missing original AMFI initializer', lambda c, s: c['kernel']['prelink'].pop('early_security_init')),
         ('old21H461 AMFI initializer', lambda c, s: c['kernel']['prelink'].update(early_security_init='com.apple.driver.AppleMobileFileIntegrity=0xfffffff005ab4ae0')),
         ('Image4 actual chosen policy missing', lambda c, s: c['adt']['chosen']['u32'].pop('mix-n-match-prevention-status')),
@@ -894,6 +1127,7 @@ def main():
     page_geometry_linkage_controls(Path(report['source']['path']), refused)
     process_snapshot_source_contract(Path(report['source']['path']))
     process_snapshot_boundary_controls(Path(report['source']['path']), refused)
+    native_pan_source_controls(Path(report['source']['path']), args.framework, refused)
     for name, mutate in controls:
         candidate, test_switches = copy.deepcopy(config), copy.deepcopy(switches)
         mutate(candidate, test_switches)
@@ -926,6 +1160,7 @@ def main():
     vm_geometry_controls(audit, args.framework, refused)
     process_snapshot_binary_controls(audit, args.framework, refused)
     execution_snapshot_binary_controls(audit, args.framework, refused)
+    native_pan_binary_controls(audit, args.framework, refused)
     security_controls(audit, args.framework, args.donor, refused)
     image4_policy_controls(audit, args.framework, args.donor, config, refused)
     adt_policy_controls(args.framework, config, refused)

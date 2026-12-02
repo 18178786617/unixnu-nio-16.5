@@ -59,6 +59,24 @@ def adapt_chosen_children(text):
     return text
 
 
+def adapt_native_pan_flags(text):
+    """8796 consumes RC_NONARCH_CFLAGS, not the later CFLAGS_EXTRA variable.
+
+    Connect only PAN: enabling every dormant extra flag would also change the
+    crypto/boot-progress paths without current-runtime qualification. Preserve
+    any existing RC_NONARCH_CFLAGS, native guards and original copyio recovery.
+    """
+    old = '  CFLAGS_EXTRA="$EXTRA_CFLAGS" "${EXTRA_MAKE_ARGS[@]}"'
+    new = ('  CFLAGS_EXTRA="$EXTRA_CFLAGS" '
+           'RC_NONARCH_CFLAGS="${RC_NONARCH_CFLAGS:-} -DXNU_NATIVE_PAN=$NATIVE_PAN" '
+           '"${EXTRA_MAKE_ARGS[@]}"')
+    if text.count(new) == 1 and old not in text:
+        return text
+    if text.count(old) != 1:
+        raise ValueError('Pinned8796 PAN make-argument anchor mismatch')
+    return text.replace(old, new, 1)
+
+
 def prepare(framework):
     framework = framework.resolve()
     revision = subprocess.check_output(['git', '-C', str(framework), 'rev-parse', 'HEAD'], text=True).strip()
@@ -94,9 +112,9 @@ if identifier == 'ArmCpu':
         script.write_text(text, encoding='utf-8', newline='\n')
     gate = framework / 'scripts/build-xnu-4k-baseline.sh'
     original = gate.read_text(encoding='utf-8')
-    adapted = adapt_ufs_root_gates(original)
+    adapted = adapt_native_pan_flags(adapt_ufs_root_gates(original))
     if adapted != original:
-        subprocess.run(['bash', '-n'], input=adapted.encode('utf-8'), check=True)
+        subprocess.run([shutil.which('bash') or 'bash', '-n'], input=adapted.encode('utf-8'), check=True)
         gate.write_text(adapted, encoding='utf-8', newline='\n')
     adt = framework / 'scripts/unixnu/devicetree.py'
     original_adt = adt.read_text(encoding='utf-8')
@@ -108,6 +126,7 @@ if identifier == 'ArmCpu':
     return {'framework_commit': revision, 'adapter': marker,
             'chosen_children_adapter_sha256': hashlib.sha256(adapted_adt.encode()).hexdigest(),
             'ufs_mounted_media_gate_sha256': hashlib.sha256(adapted.encode()).hexdigest(),
+            'native_pan_flag_carrier': 'actual8796 RC_NONARCH_CFLAGS, original PAN scopes retained',
             'build_arm_driver_sha256': hashlib.sha256(script.read_bytes()).hexdigest(),
             'proprietary_inputs_committed': False, 'runtime_qualified': False}
 
