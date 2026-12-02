@@ -37,6 +37,7 @@ int nio_execution_snapshot(unsigned int, unsigned int, uint64_t *, unsigned int)
 int nio_sysctl_snapshot(uint64_t *, unsigned int);
 int nio_abort_snapshot(uint64_t *, unsigned int);
 int nio_exit_snapshot(uint64_t *, unsigned int);
+int nio_desktop_exit_snapshot(unsigned int, uint64_t *, unsigned int);
 int nio_cache_snapshot(uint64_t *, unsigned int);
 int nio_data_snapshot(uint64_t *, unsigned int);
 extern volatile uint32_t native_ram_block_ready, native_ram_block_sparse, native_ram_volatile_only;
@@ -1087,6 +1088,53 @@ static void handleCommand(TerminalSession &s, const char *raw) {
             }
             IOFree(row, words * sizeof(uint64_t));
         }
+    } else if (strEq(raw, "desktop.exit")) {
+        auto *row = static_cast<uint64_t *>(IOMallocZero(128 * sizeof(uint64_t)));
+        if (!row) {
+            s.reply.writeStr("[usb] DESKEXIT: allocation-failed\r\n");
+        } else {
+            static const char *const names[8] = {"SpringBoard", "backboardd", "lsd", "securityd",
+                "mobileassetd", "tccd", "keybagd", "tzinit"};
+            s.reply.writeStr("[usb] DESKEXIT: provider=real-xnu8796-original-exit-context slots=8 latest-per-name own-saved-context-not-guaranteed-fault-PC\r\n");
+            for (unsigned slot = 0; slot < 8; ++slot) {
+                const int rc = nio_desktop_exit_snapshot(slot, row, 128);
+                bool valid = !rc && row[0] && !(row[0] & 1) && row[1] == 1 && row[2] == slot &&
+                    row[3] >= 1 && row[3] <= 0x7fffffffULL && row[4] == 1 &&
+                    row[12] <= 1 && row[23] <= 3 && row[24] <= 511 && row[25] <= 1 && row[27] <= 1 &&
+                    (!row[12] || row[27] == 1);
+                char name[32] = {};
+                for (unsigned i = 0; valid && i < 31; ++i) {
+                    unsigned ch = unsigned(row[28 + i / 8] >> ((i % 8) * 8)) & 255;
+                    if (!ch) break;
+                    name[i] = ch >= 32 && ch < 127 ? static_cast<char>(ch) : '?';
+                }
+                valid = valid && strEq(name, names[slot]);
+                if (!valid) {
+                    snprintf(buf, sizeof(buf), "[usb] DESKROW: slot=%u name=%s rc=%d stable=0 malformed-or-unavailable\r\n", slot, names[slot], rc ? rc : 22);
+                    s.reply.writeStr(buf);
+                    continue;
+                }
+                snprintf(buf, sizeof(buf), "[usb] DESKROW: slot=%u name=%s gen=%llu pid=%llu ppid=%llu uniqueid=%llu tid=%llu rv=%llx ns=%llu code=%llx flags=%llx time=%llu self=%llu saved=%llu desc_status=%llu desc_bytes=%llu desc_truncated=%llu original_bytes=%llu\r\n",
+                         slot, name, row[0], row[3], row[4], row[5], row[6], row[7], row[8], row[9], row[10], row[11], row[27],
+                         row[12], row[23], row[24], row[25], row[26]);
+                s.reply.writeStr(buf);
+                snprintf(buf, sizeof(buf), "[usb] DESKUSER: slot=%u pid=%llu pc=%llx lr=%llx sp=%llx fp=%llx cpsr=%llx x16=%llx x0=%llx x1=%llx x2=%llx x3=%llx context=exit-entry\r\n",
+                         slot, row[3], row[13], row[14], row[15], row[16], row[17], row[18], row[19], row[20], row[21], row[22]);
+                s.reply.writeStr(buf);
+                snprintf(buf, sizeof(buf), "[usb] DESKDESC: slot=%u name=%s ", slot, name);
+                s.reply.writeStr(buf);
+                for (unsigned i = 0; i < row[24]; ++i) {
+                    unsigned ch = unsigned(row[32 + i / 8] >> ((i % 8) * 8)) & 255;
+                    if (ch >= 32 && ch < 127 && ch != 92) {
+                        char text[2] = {char(ch), 0}; s.reply.writeStr(text);
+                    } else {
+                        char text[5]; snprintf(text, sizeof(text), "\\x%02x", ch); s.reply.writeStr(text);
+                    }
+                }
+                s.reply.writeStr("\r\n");
+            }
+            IOFree(row, 128 * sizeof(uint64_t));
+        }
     } else if (strEq(raw, "abort.state")) {
         // The core copied only original kernel-owned kcdata, never USB user reads.
         uint64_t *row = static_cast<uint64_t *>(IOMallocZero(208 * sizeof(uint64_t)));
@@ -1530,7 +1578,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if (strEq(raw, "ping")) {
         s.reply.writeStr("[usb] PONG TB-J716F\r\n");
     } else if (strEq(raw, "features")) {
-        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "help")) {
         s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "info") || strEq(raw, "uptime") || strEq(raw, "status")) {

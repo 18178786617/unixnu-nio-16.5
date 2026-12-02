@@ -596,11 +596,12 @@ def process_snapshot_binary_controls(audit, framework, refused):
     base = 0xfffffff007000000
 
     def fixture(*, weak=False, span=256, kernel_text=True, marker=True, duplicate=False,
-                sysctl=False, abort=False, exit_state=False):
+                sysctl=False, abort=False, exit_state=False, desktop_exit=False):
         data = bytearray(0x3000)
         text_name = b'__TEXT_EXEC' if kernel_text else b'__FAKE_EXEC'
         segment = struct.pack('<2I16s4Q4I', 0x19, 72, text_name, base, 0x2000, 0, 0x2000, 5, 5, 0, 0)
-        provider = b'_nio_exit_snapshot' if exit_state else b'_nio_abort_snapshot' if abort else b'_nio_sysctl_snapshot' if sysctl else b'_nio_process_thread_snapshot'
+        provider = (b'_nio_desktop_exit_snapshot' if desktop_exit else b'_nio_exit_snapshot' if exit_state else
+                    b'_nio_abort_snapshot' if abort else b'_nio_sysctl_snapshot' if sysctl else b'_nio_process_thread_snapshot')
         symbols = [(provider, base + 0x1000, 0x80 if weak else 0),
                    (b'_after_process_snapshot', base + 0x1000 + span, 0)]
         if duplicate:
@@ -619,7 +620,8 @@ def process_snapshot_binary_controls(audit, framework, refused):
         data[0x2000:0x2000 + len(entries)] = entries
         data[0x2200:0x2200 + len(strings)] = strings
         if marker:
-            text = (b'provider=real-xnu8796-original-exit\0EXITROW:\0EXITMAP:\0' if exit_state else
+            text = (b'provider=real-xnu8796-original-exit-context\0DESKROW:\0DESKDESC:\0own-saved-context-not-guaranteed-fault-PC\0' if desktop_exit else
+                    b'provider=real-xnu8796-original-exit\0EXITROW:\0EXITMAP:\0' if exit_state else
                     b'provider=real-xnu8796-original-kcdata\0ABORT_DESC:\0ABORT_PAYLOAD:\0' if abort else
                     b'provider=real-xnu8796-sysctl\0SYSCTLMAP:\0malformed-or-unavailable\0' if sysctl else
                     b'provider=real-xnu8796-readonly\0PROCESS: malformed-core-snapshot\0SCHED: tid=\0')
@@ -720,6 +722,34 @@ def process_snapshot_binary_controls(audit, framework, refused):
             refused.append('actual R79 lacks original exit-stage observer')
         else:
             raise AssertionError('Actual R79 accepted without child exit diagnosis')
+    def desktop_inspect(data):
+        return audit.inspect_process_snapshot_provider(data, np.macho(data), np, symbol='_nio_desktop_exit_snapshot',
+            markers=(b'provider=real-xnu8796-original-exit-context', b'DESKROW:', b'DESKDESC:',
+                     b'own-saved-context-not-guaranteed-fault-PC'), row_words=128)
+    if desktop_inspect(fixture(desktop_exit=True))['row_words'] != 128:
+        raise AssertionError('Named-service exit positive binary control failed')
+    for label, options in (('weak desktop exit provider', {'weak': True}),
+                           ('tiny desktop exit provider', {'span': 4}),
+                           ('desktop exit outside core text', {'kernel_text': False}),
+                           ('desktop exit USB consumer absent', {'marker': False}),
+                           ('duplicated desktop exit provider', {'duplicate': True})):
+        try:
+            desktop_inspect(fixture(desktop_exit=True, **options))
+        except ValueError:
+            refused.append(label)
+        else:
+            raise AssertionError('Invalid desktop exit provider accepted: ' + label)
+    actual_r82 = DEVICE.parents[1] / 'out/cand82-local-5fd3f08f/kernel.macho'
+    if actual_r82.is_file():
+        data = actual_r82.read_bytes()
+        if hashlib.sha256(data).hexdigest() != 'b6ca9cc39db98e306afeb4291ce69fba1c412f49039cb25d47ad826a07226b16':
+            raise AssertionError('Recorded prior R82 input changed')
+        try:
+            desktop_inspect(data)
+        except ValueError:
+            refused.append('actual R82 lacks named desktop exit context')
+        else:
+            raise AssertionError('Actual R82 accepted without named desktop exit context')
 
 
 def execution_snapshot_binary_controls(audit, framework, refused):
@@ -977,9 +1007,21 @@ def process_snapshot_source_contract(source):
         if not re.search(r'\b' + field + r'\b', proc_header):
             raise AssertionError('Original8796 process field missing: ' + field)
     build_usb = (DEVICE / 'scripts/build-usb-debug.py').read_text()
-    if "('_nio_abort_snapshot', '_nio_exit_snapshot')" not in build_usb:
+    if "('_nio_abort_snapshot', '_nio_exit_snapshot', '_nio_desktop_exit_snapshot')" not in build_usb:
         raise AssertionError('Exit provider must be the unique real kern_exit.o')
+    if abort_patch.count('nio_record_desktop_exit(p, rv, exit_reason);') != 1:
+        raise AssertionError('Named desktop context must observe original exit entry exactly once')
+    desktop = abort_patch.split('+static uint64_t nio_desktop_exit_rows', 1)[1].split('+/* PID1 abort diagnostics:', 1)[0]
+    if ('p == current_proc()' not in desktop or 'current_thread()->machine.upcb' not in desktop or
+            'proc_uniqueid(p)' not in desktop):
+        raise AssertionError('Desktop context must identify the process instance and copy self-thread only')
+    for field in ('proc_uniqueid', 'current_proc'):
+        if field not in ((source / 'bsd/sys/proc.h').read_text() + proc_header):
+            raise AssertionError('Original8796 desktop identity API absent: ' + field)
+    if '#include <arm/thread.h>' not in abort_patch or 'nio_desktop_exit_snapshot' in (DEVICE / 'package/LinkStubs.c').read_text():
+        raise AssertionError('Desktop snapshot must compile actual ARM state, never a fallback')
     print(json.dumps({'actual_8796_snapshot_fields_checked': True, 'sysctl_eleven_real_sites_checked': True,
+                      'named_desktop_own_thread_and_uniqueid_only': True,
                       'original_exit19_sites_and7_call_pairs_checked': True,
                       'original_abort_and_kcdata_sites_checked': True, 'host_layout_not_used_for_kernel': True,
                       'full_core_compilation': 'required in the next macOS CI, not claimed from Windows',

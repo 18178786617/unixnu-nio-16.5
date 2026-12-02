@@ -582,7 +582,12 @@ diff --git a/bsd/kern/kern_newsysctl.c b/bsd/kern/kern_newsysctl.c
 diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
 --- a/bsd/kern/kern_exit.c
 +++ b/bsd/kern/kern_exit.c
-@@ -1328,3 +1328,179 @@
+@@ -75,3 +75,4 @@
+ #include <machine/reg.h>
+ #include <machine/psl.h>
++#include <arm/thread.h>
+ #include <stdatomic.h>
+@@ -1328,3 +1329,288 @@
 +/* Original early-process exit checkpoints, not an exit policy change.
 + * Eight PID-hashed slots may overwrite on collision; generations detect races.
 + * No allocations, locks, new user reads, task holds, or altered return values. */
@@ -656,6 +661,115 @@ diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
 +		}
 +	}
 +	return 0;
++}
++
++/* Named desktop failures: one latest process instance per fixed service slot.
++ * Original exit-entry reason and only the caller's own saved user registers.
++ * No user VM reads, blocking locks, allocation, signals or changed exit result.
++ * Saved registers are exit-entry context, not a guaranteed fault instruction. */
++static uint64_t nio_desktop_exit_rows[8][128];
++int nio_desktop_exit_snapshot(unsigned int, uint64_t *, unsigned int);
++
++static int
++nio_desktop_exit_slot(proc_t p)
++{
++	static const char *const names[8] = {"SpringBoard", "backboardd", "lsd", "securityd",
++	    "mobileassetd", "tccd", "keybagd", "tzinit"};
++	if (!p || p->p_ppid != 1 || proc_getpid(p) < 1) return -1;
++	for (unsigned int slot = 0; slot < 8; ++slot) {
++		unsigned int i = 0;
++		while (i < sizeof(p->p_name) && i < 31 && names[slot][i] && p->p_name[i] == names[slot][i]) ++i;
++		if (i < sizeof(p->p_name) && i < 31 && !names[slot][i] && !p->p_name[i]) return (int)slot;
++	}
++	return -1;
++}
++
++static void __attribute__((noinline))
++nio_record_desktop_exit(proc_t p, int rv, os_reason_t reason)
++{
++	int slot = nio_desktop_exit_slot(p);
++	if (slot < 0) return;
++	uint64_t *row = nio_desktop_exit_rows[slot];
++	uint64_t generation = __atomic_load_n(row, __ATOMIC_RELAXED);
++	if ((generation & 1) || !__atomic_compare_exchange_n(row, &generation, generation + 1,
++	    FALSE, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return;
++	for (unsigned int word = 1; word < 128; ++word) __atomic_store_n(row + word, 0, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 1, 1, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 2, (unsigned int)slot, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 3, (unsigned int)proc_getpid(p), __ATOMIC_RELAXED);
++	__atomic_store_n(row + 4, (unsigned int)p->p_ppid, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 5, proc_uniqueid(p), __ATOMIC_RELAXED);
++	__atomic_store_n(row + 6, thread_tid(current_thread()), __ATOMIC_RELAXED);
++	__atomic_store_n(row + 7, (uint64_t)(int64_t)rv, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 11, mach_absolute_time(), __ATOMIC_RELAXED);
++	if (p == current_proc()) {
++		__atomic_store_n(row + 27, 1, __ATOMIC_RELAXED);
++		arm_saved_state_t *saved = current_thread()->machine.upcb;
++		if (saved && is_saved_state64(saved)) {
++			__atomic_store_n(row + 12, 1, __ATOMIC_RELAXED);
++			__atomic_store_n(row + 13, get_saved_state_pc(saved), __ATOMIC_RELAXED);
++			__atomic_store_n(row + 14, get_saved_state_lr(saved), __ATOMIC_RELAXED);
++			__atomic_store_n(row + 15, get_saved_state_sp(saved), __ATOMIC_RELAXED);
++			__atomic_store_n(row + 16, get_saved_state_fp(saved), __ATOMIC_RELAXED);
++			__atomic_store_n(row + 17, get_saved_state_cpsr(saved), __ATOMIC_RELAXED);
++			__atomic_store_n(row + 18, get_saved_state_reg(saved, 16), __ATOMIC_RELAXED);
++			for (unsigned int i = 0; i < 4; ++i) __atomic_store_n(row + 19 + i, get_saved_state_reg(saved, i), __ATOMIC_RELAXED);
++		}
++	}
++	for (unsigned int word = 0; word < 4; ++word) {
++		uint64_t value = 0;
++		for (unsigned int byte = 0; byte < 8; ++byte) {
++			unsigned int i = word * 8 + byte;
++			if (i >= 31 || i >= sizeof(p->p_name)) break;
++			value |= (uint64_t)(unsigned char)p->p_name[i] << (byte * 8);
++		}
++		__atomic_store_n(row + 28 + word, value, __ATOMIC_RELAXED);
++	}
++	unsigned int status = 1;
++	if (reason) {
++		__atomic_store_n(row + 8, reason->osr_namespace, __ATOMIC_RELAXED);
++		__atomic_store_n(row + 9, reason->osr_code, __ATOMIC_RELAXED);
++		__atomic_store_n(row + 10, reason->osr_flags, __ATOMIC_RELAXED);
++		__atomic_store_n(row + 26, reason->osr_bufsize, __ATOMIC_RELAXED);
++		if (reason->osr_kcd_buf && reason->osr_bufsize && reason->osr_bufsize <= 8192) {
++			kcdata_iter_t begin = kcdata_iter(reason->osr_kcd_buf, reason->osr_bufsize);
++			status = 2;
++			if (kcdata_iter_valid(begin) && kcdata_iter_type(begin) == KCDATA_BUFFER_BEGIN_OS_REASON) {
++				status = 3;
++				kcdata_iter_t desc = kcdata_iter_find_type(begin, EXIT_REASON_USER_DESC);
++				if (kcdata_iter_valid(desc)) {
++					unsigned int length = kcdata_iter_size(desc), copied = 0;
++					const unsigned char *bytes = kcdata_iter_payload(desc);
++					while (copied < length && copied < 511 && bytes[copied]) ++copied;
++					for (unsigned int i = 0; i < copied; ++i) {
++						uint64_t value = __atomic_load_n(row + 32 + i / 8, __ATOMIC_RELAXED);
++						__atomic_store_n(row + 32 + i / 8, value | (uint64_t)bytes[i] << ((i % 8) * 8), __ATOMIC_RELAXED);
++					}
++					__atomic_store_n(row + 24, copied, __ATOMIC_RELAXED);
++					__atomic_store_n(row + 25, copied == 511 && length > copied && bytes[copied] != 0, __ATOMIC_RELAXED);
++				}
++			}
++		} else if (reason->osr_bufsize > 8192) status = 2;
++	}
++	__atomic_store_n(row + 23, status, __ATOMIC_RELAXED);
++	__atomic_store_n(row, generation + 2, __ATOMIC_RELEASE);
++}
++
++int
++nio_desktop_exit_snapshot(unsigned int slot, uint64_t *out, unsigned int count)
++{
++	if (slot >= 8 || !out || count != 128) return EINVAL;
++	for (unsigned int i = 0; i < count; ++i) out[i] = 0;
++	uint64_t *row = nio_desktop_exit_rows[slot];
++	for (unsigned int attempt = 0; attempt < 3; ++attempt) {
++		uint64_t generation = __atomic_load_n(row, __ATOMIC_ACQUIRE);
++		if (!generation) return ENOENT;
++		if (generation & 1) continue;
++		for (unsigned int i = 1; i < count; ++i) out[i] = __atomic_load_n(row + i, __ATOMIC_RELAXED);
++		__atomic_thread_fence(__ATOMIC_ACQUIRE);
++		if (generation == __atomic_load_n(row, __ATOMIC_ACQUIRE)) { out[0] = generation; return 0; }
++	}
++	return EBUSY;
 +}
 +
 +/* PID1 abort diagnostics: only the original, already-copied kernel kcdata.
@@ -768,10 +882,11 @@ diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
  	    payload, payload_size, reason_string, reason_flags | OS_REASON_FLAG_ABORT);
 +	if (!internal_flags) nio_record_abort(2, p, exit_reason, reason_namespace, reason_code, payload_size, reason_flags);
  
-@@ -1474,3 +1657,4 @@ exit_with_reason(proc_t p, int rv, int *retval, boolean_t thread_can_terminate, boolean_t perf_notify,
+@@ -1474,3 +1782,5 @@ exit_with_reason(proc_t p, int rv, int *retval, boolean_t thread_can_terminate, boolean_t perf_notify,
  	int error = 0;
  	bool proc_exiting = false;
 +	nio_record_exit(1, p, rv, 0, exit_reason);
++	nio_record_desktop_exit(p, rv, exit_reason);
  
 @@ -1523,3 +1707,5 @@ exit_with_reason(proc_t p, int rv, int *retval, boolean_t thread_can_terminate, boolean_t perf_notify,
  	proc_lock(p);

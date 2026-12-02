@@ -1008,7 +1008,7 @@ def exit_snapshot_controls(cc, target, zig):
     """Execute production exit writer/reader and the exact USB parser block."""
     patch = (DEVICE / 'patches/xnu-8796/nio-boot-state-observer.patch').read_text()
     section = patch.split('diff --git a/bsd/kern/kern_exit.c', 1)[1]
-    lo, hi = section.index('+static uint64_t nio_exit_rows'), section.index('+/* PID1 abort diagnostics:')
+    lo, hi = section.index('+static uint64_t nio_exit_rows'), section.index('+/* Named desktop failures:')
     actual = '\n'.join(line[1:] for line in section[lo:hi].splitlines() if line.startswith('+'))
     for token in ('copyin(', 'copyout(', 'copyinstr(', 'kalloc', 'lck_', 'task_hold', 'task_suspend',
                   'thread_resume(', 'thread_suspend(', 'vm_map_read', 'psignal_', 'panic('):
@@ -1078,7 +1078,7 @@ static int controls(void){
     flags=['-O2','-ffreestanding','-fno-stack-protector','-fno-sanitize=all','-Werror']
     execute(prefix+actual+suffix,'exit-core',cc,[*flags,'-std=gnu11'])
     lo=usb.index('    } else if (strEq(raw, "exit.state"))')
-    hi=usb.index('    } else if (strEq(raw, "abort.state"))',lo)
+    hi=usb.index('    } else if (strEq(raw, "desktop.exit"))',lo)
     consumer = r'''#include <stdint.h>
 #include <stddef.h>
 static unsigned mode,calls,allocated,frees,rows,maps;static uint64_t storage[200];
@@ -1168,6 +1168,151 @@ static int controls(){Session s;for(mode=0;mode<4;++mode){calls=rows=0;command(s
     return {'actual_RAM_Data_USB_modes':4,'counter_values_from_real_provider':True,'runtime_verified':False}
 
 
+def desktop_exit_controls(cc, target, zig):
+    """Execute the actual named-service kernel writer and bounded USB consumer."""
+    patch = (DEVICE / 'patches/xnu-8796/nio-boot-state-observer.patch').read_text()
+    lo, hi = patch.index('+static uint64_t nio_desktop_exit_rows'), patch.index('+/* PID1 abort diagnostics:')
+    actual = '\n'.join(line[1:] for line in patch[lo:hi].splitlines() if line.startswith('+'))
+    for token in ('copyin(', 'copyout(', 'copyinstr(', 'kalloc', 'lck_', 'task_hold', 'task_suspend',
+                  'thread_suspend(', 'thread_resume(', 'psignal_', 'vm_map_read', 'panic('):
+        if token in actual:
+            raise AssertionError('Desktop exit observation changed behavior: ' + token)
+    usb = (DEVICE / 'package/UsbDebugCdc.cpp').read_text()
+    if ('int nio_desktop_exit_snapshot(unsigned int, uint64_t *, unsigned int);' not in usb or
+            re.search(r'nio_desktop_exit_snapshot[^\n]*weak', usb) or
+            'nio_desktop_exit_snapshot' in (DEVICE / 'package/LinkStubs.c').read_text()):
+        raise AssertionError('Desktop exit context requires the real strong kern_exit.o provider')
+    prefix = r'''#include <stdint.h>
+#include <stddef.h>
+#define EINVAL 22
+#define ENOENT 2
+#define EBUSY 16
+#define FALSE 0
+#define KCDATA_BUFFER_BEGIN_OS_REASON 0x53a20900U
+#define EXIT_REASON_USER_DESC 0x1002U
+typedef struct {unsigned valid;uint64_t pc,lr,sp,fp,cpsr,x[17];} arm_saved_state_t;
+struct process {int pid,p_ppid;uint64_t unique;char p_name[32];};typedef struct process*proc_t;
+static proc_t active_process;
+static struct {struct {arm_saved_state_t*upcb;} machine;} active_thread;
+static int proc_getpid(proc_t p){return p->pid;}
+static uint64_t proc_uniqueid(proc_t p){return p->unique;}
+static proc_t current_proc(void){return active_process;}
+#define current_thread() (&active_thread)
+static uint64_t thread_tid(void*p){(void)p;return 1309;}
+static uint64_t mach_absolute_time(void){return 2829395940ULL;}
+#define is_saved_state64(p) ((p)->valid)
+#define get_saved_state_pc(p) ((p)->pc)
+#define get_saved_state_lr(p) ((p)->lr)
+#define get_saved_state_sp(p) ((p)->sp)
+#define get_saved_state_fp(p) ((p)->fp)
+#define get_saved_state_cpsr(p) ((p)->cpsr)
+#define get_saved_state_reg(p,i) ((p)->x[i])
+struct item {unsigned valid,type,size;const unsigned char*data;};struct kcbuf {struct item begin,desc;};
+typedef const struct item*kcdata_iter_t;
+static kcdata_iter_t kcdata_iter(void*p,unsigned n){(void)n;return &((struct kcbuf*)p)->begin;}
+static int kcdata_iter_valid(kcdata_iter_t p){return p && p->valid;}
+static unsigned kcdata_iter_type(kcdata_iter_t p){return p->type;}
+static unsigned kcdata_iter_size(kcdata_iter_t p){return p->size;}
+static const void*kcdata_iter_payload(kcdata_iter_t p){return p->data;}
+static kcdata_iter_t kcdata_iter_find_type(kcdata_iter_t p,unsigned t){(void)t;return &((const struct kcbuf*)p)->desc;}
+struct reason {uint32_t osr_namespace;uint64_t osr_code,osr_flags;void*osr_kcd_buf;unsigned osr_bufsize;};typedef struct reason*os_reason_t;
+'''
+    suffix = r'''
+static int controls(void){
+ uint64_t out[130];for(unsigned i=0;i<130;++i)out[i]=0xface;
+ if(nio_desktop_exit_snapshot(0,out+1,128)!=ENOENT || out[0]!=0xface || out[129]!=0xface)return 1;
+ struct process spring={183,1,123,"SpringBoard"},other={17,1,124,"Other"};active_process=&spring;
+ nio_record_desktop_exit(0,0,0);nio_record_desktop_exit(&other,0,0);
+ other.pid=0;nio_record_desktop_exit(&other,0,0);other=spring;other.p_ppid=2;nio_record_desktop_exit(&other,0,0);
+ if(nio_desktop_exit_rows[0][0])return 2;
+ arm_saved_state_t regs={0};regs.valid=1;regs.pc=0x1d9001000;regs.lr=0x1e9003000;regs.sp=0x16f100000;regs.fp=regs.sp+32;regs.cpsr=0x60000000;regs.x[16]=0xabc;
+ for(unsigned i=0;i<4;++i)regs.x[i]=100+i;active_thread.machine.upcb=&regs;
+ const unsigned char text[]="actual framework failed\n\\end";
+ struct kcbuf b={{1,KCDATA_BUFFER_BEGIN_OS_REASON,0,0},{1,EXIT_REASON_USER_DESC,sizeof(text),text}};
+ struct reason reason={25,5,0x246,&b,128};
+ nio_record_desktop_exit(&spring,5,&reason);
+ if(nio_desktop_exit_snapshot(0,out+1,128))return 3;uint64_t*r=out+1;
+ if(r[0]!=2 || r[1]!=1 || r[2] || r[3]!=183 || r[4]!=1 || r[5]!=123 || r[6]!=1309 || r[7]!=5 || r[8]!=25 || r[9]!=5 || r[10]!=0x246 || r[11]!=2829395940ULL || r[12]!=1 || r[13]!=regs.pc || r[14]!=regs.lr || r[15]!=regs.sp || r[16]!=regs.fp || r[17]!=regs.cpsr || r[18]!=0xabc || r[19]!=100 || r[20]!=101 || r[21]!=102 || r[22]!=103 || r[23]!=3 || r[24]!=sizeof(text)-1 || r[25] || r[26]!=128 || r[27]!=1)return 4;
+ for(unsigned i=0;i<sizeof(text)-1;++i)if(((r[32+i/8]>>((i%8)*8))&255)!=text[i])return 5;
+ spring.pid=2183;spring.unique=999;nio_record_desktop_exit(&spring,5,0);
+ if(nio_desktop_exit_snapshot(0,out+1,128) || r[3]!=2183 || r[5]!=999 || r[8] || r[24] || r[32])return 6;
+ active_process=&other;nio_record_desktop_exit(&spring,5,0);
+ if(nio_desktop_exit_snapshot(0,out+1,128) || r[12] || r[13] || r[27])return 7;
+ active_process=&spring;active_thread.machine.upcb=0;nio_record_desktop_exit(&spring,5,0);
+ if(nio_desktop_exit_snapshot(0,out+1,128) || r[12] || r[13] || r[27]!=1)return 8;
+ active_thread.machine.upcb=&regs;regs.valid=0;nio_record_desktop_exit(&spring,5,0);
+ if(nio_desktop_exit_snapshot(0,out+1,128) || r[12])return 9;regs.valid=1;
+ unsigned char longtext[600];for(unsigned i=0;i<600;++i)longtext[i]='a';b.desc.data=longtext;b.desc.size=600;
+ nio_record_desktop_exit(&spring,5,&reason);if(nio_desktop_exit_snapshot(0,out+1,128) || r[24]!=511 || r[25]!=1)return 10;
+ longtext[511]=0;nio_record_desktop_exit(&spring,5,&reason);if(nio_desktop_exit_snapshot(0,out+1,128) || r[25])return 11;
+ b.desc.valid=0;nio_record_desktop_exit(&spring,5,&reason);if(nio_desktop_exit_snapshot(0,out+1,128) || r[24] || r[32] || r[23]!=3)return 12;
+ b.begin.valid=0;nio_record_desktop_exit(&spring,5,&reason);if(nio_desktop_exit_snapshot(0,out+1,128) || r[23]!=2)return 13;
+ reason.osr_bufsize=8193;nio_record_desktop_exit(&spring,5,&reason);if(nio_desktop_exit_snapshot(0,out+1,128) || r[23]!=2)return 14;
+ reason.osr_bufsize=0;nio_record_desktop_exit(&spring,5,&reason);if(nio_desktop_exit_snapshot(0,out+1,128) || r[23]!=1)return 15;
+ static const char*names[8]={"SpringBoard","backboardd","lsd","securityd","mobileassetd","tccd","keybagd","tzinit"};
+ for(unsigned slot=0;slot<8;++slot){for(unsigned i=0;i<32;++i)spring.p_name[i]=0;unsigned k=0;while(names[slot][k]){spring.p_name[k]=names[slot][k];++k;}nio_record_desktop_exit(&spring,5,0);if(nio_desktop_exit_snapshot(slot,out+1,128) || r[2]!=slot || r[3]!=2183)return 16;}
+ for(unsigned i=0;i<32;++i)spring.p_name[i]='Z';if(nio_desktop_exit_slot(&spring)!=-1)return 17;
+ for(unsigned i=0;i<32;++i)spring.p_name[i]=0;for(unsigned i=0;names[0][i];++i)spring.p_name[i]=names[0][i];
+ uint64_t before=nio_desktop_exit_rows[0][0],old_pid=nio_desktop_exit_rows[0][3];nio_desktop_exit_rows[0][0]=before+1;
+ spring.pid=999;nio_record_desktop_exit(&spring,6,0);
+ if(nio_desktop_exit_rows[0][0]!=before+1 || nio_desktop_exit_rows[0][3]!=old_pid || nio_desktop_exit_snapshot(0,out+1,128)!=EBUSY)return 18;
+ nio_desktop_exit_rows[0][0]=before;
+ for(unsigned i=0;i<130;++i)out[i]=0xface;
+ if(nio_desktop_exit_snapshot(8,out+1,128)!=EINVAL || nio_desktop_exit_snapshot(0,0,128)!=EINVAL || nio_desktop_exit_snapshot(0,out+1,127)!=EINVAL || nio_desktop_exit_snapshot(0,out+1,129)!=EINVAL)return 19;
+ for(unsigned i=0;i<130;++i)if(out[i]!=0xface)return 20;
+ return 0;
+}
+'''
+    def execute(text, stem, compiler, flags, cpp=False):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);src=root/(stem+('.cpp' if cpp else '.c'));obj=root/(stem+'.o')
+            src.write_text(text+'\n__attribute__((used)) int test(void){return controls();}\n')
+            run([*compiler,*target,*flags,'-c',src,'-o',obj]);check_arm64(obj)
+            if sys.platform=='win32':
+                dll=root/(stem+'.dll');src.write_text(text+('\nextern "C" ' if cpp else '\n')+'__declspec(dllexport) int test(void){return controls();}\n')
+                run([*compiler,'-target','x86_64-windows-gnu',*flags,'-c',src,'-o',obj])
+                run([str(zig),'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),obj])
+                lib=ctypes.CDLL(str(dll));value=lib.test();ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+                if value:raise AssertionError(stem+' actual-source control failed: '+str(value))
+            else:
+                exe=root/stem;src.write_text(text+'\nint main(void){return controls();}\n')
+                run([*compiler,*flags,'-fhosted',src,'-o',exe]);run([exe])
+    flags=['-O2','-ffreestanding','-fno-stack-protector','-fno-sanitize=all','-Werror']
+    execute(prefix+actual+suffix,'desktop-exit-core',cc,[*flags,'-std=gnu11'])
+    lo=usb.index('    } else if (strEq(raw, "desktop.exit"))')
+    hi=usb.index('    } else if (strEq(raw, "abort.state"))',lo)
+    consumer = r'''#include <stdint.h>
+#include <stddef.h>
+static unsigned mode,calls,allocated,frees,descs;static uint64_t storage[128];static char output[8192];static unsigned used;
+static bool strEq(const char*a,const char*b){while(*a && *a==*b){++a;++b;}return *a==*b;}
+static void*IOMallocZero(size_t n){++allocated;if(mode==14 || n!=sizeof(storage))return nullptr;return storage;}
+static void IOFree(void*p,size_t n){if(p==storage && n==sizeof(storage))++frees;}
+struct Reply{void writeStr(const char*p){while(*p && used+1<sizeof(output))output[used++]=*p++;output[used]=0;}};struct Session{Reply reply;};
+__attribute__((format(printf,3,4))) static int snprintf(char*out,size_t n,const char*fmt,...){
+ if(n)*out=0;if(strEq(fmt,"[usb] DESKDESC: slot=%u name=%s "))++descs;
+ if(strEq(fmt,"\\x%02x")){__builtin_va_list ap;__builtin_va_start(ap,fmt);unsigned ch=__builtin_va_arg(ap,unsigned);__builtin_va_end(ap);const char*h="0123456789abcdef";if(n>=5){out[0]=92;out[1]='x';out[2]=h[(ch>>4)&15];out[3]=h[ch&15];out[4]=0;}}
+ return 0;
+}
+extern "C" int nio_desktop_exit_snapshot(unsigned slot,uint64_t*r,unsigned count){
+ ++calls;for(unsigned i=0;i<count;++i)r[i]=0;if(count!=128 || slot>=8)return 22;if(slot || mode==1)return 2;
+ r[0]=mode==2?3:2;r[1]=mode==3?2:1;r[2]=mode==4?1:0;r[3]=mode==5?0:mode==6?0x80000000ULL:183;r[4]=mode==7?2:1;
+ r[12]=mode==8?2:mode==15?1:0;r[23]=mode==9?4:3;r[24]=mode==10?512:3;r[25]=mode==11?2:0;r[27]=mode==12?2:0;
+ const char*name=mode==13?"Wrong":"SpringBoard";for(unsigned i=0;name[i];++i)r[28+i/8]|=(uint64_t)(unsigned char)name[i]<<((i%8)*8);
+ r[32]='A'|(uint64_t(10)<<8)|(uint64_t(92)<<16);return 0;
+}
+static void command(Session&s,const char*raw){char buf[512];if(false){
+''' + usb[lo:hi] + r'''} }
+static bool contains(const char*s){for(unsigned i=0;i<used;++i){unsigned j=0;while(s[j] && output[i+j] && s[j]==output[i+j])++j;if(!s[j])return true;}return false;}
+static int controls(){Session s;for(mode=0;mode<16;++mode){calls=allocated=frees=used=descs=0;command(s,"desktop.exit");if(allocated!=1 || calls!=(mode==14?0U:8U) || frees!=(mode==14?0U:1U))return 30+mode;if(mode==0){if(descs!=1 || !contains("A\\x0a\\x5c"))return 50;}else if(descs)return 60+mode;}return 0;}
+'''
+    cxx=[*cc[:-1],'c++'] if cc[-1] in ('cc','clang') else [*cc]
+    execute(consumer,'desktop-exit-usb',cxx,[*flags,'-std=c++17','-Wformat'],cpp=True)
+    return {'actual_core_arm64_and_host_executed': True, 'core_controls': 20, 'USB_modes': 16,
+            'fixed_named_slots': 8, 'description_cap': 511, 'original_reason_only': True,
+            'foreign_task_saved_state_refused': True, 'PID_reuse_uniqueid_retained': True,
+            'original_signal_and_exit_unchanged': True, 'runtime_verified': False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--zig', type=Path, help='Existing Zig compiler for local Windows checks')
@@ -1195,6 +1340,7 @@ def main():
     sysctl_controls = sysctl_snapshot_controls(cc, target, args.zig)
     abort_controls = abort_snapshot_controls(cc, target, args.zig)
     exit_controls = exit_snapshot_controls(cc, target, args.zig)
+    desktop_controls = desktop_exit_controls(cc, target, args.zig)
     cache_controls = cache_usb_controls(cc, target, args.zig)
     ramdata_controls = ramdata_usb_controls(cc, target, args.zig)
     records = [('_external', 0x0f), ('_private', 0x1e), ('_static', 0x0e),
@@ -1476,6 +1622,7 @@ char *strstr(const char *s, const char *needle) {
                       'sysctl_snapshot_controls': sysctl_controls,
                       'abort_snapshot_controls': abort_controls,
                       'exit_snapshot_controls': exit_controls,
+                      'desktop_exit_context_controls': desktop_controls,
                       'cache_usb_controls': cache_controls,
                       'ramdata_usb_controls': ramdata_controls,
                       'runtime_usb_verified': False}, indent=2))
