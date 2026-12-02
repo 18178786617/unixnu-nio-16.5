@@ -442,9 +442,9 @@ static unsigned mode, proc_refs, task_refs, task_locks, sched_locks, irq, errors
 static int thread_lck_grp;
 static void continuation(void) {}
 static void bzero(void *p, size_t n) { unsigned char *b=p; while(n--) *b++=0; }
-static proc_t proc_find(int pid) { if(pid!=1 || mode==1) return NULL; ++proc_refs; return &process; }
-static task_t proc_task(proc_t p) { return mode==2 ? NULL : p->task; }
-static void proc_rele(proc_t p) { if(!p || !proc_refs) ++errors; else --proc_refs; }
+static void *proc_find(int pid) { if(pid!=1 || mode==1) return NULL; ++proc_refs; return &process; }
+static task_t proc_task(void *p) { return mode==2 ? NULL : ((proc_t)p)->task; }
+static int proc_rele(void *p) { if(!p || !proc_refs) ++errors; else --proc_refs; return 0; }
 static void task_reference(task_t t) { if(!t || !proc_refs) ++errors; ++task_refs; }
 static void task_deallocate(task_t t) { if(!t || !task_refs || task_locks || sched_locks || irq) ++errors; else --task_refs; }
 static int task_lock_try(task_t t) { if(mode==3) return 0; if(!t || task_locks || !task_refs) ++errors; ++task_locks; return 1; }

@@ -640,6 +640,99 @@ def process_snapshot_binary_controls(audit, framework, refused):
             raise AssertionError('Invalid process provider was accepted: ' + label)
 
 
+def process_snapshot_boundary_controls(source, refused):
+    """Compile original opaque Mach declarations and reproduce four R63 clashes.
+
+    Every tested typedef/prototype below is extracted from immutable8796 files;
+    no replacement task/proc layout or BSD-header suppression is introduced.
+    These are declaration tests, not a claim to compile the entire core on Win.
+    """
+    import re
+    def actual(relative, pattern):
+        text = (source / relative).read_text()
+        match = re.search(pattern, text, re.M)
+        if match is None:
+            raise AssertionError('Actual8796 boundary declaration absent: ' + relative)
+        return match[0]
+
+    patch = (DEVICE / 'patches/xnu-8796/nio-boot-state-observer.patch').read_text()
+    prelude = patch.split('diff --git a/osfmk/kern/bsd_kern.c', 1)[1]
+    if any(line.startswith('+#include <' + header + '>') for line in prelude.splitlines()
+           for header in ('sys/proc.h', 'libkern/libkern.h')):
+        raise AssertionError('R63 Mach diagnostic must not include incompatible BSD proc/libkern headers')
+    imports = [actual('osfmk/corpses/corpse.c', r'^extern void \*proc_find\(int pid\);'),
+               actual('osfmk/kern/task_ident.c', r'^extern int proc_rele\(void\* p\);'),
+               actual('osfmk/kern/task_ident.c', r'^extern task_t proc_task\(void\* p\);')]
+    norm = lambda text: re.sub(r'\s+', '', text)
+    for declaration in imports:
+        if norm('+' + declaration) not in norm(prelude):
+            raise AssertionError('Snapshot deviates from original8796 opaque process ABI: ' + declaration)
+    if '+\tvoid *process = proc_find((int)pid);' not in prelude or '+\tbzero(' in prelude:
+        raise AssertionError('Process snapshot gained BSD type/library dependencies')
+    task_type = actual('osfmk/mach/mach_types.h', r'^typedef struct task\s+\*task_t[^;]*;')
+    proc_type = actual('bsd/sys/kernel_types.h', r'^typedef struct proc \* proc_t;')
+    mach_pid = actual('osfmk/kern/bsd_kern.c', r'^extern int proc_pidversion\(void \*p\);')
+    mach_cd = actual('osfmk/kern/bsd_kern.c', r'^extern int proc_getcdhash\(void \*p, char \*cdhash\);')
+    text = '\n'.join([task_type, *imports, mach_pid, mach_cd])
+    text += '\ntask_t actual_process_task(int pid) { void *p = proc_find(pid); task_t t = proc_task(p); proc_rele(p); return t; }\n'
+    if sys.platform == 'win32':
+        zig = DEVICE.parents[1] / 'toolchain/zig/ziglang/zig.exe'
+        compiler = [str(zig), 'cc', '-target', 'aarch64-ios']
+    else:
+        sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
+        compiler = ['xcrun', '--sdk', 'iphoneos', 'clang', '-target', 'arm64-apple-ios17.0', '-isysroot', sdk]
+    clashes = [
+        ('R63 real Mach/BSD daddr_t clash',
+         '#include <stdint.h>\n' + actual('osfmk/libsa/types.h', r'^typedef unsigned int\s+daddr_t;') + '\n' +
+         actual('bsd/sys/types.h', r'^typedef int32_t\s+daddr_t;'), 'daddr_t'),
+        ('R63 real Mach/BSD clock_t clash',
+         actual('osfmk/kern/kern_types.h', r'^typedef\s+struct clock\s+\*clock_t;') + '\n' +
+         actual('bsd/arm/_types.h', r'^typedef unsigned long\s+__darwin_clock_t;') + '\n' +
+         actual('bsd/sys/_types/_clock_t.h', r'^typedef __darwin_clock_t\s+clock_t;'), 'clock_t'),
+        ('R63 real Mach/BSD proc_pidversion clash',
+         proc_type + '\n' + mach_pid + '\n' + actual('bsd/sys/proc.h', r'^extern int proc_pidversion\(proc_t\);'), 'proc_pidversion'),
+        ('R63 real Mach/BSD proc_getcdhash clash',
+         proc_type + '\n' + mach_cd + '\n' + actual('bsd/sys/proc.h', r'^extern int proc_getcdhash\(proc_t, unsigned char \*\);'), 'proc_getcdhash'),
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        path, obj = Path(td) / 'actual-opaque-boundary.c', Path(td) / 'actual-opaque-boundary.o'
+        command = [*compiler, '-ffreestanding', '-std=gnu11', '-Werror', '-c', str(path), '-o', str(obj)]
+        path.write_text(text)
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode:
+            raise AssertionError('Original8796 opaque boundary compile failed: ' + result.stderr)
+        data = obj.read_bytes()
+        if struct.unpack_from('<4I', data) != (0xfeedfacf, 0x100000c, 0, 1):
+            raise AssertionError('Opaque boundary test did not compile actual ARM64')
+        offset, table = 32, None
+        for _ in range(struct.unpack_from('<I', data, 16)[0]):
+            kind, length = struct.unpack_from('<II', data, offset)
+            if kind == 2:
+                table = struct.unpack_from('<4I', data, offset + 8)
+            offset += length
+        if table is None:
+            raise AssertionError('Opaque boundary object missing symbol table')
+        start, count, strings, size = table
+        undefined = set()
+        for index in range(count):
+            key, kind, section, _, value = struct.unpack_from('<IBBHQ', data, start + index * 16)
+            if kind == 1 and section == 0 and value == 0:
+                end = data.find(b'\0', strings + key, strings + size)
+                undefined.add(data[strings + key:end].decode())
+        if undefined != {'_proc_find', '_proc_task', '_proc_rele'}:
+            raise AssertionError('Opaque process ABI changed real kernel imports: ' + repr(undefined))
+        for label, bad, token in clashes:
+            path.write_text(bad)
+            result = subprocess.run(command, capture_output=True, text=True)
+            if result.returncode == 0 or token not in result.stderr or not any(
+                    word in result.stderr for word in ('conflicting types', 'typedef redefinition')):
+                raise AssertionError('Actual R63 declaration clash was not reproduced: ' + label + '\n' + result.stderr)
+            refused.append(label)
+    print(json.dumps({'actual_8796_opaque_boundary_compiled_arm64': True,
+                      'actual_core_imports': sorted(undefined), 'r63_actual_declaration_clashes_reproduced': 4,
+                      'full_core_compilation': 'requires next macOS CI', 'runtime_verified': False}))
+
+
 def process_snapshot_source_contract(source):
     """Check actual8796 fields, never promote the host API doubles to a kernel ABI."""
     import re
@@ -728,6 +821,7 @@ def main():
         raise AssertionError('Real immutable XNU source required for VM header linkage regression')
     page_geometry_linkage_controls(Path(report['source']['path']), refused)
     process_snapshot_source_contract(Path(report['source']['path']))
+    process_snapshot_boundary_controls(Path(report['source']['path']), refused)
     for name, mutate in controls:
         candidate, test_switches = copy.deepcopy(config), copy.deepcopy(switches)
         mutate(candidate, test_switches)

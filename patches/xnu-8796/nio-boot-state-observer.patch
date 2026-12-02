@@ -185,17 +185,21 @@ diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
 diff --git a/osfmk/kern/bsd_kern.c b/osfmk/kern/bsd_kern.c
 --- a/osfmk/kern/bsd_kern.c
 +++ b/osfmk/kern/bsd_kern.c
-@@ -46,6 +46,9 @@
+@@ -46,6 +46,13 @@
  #include <sys/signal.h>
  #include <sys/errno.h>
  #include <sys/proc_require.h>
-+#include <sys/proc.h>
 +#include <arm/thread.h>
-+#include <libkern/libkern.h>
++
++/* Match the opaque process ABI used by original8796 corpse.c/task_ident.c.
++ * Importing BSD proc/libkern headers here conflicts with Mach's own types. */
++extern void *proc_find(int pid);
++extern int proc_rele(void *p);
++extern task_t proc_task(void *p);
  
  #if MONOTONIC
  #include <kern/monotonic.h>
-@@ -1115,6 +1118,98 @@
+@@ -1115,6 +1122,100 @@
  	return err;
  }
  
@@ -213,10 +217,12 @@ diff --git a/osfmk/kern/bsd_kern.c b/osfmk/kern/bsd_kern.c
 +	    pid == 0 || pid > 2048) {
 +		return EINVAL;
 +	}
-+	bzero(out, count * sizeof(*out));
++	for (unsigned int word = 0; word < count; ++word) {
++		out[word] = 0;
++	}
 +	out[0] = 1;
 +	out[7] = pid;
-+	proc_t process = proc_find((int)pid);
++	void *process = proc_find((int)pid);
 +	if (!process) {
 +		return ESRCH;
 +	}
