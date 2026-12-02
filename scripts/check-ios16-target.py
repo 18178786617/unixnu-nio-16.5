@@ -509,6 +509,97 @@ def inspect_trust_cache_startup(data, image, np):
             'runtime_verified': False}
 
 
+def inspect_native_vm_geometry(data, image, np):
+    """Verify real arm_init stores, not a patch name or linked-only constant.
+
+    R59's arm_init unconditionally includes apple_arm64_common.h. That header
+    defines APPLE_ARM64_ARCH_FAMILY even for BCM2837, defeating the old guard
+    and selecting16K above1GiB while native user maps are4K. Reject that binary
+    without removing the real pmap PTE-group alignment checks.
+    """
+    table = next(offset for command, offset, _ in image['commands'] if command == 2)
+    symoff, count, stroff, strsize = struct.unpack_from('<4I', data, table + 8)
+    require(symoff + count * 16 <= len(data) and stroff + strsize <= len(data),
+            'VM geometry symbols outside candidate')
+    symbols, entries = {}, []
+    for index in range(count):
+        key, kind, section, _, address = struct.unpack_from('<IBBHQ', data, symoff + index * 16)
+        if kind & 0xe0 or kind & 0x0e != 0x0e or not address:
+            continue
+        require(key < strsize, 'VM geometry symbol name outside table')
+        end = data.find(b'\0', stroff + key, stroff + strsize)
+        require(end >= 0, 'Unterminated VM geometry symbol')
+        name = data[stroff + key:end].decode()
+        symbols.setdefault(name, set()).add((address, section))
+        entries.append((address, section))
+    names = ('_arm_init', '_PAGE_SHIFT_CONST', '_page_shift_user32')
+    for name in names:
+        require(len(symbols.get(name, ())) == 1, 'VM geometry real definition absent/ambiguous: ' + name)
+    resolved = {name: next(iter(symbols[name])) for name in names}
+    begin, section = resolved['_arm_init']
+    bounds = [address for address, sect in entries if sect == section and address > begin]
+    require(bool(bounds), 'VM geometry arm_init has no function bound')
+    end = min(bounds)
+    require(0 < end - begin <= 0x6000 and (end - begin) % 4 == 0, 'Invalid arm_init bounds')
+    text = next(segment for segment in image['segments'] if segment['name'] == '__TEXT_EXEC')
+    require(text['initprot'] & 4 and text['va'] <= begin < end <= text['va'] + text['filesize'],
+            'VM geometry arm_init is not backed executable text')
+    at = np.backed_offset(image['segments'], begin, end - begin, len(data))
+    targets = {resolved[name][0]: name for name in names[1:]}
+    stores = {name: [] for name in names[1:]}
+    registers = {}
+    mask = (1 << 64) - 1
+    for offset in range(0, end - begin, 4):
+        pc = begin + offset
+        word = struct.unpack_from('<I', data, at + offset)[0]
+        rd, rn = word & 31, (word >> 5) & 31
+        if word & 0x9f000000 == 0x90000000:  # ADRP
+            immediate = ((word >> 29) & 3) | (((word >> 5) & 0x7ffff) << 2)
+            if immediate & (1 << 20):
+                immediate -= 1 << 21
+            registers[rd] = (pc & ~4095) + (immediate << 12)
+        elif word & 0xffc00000 == 0x91000000:  # ADD Xd,Xn,#imm
+            value = registers.get(rn)
+            registers.pop(rd, None)
+            if value is not None and not word & (1 << 22):
+                registers[rd] = (value + ((word >> 10) & 0xfff)) & mask
+        elif word & 0x7f800000 == 0x52800000:  # MOVZ W/X
+            registers[rd] = ((word >> 5) & 0xffff) << (((word >> 21) & 3) * 16)
+        elif word & 0x7f800000 == 0x72800000:  # MOVK W/X
+            old = registers.get(rd)
+            registers.pop(rd, None)
+            if old is not None:
+                shift = ((word >> 21) & 3) * 16
+                registers[rd] = (old & ~(0xffff << shift)) | (((word >> 5) & 0xffff) << shift)
+        elif word & 0xffe0ffe0 in (0xaa0003e0, 0x2a0003e0):  # MOV X/W register
+            value = registers.get((word >> 16) & 31)
+            registers.pop(rd, None)
+            if value is not None:
+                registers[rd] = value & (mask if word >> 31 else 0xffffffff)
+        elif word & 0xffc00000 == 0xb9000000:  # STR Wt,[Xn,#imm]
+            base = registers.get(rn)
+            address = None if base is None else base + ((word >> 10) & 0xfff) * 4
+            if address in targets:
+                value = registers.get(rd)
+                require(value == 12, 'R59 native4K arm_init must directly store page shift12: ' + targets[address])
+                stores[targets[address]].append(pc)
+        elif word & 0xfc000000 == 0x94000000 or word & 0xfffffc1f == 0xd63f0000:
+            for register in range(19):
+                registers.pop(register, None)
+        elif (word & 0x7c000000 == 0x14000000 or word & 0xff000010 == 0x54000000 or
+              word & 0x7e000000 in (0x34000000, 0x36000000)):
+            registers.clear()
+        else:
+            # Unknown register producers (notably R59 CSEL12/14) can never be
+            # promoted to a proven constant or an address. Fail closed at STR.
+            registers.pop(rd, None)
+    for name, sites in stores.items():
+        require(len(sites) == 1, 'arm_init must initialize native4K geometry exactly once: ' + name)
+    return {'mode': 'actual-arm64-arm_init-stores', 'native_page_shift': 12,
+            'user32_page_shift': 12, 'stores': {name: hex(sites[0]) for name, sites in stores.items()},
+            'alignment_check_bypassed': False, 'runtime_verified': False}
+
+
 def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
     data = path.read_bytes()
     require(struct.unpack_from('<4I', data) == (0xfeedfacf, 0x100000c, 0, 2), 'Candidate is not arm64 MH_EXECUTE')
@@ -530,8 +621,9 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             require(name in symbols, 'USB candidate missing linked symbol: ' + name)
         for marker in (b'NIOUSB InitIOKit hook', b'NIOUSB probe enable=', b'j716f-usb', b'J716FDBG01'):
             require(marker in data, 'USB candidate missing code/descriptor: ' + marker.decode())
-    matching_report, storage_report, trust_report, security_report = None, None, None, None
+    matching_report, storage_report, trust_report, security_report, vm_report = None, None, None, None, None
     if require_ufs:
+        vm_report = inspect_native_vm_geometry(data, image, np)
         security_report = inspect_security_registration(data, image, np)
         trust_report = inspect_trust_cache_startup(data, image, np)
         matching_report = inspect_ufs_matching(data, image, symbols, np)
@@ -540,7 +632,7 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
         for name in ('_native_ufs_probe_calls', '_native_ufs_root_step', '_native_ufs_store_read',
                      '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService',
                      '_nio_security_stage', '_nio_security_img4_version', '_nio_security_amfi_version',
-                     '_nio_security_owner_mode'):
+                     '_nio_security_owner_mode', '_PAGE_SHIFT_CONST', '_page_shift_user32'):
             require(name in symbols, 'UFS candidate missing linked symbol: ' + name)
         for marker in (b'NATIVE_UFS', b'NativeUfs: published',
                        UFS_OS_UUID.encode(), UFS_SYSTEMOS_UUID.encode(), b'native-ufs-root'):
@@ -561,7 +653,8 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             'sparse_prelink_marker': 1, 'usb_linkage_checked': require_usb,
             'ufs_linkage_checked': require_ufs, 'ufs_matching': matching_report,
             'storage_class_identity': storage_report, 'trust_cache_startup': trust_report,
-            'security_registration': security_report, 'runtime_qualified': False}
+            'security_registration': security_report, 'native_vm_geometry': vm_report,
+            'runtime_qualified': False}
 
 
 def main(argv=None):

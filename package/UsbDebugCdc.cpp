@@ -33,6 +33,8 @@ extern volatile unsigned int nio_boot_stage, nio_boot_startup_phase;
 extern volatile unsigned int nio_trust_cache_stage;
 extern volatile unsigned int nio_security_stage, nio_security_img4_version, nio_security_amfi_version;
 extern volatile unsigned int nio_security_owner_mode;
+extern int PAGE_SHIFT_CONST;
+extern unsigned int page_shift_user32;
 extern volatile unsigned long long nio_boot_startup_function;
 extern volatile unsigned int nio_match_probe_enter, nio_match_probe_return;
 extern volatile unsigned int nio_match_start_enter, nio_match_start_return;
@@ -841,6 +843,9 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         s.reply.writeStr(buf);
         snprintf(buf, sizeof(buf), "[usb] SECURITY: stage=%u img4_version=%u amfi_trustcache_version=%u owner_mode=%u provider=original20F66 (1=img4-enter 2=img4-registered 3=amfi-enter 4=amfi-registered)\r\n",
                  nio_security_stage, nio_security_img4_version, nio_security_amfi_version, nio_security_owner_mode);
+        s.reply.writeStr(buf);
+        snprintf(buf, sizeof(buf), "[usb] PAGEGEOM: vm_shift=%d user32_shift=%u required=12 provider=real-xnu8796\r\n",
+                 PAGE_SHIFT_CONST, page_shift_user32);
         s.reply.writeStr(buf);
         snprintf(buf, sizeof(buf),
                  "[usb] MATCHSTATE: probe_enter=%u probe_return=%u last_probe=%s start_enter=%u start_return=%u last_start=%s sample=racy\r\n",

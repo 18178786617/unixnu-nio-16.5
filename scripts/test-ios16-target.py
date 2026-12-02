@@ -164,6 +164,53 @@ def trust_startup_controls(audit, framework, refused):
             raise AssertionError('Invalid trust-cache startup accepted: ' + label)
 
 
+def vm_geometry_controls(audit, framework, refused):
+    """Reject R59-like16K initialization in actual ARM64 instruction fixtures."""
+    sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
+    import native_prelink as np
+    base = 0xfffffff007000000
+    records = [('_arm_init', base + 0x1000, 0x0e),
+               ('_next_function', base + 0x1080, 0x0e),
+               ('_PAGE_SHIFT_CONST', base + 0x1800, 0x0f),
+               ('_page_shift_user32', base + 0x1804, 0x0f)]
+    strings, entries = bytearray(b'\0'), bytearray()
+    for name, address, kind in records:
+        index = len(strings)
+        strings += name.encode() + b'\0'
+        entries += struct.pack('<IBBHQ', index, kind, 1, 0, address)
+    good = bytearray(0x2400)
+    struct.pack_into('<8I', good, 0, 0xfeedfacf, 0x100000c, 0, 2, 2, 96, 0, 0)
+    struct.pack_into('<2I16s4Q4I', good, 32, 0x19, 72, b'__TEXT_EXEC', base,
+                     0x2000, 0, 0x2000, 5, 5, 0, 0)
+    struct.pack_into('<6I', good, 104, 2, 24, 0x2000, len(records), 0x2200, len(strings))
+    good[0x2000:0x2000 + len(entries)] = entries
+    good[0x2200:0x2200 + len(strings)] = strings
+    words = (0x90000008, 0x91000000 | (0x800 << 10) | (8 << 5) | 8,
+             0x52800000 | (12 << 5) | 9, 0xb9000000 | (8 << 5) | 9,
+             0x91000000 | (4 << 10) | (8 << 5) | 8, 0xb9000000 | (8 << 5) | 9,
+             0xd65f03c0)
+    struct.pack_into('<' + str(len(words)) + 'I', good, 0x1000, *words)
+    report = audit.inspect_native_vm_geometry(good, np.macho(good), np)
+    if report['native_page_shift'] != 12 or len(report['stores']) != 2:
+        raise AssertionError('Real ARM64 direct12 initialization not accepted')
+    for label, changes in (
+        ('R59 arm_init selects16K', {0x1008: 0x52800000 | (14 << 5) | 9}),
+        ('page initialization absent', {0x100c: 0xd503201f}),
+        ('user32 page initialization absent', {0x1014: 0xd503201f}),
+        ('ambiguous runtime page selection', {0x1008: 0x1a880129}),
+        ('page geometry initialized twice', {0x1018: 0xb9000000 | (8 << 5) | 9}),
+    ):
+        bad = bytearray(good)
+        for offset, word in changes.items():
+            struct.pack_into('<I', bad, offset, word)
+        try:
+            audit.inspect_native_vm_geometry(bad, np.macho(bad), np)
+        except ValueError:
+            refused.append(label)
+        else:
+            raise AssertionError('Invalid page geometry candidate accepted: ' + label)
+
+
 def security_controls(audit, framework, donor, refused):
     """Reject wrong actual-donor bytes/imports rather than accept symbol strings."""
     sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
@@ -549,6 +596,7 @@ def main():
     candidate_controls(audit, args.framework, refused)
     matching_controls(audit, args.framework, refused)
     trust_startup_controls(audit, args.framework, refused)
+    vm_geometry_controls(audit, args.framework, refused)
     security_controls(audit, args.framework, args.donor, refused)
     image4_policy_controls(audit, args.framework, args.donor, config, refused)
     adt_policy_controls(args.framework, config, refused)

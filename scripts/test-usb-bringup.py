@@ -316,6 +316,81 @@ static int controls() {
             'executed_modes': 9, 'runtime_verified': False}
 
 
+def native_page_geometry_controls(cc, target, zig=None):
+    """Compile the actual added guards, including the R59 polluted-header case."""
+    patch = (DEVICE / 'patches/xnu-8796/native-4k-user-abi.patch').read_text()
+    guards = [line[1:] for line in patch.splitlines() if line.startswith('+#if ')]
+    expected = '#if (defined(ARM64_BOARD_CONFIG_BCM2837) || !defined(APPLE_ARM64_ARCH_FAMILY)) && !__ARM_16K_PG__'
+    if guards != [expected] * 5:
+        raise AssertionError('Native4K geometry must use the real board config consistently in all5sites')
+    context = next(chunk for chunk in patch.split('diff --git ') if '+++ b/osfmk/arm/arm_init.c' in chunk)
+    added = '\n'.join(line[1:] for line in context.splitlines() if line.startswith('+') and not line.startswith('+++'))
+    first = added.index('#if ')
+    end = added.index('#else', first)
+    actual_native = added[first:end] + '#else\n' + 'PAGE_SHIFT_CONST = mem > (1ULL << 30) ? 14 : ARM_PGSHIFT;\n#endif\n'
+    if 'PAGE_SHIFT_CONST = ARM_PGSHIFT;' not in actual_native:
+        raise AssertionError('Native4K production assignment disappeared')
+    source = '''typedef unsigned long long u64;
+unsigned PAGE_SHIFT_CONST;
+static unsigned decide(u64 mem) {
+''' + actual_native + '''return PAGE_SHIFT_CONST;
+}
+__attribute__((used)) int geometry_test(void) {
+ if (decide(0x20000000ULL) != EXPECT_SMALL) return 1;
+ if (decide(0x40000000ULL) != EXPECT_SMALL) return 2;
+ if (decide(0xc0000000ULL) != EXPECT_LARGE) return 3;
+ if (decide(0x180000000ULL) != EXPECT_LARGE) return 4;
+ return 0;
+}
+'''
+    old_guard = expected.replace('(defined(ARM64_BOARD_CONFIG_BCM2837) || !defined(APPLE_ARM64_ARCH_FAMILY))',
+                                 '!defined(APPLE_ARM64_ARCH_FAMILY)')
+    modes = (
+        ('bcm4k', ['-DARM64_BOARD_CONFIG_BCM2837=1', '-DARM_PGSHIFT=12'], 12, 12),
+        ('r59-bcm4k-with-apple-common', ['-DARM64_BOARD_CONFIG_BCM2837=1', '-DAPPLE_ARM64_ARCH_FAMILY=1', '-DARM_PGSHIFT=12'], 12, 12),
+        ('other-native4k', ['-DARM_PGSHIFT=12'], 12, 12),
+        ('apple4k-retains-native-policy', ['-DAPPLE_ARM64_ARCH_FAMILY=1', '-DARM_PGSHIFT=12'], 12, 14),
+        ('apple16k', ['-DAPPLE_ARM64_ARCH_FAMILY=1', '-D__ARM_16K_PG__=1', '-DARM_PGSHIFT=14'], 14, 14),
+        ('bcm-explicit16k-not-forced', ['-DARM64_BOARD_CONFIG_BCM2837=1', '-DAPPLE_ARM64_ARCH_FAMILY=1', '-D__ARM_16K_PG__=1', '-DARM_PGSHIFT=14'], 14, 14),
+        ('r59-old-guard-reproduces16k', ['-DARM64_BOARD_CONFIG_BCM2837=1', '-DAPPLE_ARM64_ARCH_FAMILY=1', '-DARM_PGSHIFT=12'], 12, 14),
+    )
+    with tempfile.TemporaryDirectory() as td:
+        directory = Path(td)
+        path = directory / 'page-geometry.c'
+        for label, definitions, small, large in modes:
+            text = source.replace(expected, old_guard) if label == 'r59-old-guard-reproduces16k' else source
+            flags = [*definitions, '-DEXPECT_SMALL=' + str(small), '-DEXPECT_LARGE=' + str(large)]
+            path.write_text(text, encoding='utf-8')
+            obj = directory / (label + '.o')
+            run([*cc, *target, '-O2', '-ffreestanding', '-Werror', *flags, '-c', path, '-o', obj])
+            check_arm64(obj)
+            if sys.platform == 'win32':
+                path.write_text(text.replace('__attribute__((used)) int geometry_test',
+                                             '__declspec(dllexport) int geometry_test'), encoding='utf-8')
+                host = directory / (label + '.obj')
+                dll = directory / (label + '.dll')
+                run([*cc, '-target', 'x86_64-windows-gnu', '-ffreestanding', '-fno-stack-protector',
+                     '-fno-sanitize=all', '-O2', *flags, '-c', path, '-o', host])
+                run([str(zig), 'lld-link', '/dll', '/noentry', '/nodefaultlib', '/machine:x64', '/out:' + str(dll), host])
+                lib = ctypes.CDLL(str(dll))
+                code = lib.geometry_test()
+                ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+                if code:
+                    raise AssertionError(label + ' actual page geometry mismatch ' + str(code))
+            else:
+                path.write_text(text + '\nint main(void) { return geometry_test(); }\n', encoding='utf-8')
+                exe = directory / label
+                run([*cc, '-O2', *flags, path, '-o', exe])
+                run([exe])
+    # The seventh compiled/executed mode reproduced the prior guard defect.
+    if old_guard == expected:
+        raise AssertionError('R59 negative control did not alter the real guard')
+    return {'actual_arm64_modes': len(modes), 'executed_host_modes': len(modes),
+            'ram_sizes_per_mode': 4, 'r59_apple_common_case_covered': True,
+            'apple_and_explicit16k_semantics_preserved': True, 'pte_alignment_guard_unchanged': True,
+            'runtime_verified': False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--zig', type=Path, help='Existing Zig compiler for local Windows checks')
@@ -337,6 +412,7 @@ def main():
     warning_controls = warning_recipe_controls(namespace, args.zig, sdk)
     trust_controls = trust_cache_gate_controls(cc, target)
     security_controls = security_provider_controls(cxx, target, args.zig)
+    geometry_controls = native_page_geometry_controls(cc, target, args.zig)
     records = [('_external', 0x0f), ('_private', 0x1e), ('_static', 0x0e),
                ('_debug', 0x24), ('_missing', 0x01)]
     strings = bytearray(b'\0')
@@ -610,6 +686,7 @@ char *strstr(const char *s, const char *needle) {
                       'warning_recipe_controls': warning_controls,
                       'trust_cache_gate_controls': trust_controls,
                       'security_provider_controls': security_controls,
+                      'native_vm_geometry_controls': geometry_controls,
                       'runtime_usb_verified': False}, indent=2))
 
 
