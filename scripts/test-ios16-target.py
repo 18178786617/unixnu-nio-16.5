@@ -616,7 +616,7 @@ def process_snapshot_binary_controls(audit, framework, refused):
         data[0x2000:0x2000 + len(entries)] = entries
         data[0x2200:0x2200 + len(strings)] = strings
         if marker:
-            text = b'provider=real-xnu8796-readonly\0PROCESS: malformed-core-snapshot\0'
+            text = b'provider=real-xnu8796-readonly\0PROCESS: malformed-core-snapshot\0SCHED: tid=\0'
             data[0x1800:0x1800 + len(text)] = text
         return bytes(data)
 
@@ -638,6 +638,61 @@ def process_snapshot_binary_controls(audit, framework, refused):
             refused.append(label)
         else:
             raise AssertionError('Invalid process provider was accepted: ' + label)
+
+
+def execution_snapshot_binary_controls(audit, framework, refused):
+    """Require two actual ARM64 entry calls and a strong sleh snapshot provider."""
+    sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
+    import native_prelink as np
+    base = 0xfffffff007000000
+
+    def fixture(*, symbol=True, weak=False, sync=True, irq=True, duplicate=False, marker=True):
+        data = bytearray(0x3000)
+        segment = struct.pack('<2I16s4Q4I', 0x19, 72, b'__TEXT_EXEC', base, 0x2000, 0, 0x2000, 5, 5, 0, 0)
+        records = [('_nio_record_execution', 0x1000, 0x0e, 0), ('_after_record', 0x1100, 0x0e, 0),
+                   ('_sleh_synchronous', 0x1200, 0x0f, 0), ('_after_sync', 0x1300, 0x0e, 0),
+                   ('_sleh_interrupt_handler_prologue', 0x1400, 0x0e, 0), ('_after_irq', 0x1500, 0x0e, 0),
+                   ('_nio_execution_snapshot' if symbol else '_missing_execution_snapshot', 0x1600, 0x0f, 0x80 if weak else 0),
+                   ('_after_execution_snapshot', 0x1700, 0x0e, 0)]
+        strings, entries = bytearray(b'\0'), bytearray()
+        for name, offset, kind, desc in records:
+            key = len(strings)
+            strings.extend(name.encode() + b'\0')
+            entries.extend(struct.pack('<IBBHQ', key, kind, 1, desc, base + offset))
+        symtab = struct.pack('<6I', 2, 24, 0x2000, len(records), 0x2200, len(strings))
+        data[:32] = struct.pack('<8I', 0xfeedfacf, 0x100000c, 0, 2, 2, 96, 0, 0)
+        data[32:104], data[104:128] = segment, symtab
+        data[0x1000:0x1800] = struct.pack('<I', 0xd503201f) * (0x800 // 4)
+        for offset, enabled in ((0x1200, sync), (0x1400, irq)):
+            if enabled:
+                struct.pack_into('<I', data, offset, 0x94000000 | (((0x1000 - offset) // 4) & 0x3ffffff))
+        if duplicate:
+            struct.pack_into('<I', data, 0x1204, 0x94000000 | (((0x1000 - 0x1204) // 4) & 0x3ffffff))
+        data[0x2000:0x2000 + len(entries)], data[0x2200:0x2200 + len(strings)] = entries, strings
+        if marker:
+            text = b'provider=real-xnu8796-exception-entry\0not-live-registers\0'
+            data[0x1800:0x1800 + len(text)] = text
+        return bytes(data)
+
+    data = fixture()
+    report = audit.inspect_execution_snapshot_provider(data, np.macho(data), np)
+    if len(report['caller_sites']) != 2 or report['row_words'] != 16:
+        raise AssertionError('Actual exception entry positive control failed')
+    for label, options in (
+        ('missing real sleh execution provider', {'symbol': False}),
+        ('weak execution provider', {'weak': True}),
+        ('sync entry not connected', {'sync': False}),
+        ('irq entry not connected', {'irq': False}),
+        ('duplicated sync observer call', {'duplicate': True}),
+        ('execution consumer not connected', {'marker': False}),
+    ):
+        data = fixture(**options)
+        try:
+            audit.inspect_execution_snapshot_provider(data, np.macho(data), np)
+        except ValueError:
+            refused.append(label)
+        else:
+            raise AssertionError('Invalid exception-entry candidate accepted: ' + label)
 
 
 def process_snapshot_boundary_controls(source, refused):
@@ -745,19 +800,36 @@ def process_snapshot_source_contract(source):
         'machine': (source / 'osfmk/arm/thread.h').read_text(),
         'saved': (source / 'osfmk/mach/arm/thread_status.h').read_text(),
         'proc': (source / 'bsd/sys/proc.h').read_text(),
+        'processor': (source / 'osfmk/kern/processor.h').read_text(),
+        'cpu': (source / 'osfmk/arm/cpu_data_internal.h').read_text(),
     }
     for group, tokens in (
         ('thread', ('thread_id', 'state', 'block_hint', 'wait_event', 'continuation', 'c_switch',
-                    'syscalls_unix', 'syscalls_mach', 'sched_pri', 'suspend_count', 'sched_lock')),
+                    'syscalls_unix', 'syscalls_mach', 'sched_pri', 'suspend_count', 'sched_lock',
+                    'runq', 'last_processor', 'chosen_processor', 'bound_processor', 'sched_flags',
+                    'ast', 'last_run_time', 'last_made_runnable_time', 'wait_result', 'options', 'p_switch')),
         ('task', ('active', 'thread_count', 'suspend_count', 'syscalls_unix', 'syscalls_mach', 'task_lock_try')),
         ('machine', ('arm_saved_state_t', 'upcb')),
         ('saved', ('get_saved_state_pc', 'get_saved_state_lr', 'get_saved_state_sp',
                    'get_saved_state_fp', 'get_saved_state_reg', 'is_saved_state64')),
         ('proc', ('proc_find', 'proc_task', 'proc_rele')),
+        ('processor', ('cpu_id', 'state', 'active_thread', 'processor_array')),
+        ('cpu', ('cpu_number',)),
     ):
         for token in tokens:
             if not re.search(r'\b' + re.escape(token) + r'\b', headers[group]):
                 raise AssertionError('Actual8796 diagnostic API/field absent: ' + group + '/' + token)
+    original_sleh = (source / 'osfmk/arm64/sleh.c').read_text()
+    for token in ('sleh_synchronous(arm_context_t *context, uint32_t esr, vm_offset_t far)',
+                  'sleh_interrupt_handler_prologue(arm_saved_state_t *state, unsigned int type)',
+                  'sleh_interrupt_handler_prologue(state, DBG_INTR_TYPE_OTHER);',
+                  'sleh_interrupt_handler_prologue(state, type);'):
+        if original_sleh.count(token) != 1:
+            raise AssertionError('Actual8796 exception-entry anchor changed: ' + token)
+    if (patch.count('+\tnio_record_execution(state, 1, esr, far);') != 1 or
+            patch.count('+\tnio_record_execution(state, 0, type, 0);') != 1 or
+            'unique actual sleh.o' not in (DEVICE / 'scripts/build-usb-debug.py').read_text()):
+        raise AssertionError('Execution records must come from two actual entry hooks and sleh.o')
     if 'simple_lock_try(' not in patch or 'task_lock_try(task)' not in patch:
         raise AssertionError('Diagnostic task/scheduler acquisition must remain nonblocking')
     if 'never archive fallbacks' not in (DEVICE / 'scripts/build-usb-debug.py').read_text():
@@ -853,6 +925,7 @@ def main():
     trust_startup_controls(audit, args.framework, refused)
     vm_geometry_controls(audit, args.framework, refused)
     process_snapshot_binary_controls(audit, args.framework, refused)
+    execution_snapshot_binary_controls(audit, args.framework, refused)
     security_controls(audit, args.framework, args.donor, refused)
     image4_policy_controls(audit, args.framework, args.donor, config, refused)
     adt_policy_controls(args.framework, config, refused)

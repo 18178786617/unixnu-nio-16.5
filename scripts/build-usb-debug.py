@@ -280,6 +280,12 @@ if len(snapshot_objects) != 1:
 snapshot_data = (kernel_objects / snapshot_objects[0]['path']).read_bytes()
 if '_nio_process_thread_snapshot' not in kernel_definitions(snapshot_data, filetype=1):
     sys.exit('USB real process snapshot must come from bsd_kern.o, never archive fallbacks')
+execution_objects = [row for row in kernel_report['objects'] if Path(row['path']).name == 'sleh.o']
+if len(execution_objects) != 1:
+    sys.exit('USB execution snapshot requires the unique actual sleh.o link input')
+execution_data = (kernel_objects / execution_objects[0]['path']).read_bytes()
+if '_nio_execution_snapshot' not in kernel_definitions(execution_data, filetype=1):
+    sys.exit('USB execution snapshot must come from sleh.o, never archive fallbacks')
 unresolved = sorted(undefined - resolved)
 (out / 'link-closure.json').write_text(json.dumps({
     'undefined_imports': len(undefined), 'unresolved': unresolved,

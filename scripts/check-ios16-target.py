@@ -600,7 +600,9 @@ def inspect_native_vm_geometry(data, image, np):
             'alignment_check_bypassed': False, 'runtime_verified': False}
 
 
-def inspect_process_snapshot_provider(data, image, np):
+def inspect_process_snapshot_provider(data, image, np, *, symbol='_nio_process_thread_snapshot',
+                                     markers=(b'provider=real-xnu8796-readonly', b'PROCESS: malformed-core-snapshot', b'SCHED: tid='),
+                                     row_words=40):
     """Require the actual strong core code and USB consumer, not a weak report."""
     table = next(offset for command, offset, _ in image['commands'] if command == 2)
     symoff, count, stroff, strsize = struct.unpack_from('<4I', data, table + 8)
@@ -616,7 +618,7 @@ def inspect_process_snapshot_provider(data, image, np):
         require(end >= 0, 'Process snapshot symbol name is unterminated')
         name = data[stroff + strx:end].decode()
         entries.append((address, section))
-        if name == '_nio_process_thread_snapshot':
+        if name == symbol:
             require(kind & 1 and not desc & 0x80, 'Process snapshot provider is not a strong external core definition')
             found.append((address, section))
     require(len(found) == 1, 'Real process snapshot provider missing/ambiguous')
@@ -629,10 +631,52 @@ def inspect_process_snapshot_provider(data, image, np):
                 s['va'] <= start and start + length <= s['va'] + s['filesize']
                 for s in image['segments']), 'Process snapshot provider is not source-kernel executable code')
     np.backed_offset(image['segments'], start, length, len(data))
-    require(b'provider=real-xnu8796-readonly' in data and b'PROCESS: malformed-core-snapshot' in data,
-            'Actual USB snapshot consumer/check absent')
-    return {'mode': 'strong-core8796-readonly', 'address': hex(start), 'body_bytes': length,
-            'row_capacity': 8, 'row_words': 24, 'runtime_verified': False}
+    require(all(marker in data for marker in markers), 'Actual USB snapshot consumer/check absent')
+    return {'mode': 'strong-core8796-readonly', 'symbol': symbol, 'address': hex(start), 'body_bytes': length,
+            'row_capacity': 8, 'row_words': row_words, 'runtime_verified': False}
+
+
+def inspect_execution_snapshot_provider(data, image, np):
+    report = inspect_process_snapshot_provider(data, image, np, symbol='_nio_execution_snapshot',
+        markers=(b'provider=real-xnu8796-exception-entry', b'not-live-registers'), row_words=16)
+    table = next(offset for command, offset, _ in image['commands'] if command == 2)
+    symoff, count, stroff, strsize = struct.unpack_from('<4I', data, table + 8)
+    names, entries = {}, []
+    for index in range(count):
+        key, kind, section, _, address = struct.unpack_from('<IBBHQ', data, symoff + index * 16)
+        if kind & 0xe0 or kind & 0x0e != 0x0e or not address:
+            continue
+        end = data.find(b'\0', stroff + key, stroff + strsize)
+        require(key < strsize and end >= 0, 'Exception observer symbol bounds')
+        name = data[stroff + key:end].decode()
+        names.setdefault(name, set()).add((address, section))
+        entries.append((address, section))
+    required = ('_nio_record_execution', '_sleh_synchronous', '_sleh_interrupt_handler_prologue')
+    for name in required:
+        require(len(names.get(name, ())) == 1, 'Exception observer missing/ambiguous: ' + name)
+    target = next(iter(names[required[0]]))[0]
+    sites = {}
+    for name in required[1:]:
+        start, section = next(iter(names[name]))
+        ends = [address for address, sect in entries if sect == section and address > start]
+        require(bool(ends), 'Exception observer caller has no body bound: ' + name)
+        length = min(ends) - start
+        require(4 <= length <= 0x10000 and length % 4 == 0, 'Exception observer caller bounds: ' + name)
+        at = np.backed_offset(image['segments'], start, length, len(data))
+        calls = []
+        for offset in range(0, length, 4):
+            word = struct.unpack_from('<I', data, at + offset)[0]
+            if word & 0xfc000000 != 0x94000000:
+                continue
+            immediate = word & 0x3ffffff
+            if immediate & 0x2000000:
+                immediate -= 0x4000000
+            if start + offset + immediate * 4 == target:
+                calls.append(hex(start + offset))
+        require(len(calls) == 1, 'Real exception entry must call observer exactly once: ' + name)
+        sites[name] = calls[0]
+    report.update(caller_sites=sites, latest_per_cpu=True, live_remote_read=False)
+    return report
 
 
 def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
@@ -651,9 +695,10 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
     marker = symbols['_kalloc_sparse_prelink_index_version']
     at = np.backed_offset(image['segments'], marker, 4, len(data))
     require(struct.unpack_from('<I', data, at)[0] == 1, 'Missing source sparse-prelink implementation')
-    process_report = None
+    process_report, execution_report = None, None
     if require_usb:
         process_report = inspect_process_snapshot_provider(data, image, np)
+        execution_report = inspect_execution_snapshot_provider(data, image, np)
         for name in ('_native_usb_debug_probe', '_nio_usb_debug_startup', '_nio_usb_debug_register'):
             require(name in symbols, 'USB candidate missing linked symbol: ' + name)
         for marker in (b'NIOUSB InitIOKit hook', b'NIOUSB probe enable=', b'j716f-usb', b'J716FDBG01'):
@@ -691,7 +736,8 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             'ufs_linkage_checked': require_ufs, 'ufs_matching': matching_report,
             'storage_class_identity': storage_report, 'trust_cache_startup': trust_report,
             'security_registration': security_report, 'native_vm_geometry': vm_report,
-            'process_snapshot_provider': process_report, 'runtime_qualified': False}
+            'process_snapshot_provider': process_report, 'execution_snapshot_provider': execution_report,
+            'runtime_qualified': False}
 
 
 def main(argv=None):

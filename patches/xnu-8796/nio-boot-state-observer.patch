@@ -11,6 +11,11 @@ R61 reached launchd but existing task reports were unavailable. Add a bounded
 read-only process snapshot in the real8796 core: reference the process/task,
 try task/scheduler locks, copy scalars and stable saved state only, then unlock.
 It never follows copied pointers or reads user VM, and never changes scheduling.
+R64 found PID1 TH_RUN without increasing switches. Version2 appends bounded
+processor/runq scalar IDs (explicitly racy, never dereference active_thread).
+Real IRQ/FIQ prologue and synchronous entry capture their own saved state in
+fixed per-CPU records. Stable-generation reads are historical entry samples,
+not live remote registers, and cannot prove progress from an absent sample.
 A callback address is diagnostic data for offline symbolisation, not a pointer
 for the host to dereference. Class-name samples may race concurrent matching.
 ---
@@ -199,20 +204,20 @@ diff --git a/osfmk/kern/bsd_kern.c b/osfmk/kern/bsd_kern.c
  
  #if MONOTONIC
  #include <kern/monotonic.h>
-@@ -1115,6 +1122,100 @@
+@@ -1115,6 +1122,123 @@
  	return err;
  }
  
 +int nio_process_thread_snapshot(unsigned int, uint64_t *, unsigned int);
 +
-+/* Fixed wire scalars only: eight header words, at most eight 24-word rows.
++/* Fixed wire scalars only: eight header words, at most eight 40-word rows.
 + * No returned task/thread pointers, user reads, or blocking task/sched locks.
 + * A saved state is copied only from a waiting, non-runnable thread under lock.
 + */
 +int
 +nio_process_thread_snapshot(unsigned int pid, uint64_t *out, unsigned int count)
 +{
-+	enum { header_words = 8, row_words = 24, max_rows = 8 };
++	enum { header_words = 8, row_words = 40, max_rows = 8 };
 +	if (!out || count < header_words || count > header_words + row_words * max_rows ||
 +	    pid == 0 || pid > 2048) {
 +		return EINVAL;
@@ -220,7 +225,7 @@ diff --git a/osfmk/kern/bsd_kern.c b/osfmk/kern/bsd_kern.c
 +	for (unsigned int word = 0; word < count; ++word) {
 +		out[word] = 0;
 +	}
-+	out[0] = 1;
++	out[0] = 2;
 +	out[7] = pid;
 +	void *process = proc_find((int)pid);
 +	if (!process) {
@@ -269,6 +274,29 @@ diff --git a/osfmk/kern/bsd_kern.c b/osfmk/kern/bsd_kern.c
 +		row[7] = thread->syscalls_mach;
 +		row[8] = (uint64_t)(int64_t)thread->sched_pri;
 +		row[9] = (uint64_t)(int64_t)thread->suspend_count;
++		/* Processor objects are permanent. IDs/state/active equality may race;
++		 * never follow active_thread or use these samples to change scheduling. */
++		processor_t runq = thread->runq, last = thread->last_processor;
++		processor_t chosen = thread->chosen_processor, bound = thread->bound_processor;
++		row[24] = runq ? (uint64_t)runq->cpu_id : ~0ULL;
++		row[25] = last ? (uint64_t)last->cpu_id : ~0ULL;
++		row[26] = chosen ? (uint64_t)chosen->cpu_id : ~0ULL;
++		row[27] = bound ? (uint64_t)bound->cpu_id : ~0ULL;
++		row[28] = last ? (uint64_t)last->state : ~0ULL;
++		row[29] = last && last->active_thread == thread;
++		row[30] = thread->sched_flags;
++		row[31] = os_atomic_load(&thread->ast, relaxed);
++		row[32] = thread->last_run_time;
++		row[33] = thread->last_made_runnable_time;
++		for (unsigned int cpu = 0; cpu < 8 && cpu < MAX_SCHED_CPUS; ++cpu) {
++			processor_t processor = processor_array[cpu];
++			if (processor && processor->active_thread == thread) {
++				row[34] |= 1ULL << cpu;
++			}
++		}
++		row[35] = (uint64_t)(int64_t)thread->wait_result;
++		row[36] = thread->options;
++		row[37] = thread->p_switch;
 +		row[10] = (uint64_t)ESRCH;
 +#if defined(__arm64__)
 +		arm_saved_state_t *saved = thread->machine.upcb;
@@ -300,3 +328,103 @@ diff --git a/osfmk/kern/bsd_kern.c b/osfmk/kern/bsd_kern.c
  int
  fill_taskthreadlist(task_t task, void * buffer, int thcount, bool thuniqueid)
  {
+
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -134,5 +134,78 @@
+ void sleh_invalid_stack(arm_context_t *context, uint32_t esr, vm_offset_t far) __dead2;
+ 
++/* Latest real IRQ/synchronous entry, not a live remote-thread register read.
++ * Per-CPU nonblocking writer admission also refuses nested exceptions. Each
++ * payload word is atomic; the bounded reader refuses an unstable generation.
++ * No allocations, locks, user-memory reads, IPIs or scheduler changes here. */
++static uint64_t nio_execution_rows[8][2][16];
++
++static void __attribute__((noinline))
++nio_record_execution(arm_saved_state_t *state, unsigned int kind, uint64_t event, uint64_t far)
++{
++	if (!state || !is_saved_state64(state) || kind >= 2) {
++		return;
++	}
++	int cpu = getCpuDatap()->cpu_number;
++	thread_t thread = current_thread();
++	if (cpu < 0 || cpu >= 8 || !thread) {
++		return;
++	}
++	uint64_t *row = nio_execution_rows[cpu][kind];
++	uint64_t generation = __atomic_load_n(row, __ATOMIC_RELAXED);
++	if ((generation & 1) || !__atomic_compare_exchange_n(row, &generation, generation + 1,
++	    FALSE, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
++		return;
++	}
++	__atomic_store_n(row + 1, thread->thread_id, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 2, get_saved_state_pc(state), __ATOMIC_RELAXED);
++	__atomic_store_n(row + 3, get_saved_state_lr(state), __ATOMIC_RELAXED);
++	__atomic_store_n(row + 4, get_saved_state_sp(state), __ATOMIC_RELAXED);
++	__atomic_store_n(row + 5, get_saved_state_fp(state), __ATOMIC_RELAXED);
++	__atomic_store_n(row + 6, get_saved_state_cpsr(state), __ATOMIC_RELAXED);
++	__atomic_store_n(row + 7, get_saved_state_reg(state, 16), __ATOMIC_RELAXED);
++	__atomic_store_n(row + 8, get_saved_state_reg(state, 0), __ATOMIC_RELAXED);
++	__atomic_store_n(row + 9, get_saved_state_reg(state, 1), __ATOMIC_RELAXED);
++	__atomic_store_n(row + 10, mach_absolute_time(), __ATOMIC_RELAXED);
++	__atomic_store_n(row + 11, event, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 12, far, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 13, thread->state, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 14, thread->syscalls_unix, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 15, thread->syscalls_mach, __ATOMIC_RELAXED);
++	__atomic_store_n(row, generation + 2, __ATOMIC_RELEASE);
++}
++
++int nio_execution_snapshot(unsigned int, unsigned int, uint64_t *, unsigned int);
++
++int
++nio_execution_snapshot(unsigned int cpu, unsigned int kind, uint64_t *out, unsigned int count)
++{
++	if (!out || count != 16 || cpu >= 8 || kind >= 2) {
++		return EINVAL;
++	}
++	for (unsigned int word = 0; word < count; ++word) {
++		out[word] = 0;
++	}
++	uint64_t *row = nio_execution_rows[cpu][kind];
++	for (unsigned int attempt = 0; attempt < 3; ++attempt) {
++		uint64_t generation = __atomic_load_n(row, __ATOMIC_ACQUIRE);
++		if (!generation) {
++			return ENOENT;
++		}
++		if (generation & 1) {
++			continue;
++		}
++		for (unsigned int word = 1; word < 16; ++word) {
++			out[word] = __atomic_load_n(row + word, __ATOMIC_RELAXED);
++		}
++		__atomic_thread_fence(__ATOMIC_ACQUIRE);
++		if (generation == __atomic_load_n(row, __ATOMIC_ACQUIRE)) {
++			out[0] = generation;
++			return 0;
++		}
++	}
++	return EBUSY;
++}
++
+ static void sleh_interrupt_handler_prologue(arm_saved_state_t *, unsigned int type);
+ static void sleh_interrupt_handler_epilogue(void);
+ 
+@@ -613,5 +686,6 @@ sleh_synchronous(arm_context_t *context, uint32_t esr, vm_offset_t far)
+ 
+ 	ASSERT_CONTEXT_SANITY(context);
++	nio_record_execution(state, 1, esr, far);
+ 
+ 	task_vtimer_check(thread);
+ 
+@@ -2048,7 +2122,8 @@
+-static void
++static void __attribute__((noinline))
+ sleh_interrupt_handler_prologue(arm_saved_state_t *state, unsigned int type)
+ {
+ 	boolean_t is_user = PSR64_IS_USER(get_saved_state_cpsr(state));
++	nio_record_execution(state, 0, type, 0);
+ 
+ 	task_vtimer_check(current_thread());
+ 

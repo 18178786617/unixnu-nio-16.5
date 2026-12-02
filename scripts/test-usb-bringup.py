@@ -418,6 +418,13 @@ def process_snapshot_controls(cc, target, zig):
 #define EBUSY 16
 #define TH_WAIT 1
 #define TH_RUN 4
+#define MAX_SCHED_CPUS 8
+#define relaxed 0
+#define os_atomic_load(p, order) (*(p))
+struct row;
+typedef struct processor { int cpu_id, state; struct row *active_thread; } *processor_t;
+static struct processor processors[8];
+static processor_t processor_array[8];
 /* Intentional API doubles: no XNU layout or ABI claim. */
 typedef struct saved { int valid; uint64_t pc, lr, sp, fp, regs[17]; } arm_saved_state_t;
 typedef struct row {
@@ -426,6 +433,8 @@ typedef struct row {
  void (*continuation)(void);
  unsigned c_switch, syscalls_unix, syscalls_mach;
  int sched_pri, suspend_count, sched_lock;
+ processor_t runq, last_processor, chosen_processor, bound_processor;
+ uint64_t sched_flags, ast, last_run_time, last_made_runnable_time, wait_result, options, p_switch;
  struct { arm_saved_state_t *upcb; } machine;
 } *thread_t;
 typedef struct task {
@@ -475,28 +484,34 @@ static int controls(void) {
   for(unsigned i=0;i<12;++i) {
    rows[i].next=i<11?&rows[i+1]:NULL; rows[i].thread_id=i+7; rows[i].state=mode==6?TH_RUN:TH_WAIT;
    rows[i].continuation=continuation; rows[i].sched_pri=31; rows[i].machine.upcb=mode==7?NULL:&saved;
+   if(i==0) {
+    for(unsigned c=0;c<8;++c) { processors[c].cpu_id=c; processors[c].state=6; processors[c].active_thread=c==3?rows:NULL; processor_array[c]=processors+c; }
+    rows[i].runq=mode==6?NULL:processors+2;rows[i].last_processor=processors+3;rows[i].chosen_processor=processors+4;
+    rows[i].ast=0x40;rows[i].last_run_time=55;rows[i].last_made_runnable_time=44;rows[i].wait_result=7;rows[i].options=9;
+   }
   }
   testtask.active=mode!=4;testtask.thread_count=12;testtask.threads=rows;process.task=&testtask;
-  uint64_t guarded[202];for(unsigned i=0;i<202;++i)guarded[i]=0xfeedface;
-  unsigned count=mode==9?31:mode==10?8:200;
+  uint64_t guarded[330];for(unsigned i=0;i<330;++i)guarded[i]=0xfeedface;
+  unsigned count=mode==9?47:mode==10?8:328;
   int rc=nio_process_thread_snapshot(1,guarded+1,count);
   if(guarded[0]!=0xfeedface || guarded[count+1]!=0xfeedface || proc_refs || task_refs || task_locks || sched_locks || irq || errors) return 100+mode;
   if(mode==1 || mode==2 || mode==4) { if(rc!=ESRCH) return 200+mode; continue; }
   if(mode==3) { if(rc!=EBUSY) return 210; continue; }
-  if(rc || guarded[1]!=1 || guarded[8]!=1) return 220+mode;
+  if(rc || guarded[1]!=2 || guarded[8]!=1) return 220+mode;
   if(mode==5) { if(guarded[2] || guarded[4]!=8 || touched!=8) return 230; continue; }
   if(mode==9 || mode==10) { if(guarded[2] || touched) return 240+mode; continue; }
   if(guarded[2]!=8 || touched!=8) return 250+mode;
   uint64_t *row=guarded+1+8;
   if(row[0]!=7 || row[4]!=(uintptr_t)continuation) return 260+mode;
+  if(row[24]!=(mode==6?~0ULL:2) || row[25]!=3 || row[26]!=4 || row[27]!=~0ULL || row[28]!=6 || row[29]!=1 || row[34]!=8 || row[31]!=0x40 || row[32]!=55 || row[33]!=44 || row[35]!=7 || row[36]!=9) return 290+mode;
   if(mode>=6 && mode<=8) { if(row[10]!=EBUSY || row[11]) return 270+mode; }
   else if(row[10] || row[11]!=saved.pc || row[15]!=saved.regs[16] || row[23]!=saved.regs[7]) return 280+mode;
  }
- uint64_t guard[202];for(unsigned i=0;i<202;++i)guard[i]=0xface;
- if(nio_process_thread_snapshot(0,guard+1,200)!=EINVAL || nio_process_thread_snapshot(2049,guard+1,200)!=EINVAL ||
-    nio_process_thread_snapshot(1,NULL,200)!=EINVAL || nio_process_thread_snapshot(1,guard+1,7)!=EINVAL ||
-    nio_process_thread_snapshot(1,guard+1,201)!=EINVAL) return 301;
- for(unsigned i=0;i<202;++i)if(guard[i]!=0xface)return 302;
+ uint64_t guard[330];for(unsigned i=0;i<330;++i)guard[i]=0xface;
+ if(nio_process_thread_snapshot(0,guard+1,328)!=EINVAL || nio_process_thread_snapshot(2049,guard+1,328)!=EINVAL ||
+    nio_process_thread_snapshot(1,NULL,328)!=EINVAL || nio_process_thread_snapshot(1,guard+1,7)!=EINVAL ||
+    nio_process_thread_snapshot(1,guard+1,329)!=EINVAL) return 301;
+ for(unsigned i=0;i<330;++i)if(guard[i]!=0xface)return 302;
  return 0;
 }
 '''
@@ -526,16 +541,16 @@ static int controls(void) {
     # Compile the exact USB command block too; check width/format declarations
     # and that malformed/failed providers never expose a stale row as success.
     lo = usb.index('    } else if (strEq(raw, "process.state")')
-    hi = usb.index('    } else if (strEq(raw, "display2"))', lo)
+    hi = usb.index('    } else if (strEq(raw, "execution.state"))', lo)
     consumer = r'''#include <stdint.h>
 #include <stddef.h>
 static unsigned mode, allocations, releases, provider_calls, headers, user_rows;
-static uint64_t storage[200];
+static uint64_t storage[328];
 static bool strEq(const char *a,const char *b) { while(*a && *a==*b) {++a;++b;} return *a==*b; }
 static bool strStarts(const char *a,const char *b) { while(*b) {if(*a++!=*b++)return false;}return true; }
 struct Reply { void writeStr(const char *) {} };
 struct Session { Reply reply; };
-static void *IOMallocZero(size_t n) { ++allocations; if(mode==1)return nullptr; if(n!=sizeof(storage))return nullptr; for(unsigned i=0;i<200;++i)storage[i]=0;return storage; }
+static void *IOMallocZero(size_t n) { ++allocations; if(mode==1)return nullptr; if(n!=sizeof(storage))return nullptr; for(unsigned i=0;i<328;++i)storage[i]=0;return storage; }
 static void IOFree(void *p,size_t n) { if(p==storage && n==sizeof(storage))++releases; }
 __attribute__((format(printf,3,4)))
 static int snprintf(char *out,size_t size,const char *format,...) {
@@ -545,9 +560,9 @@ static int snprintf(char *out,size_t size,const char *format,...) {
  return 0;
 }
 extern "C" int nio_process_thread_snapshot(unsigned int pid,uint64_t *out,unsigned int count) {
- ++provider_calls;if(pid!=1 || count!=200)return 3;
+ ++provider_calls;if(pid!=1 || count!=328)return 3;
  if(mode==2)return 16;
- out[0]=mode==3?99:1;out[1]=mode==4?9:1;out[7]=pid;
+ out[0]=mode==3?1:2;out[1]=mode==4?9:1;out[7]=pid;
  out[8+10]=mode==5?16:0;
  return 0;
 }
@@ -642,6 +657,122 @@ static int consumer_controls(void) {
             'arm64_object': True, 'kernel_abi_qualified': False, 'runtime_verified': False}
 
 
+def execution_snapshot_controls(cc, target, zig):
+    """Compile/execute the actual exception writer, stable reader and USB consumer."""
+    patch = (DEVICE / 'patches/xnu-8796/nio-boot-state-observer.patch').read_text()
+    lo = patch.index('+static uint64_t nio_execution_rows')
+    hi = patch.index('\n static void sleh_interrupt_handler_prologue', lo)
+    actual = '\n'.join(line[1:] for line in patch[lo:hi].splitlines() if line.startswith('+'))
+    for token in ('copyin(', 'copyout(', 'IOMalloc', 'lck_', 'cpu_signal(', 'thread_resume(', 'thread_suspend('):
+        if token in actual:
+            raise AssertionError('Exception observer gained an intrusive operation: ' + token)
+    prefix = r'''#include <stdint.h>
+#include <stddef.h>
+#define EINVAL 22
+#define ENOENT 2
+#define EBUSY 16
+#define FALSE 0
+typedef struct { int valid; uint64_t pc,lr,sp,fp,cpsr,x[17]; } arm_saved_state_t;
+typedef struct { uint64_t thread_id,state,syscalls_unix,syscalls_mach; } *thread_t;
+static struct { uint64_t thread_id,state,syscalls_unix,syscalls_mach; } owner;
+static struct { int cpu_number; } testcpu;
+static unsigned present=1;
+#define getCpuDatap() (&testcpu)
+#define current_thread() (present ? (thread_t)&owner : NULL)
+#define is_saved_state64(s) ((s)->valid)
+#define get_saved_state_pc(s) ((s)->pc)
+#define get_saved_state_lr(s) ((s)->lr)
+#define get_saved_state_sp(s) ((s)->sp)
+#define get_saved_state_fp(s) ((s)->fp)
+#define get_saved_state_cpsr(s) ((s)->cpsr)
+#define get_saved_state_reg(s,n) ((s)->x[n])
+static uint64_t mach_absolute_time(void) { return 1234567; }
+'''
+    suffix = r'''
+static int execution_test(void) {
+ arm_saved_state_t state={0}; state.valid=1;state.pc=0x1004;state.lr=0x2008;state.sp=0x3000;state.fp=0x4000;state.cpsr=0x600003c5;state.x[16]=0x77;state.x[0]=3;state.x[1]=4;
+ owner.thread_id=238;owner.state=4;owner.syscalls_unix=3;owner.syscalls_mach=3;
+ uint64_t out[18];for(unsigned i=0;i<18;++i)out[i]=0xfeed;
+ if(nio_execution_snapshot(0,0,out+1,16)!=ENOENT || out[0]!=0xfeed || out[17]!=0xfeed)return 1;
+ for(unsigned c=0;c<8;++c)for(unsigned k=0;k<2;++k) {
+  testcpu.cpu_number=c;nio_record_execution(&state,k,0x99+k,0x123+k);
+  if(nio_execution_snapshot(c,k,out+1,16) || out[0]!=0xfeed || out[17]!=0xfeed)return 2;
+  uint64_t *r=out+1;
+  if(r[0]!=2 || r[1]!=238 || r[2]!=state.pc || r[3]!=state.lr || r[4]!=state.sp || r[5]!=state.fp || r[6]!=state.cpsr || r[7]!=0x77 || r[8]!=3 || r[9]!=4 || r[10]!=1234567 || r[11]!=0x99+k || r[12]!=0x123+k || r[13]!=4 || r[14]!=3 || r[15]!=3)return 3;
+  nio_execution_rows[c][k][0]=3;state.pc=0x9999;nio_record_execution(&state,k,0,0);
+  if(nio_execution_rows[c][k][0]!=3 || nio_execution_rows[c][k][2]!=0x1004 || nio_execution_snapshot(c,k,out+1,16)!=EBUSY)return 4;
+  nio_execution_rows[c][k][0]=2;state.pc=0x1004;
+ }
+ testcpu.cpu_number=-1;nio_record_execution(&state,0,0,0);testcpu.cpu_number=8;nio_record_execution(&state,0,0,0);testcpu.cpu_number=0;
+ present=0;nio_record_execution(&state,0,0,0);present=1;state.valid=0;nio_record_execution(&state,0,0,0);state.valid=1;
+ nio_record_execution(NULL,0,0,0);nio_record_execution(&state,2,0,0);
+ if(nio_execution_rows[0][0][0]!=2)return 5;
+ if(nio_execution_snapshot(8,0,out+1,16)!=EINVAL || nio_execution_snapshot(0,2,out+1,16)!=EINVAL || nio_execution_snapshot(0,0,NULL,16)!=EINVAL || nio_execution_snapshot(0,0,out+1,15)!=EINVAL || nio_execution_snapshot(0,0,out+1,17)!=EINVAL)return 6;
+ return 0;
+}
+'''
+    flags = ['-O2', '-ffreestanding', '-fno-stack-protector', '-fno-sanitize=all', '-std=gnu11', '-Werror']
+    with tempfile.TemporaryDirectory() as td:
+        path, obj = Path(td) / 'actual-execution.c', Path(td) / 'actual-execution.o'
+        path.write_text(prefix + actual + suffix + '\n__attribute__((used)) int test(void) { return execution_test(); }\n')
+        run([*cc, *target, *flags, '-c', path, '-o', obj])
+        check_arm64(obj)
+        if sys.platform == 'win32':
+            path.write_text(prefix + actual + suffix + '\n__declspec(dllexport) int test(void) { return execution_test(); }\n')
+            dll, obj = Path(td) / 'execution.dll', Path(td) / 'execution.obj'
+            run([*cc, '-target', 'x86_64-windows-gnu', *flags, '-c', path, '-o', obj])
+            run([str(zig), 'lld-link', '/dll', '/noentry', '/nodefaultlib', '/machine:x64', '/out:' + str(dll), obj])
+            library = ctypes.CDLL(str(dll))
+            result = library.test()
+            ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(library._handle))
+            if result:
+                raise AssertionError('Actual exception snapshot controls failed: ' + str(result))
+        else:
+            path.write_text(prefix + actual + suffix + '\nint main(void) { return execution_test(); }\n')
+            exe = Path(td) / 'execution'
+            run([*cc, *flags, path, '-o', exe])
+            run([exe])
+    usb = (DEVICE / 'package/UsbDebugCdc.cpp').read_text()
+    lo = usb.index('    } else if (strEq(raw, "execution.state"))')
+    hi = usb.index('    } else if (strEq(raw, "display2"))', lo)
+    consumer = r'''#include <stdint.h>
+#include <stddef.h>
+static unsigned mode,calls,rows;
+static bool strEq(const char *a,const char *b) {while(*a && *a==*b){++a;++b;}return *a==*b;}
+struct Reply {void writeStr(const char *) {}};struct Session {Reply reply;};
+__attribute__((format(printf,3,4))) static int snprintf(char *out,size_t n,const char *fmt,...) {if(n)*out=0;if(strEq(fmt,"[usb] EXEC: cpu=%u kind=%u rc=%d stable=0\r\n"))return 0;++rows;return 0;}
+extern "C" int nio_execution_snapshot(unsigned c,unsigned k,uint64_t *out,unsigned n) {++calls;if(c>=8 || k>=2 || n!=16)return 22;if(mode==1)return 2;if(mode==2)return 16;out[0]=mode==3?3:mode==4?0:2;return 0;}
+static void command(Session &s,const char *raw){char buf[512];if(false){
+''' + usb[lo:hi] + r'''} }
+static int controls(){Session s;for(mode=0;mode<5;++mode){calls=rows=0;command(s,"execution.state");if(calls!=16 || rows!=(mode==0?16u:0u))return 10+mode;}return 0;}
+'''
+    cxx = [*cc[:-1], 'c++'] if cc[-1] in ('cc', 'clang') else [*cc]
+    with tempfile.TemporaryDirectory() as td:
+        path, obj = Path(td) / 'execution-consumer.cpp', Path(td) / 'execution-consumer.o'
+        flags = ['-O2', '-ffreestanding', '-fno-stack-protector', '-fno-sanitize=all', '-std=c++17', '-Werror', '-Wformat']
+        path.write_text(consumer + '\n__attribute__((used)) int test(){return controls();}\n')
+        run([*cxx, *target, *flags, '-c', path, '-o', obj])
+        check_arm64(obj)
+        if sys.platform == 'win32':
+            path.write_text(consumer + '\nextern "C" __declspec(dllexport) int test(){return controls();}\n')
+            dll, obj = Path(td) / 'consumer.dll', Path(td) / 'consumer.obj'
+            run([*cxx, '-target', 'x86_64-windows-gnu', *flags, '-c', path, '-o', obj])
+            run([str(zig), 'lld-link', '/dll', '/noentry', '/nodefaultlib', '/machine:x64', '/out:' + str(dll), obj])
+            library = ctypes.CDLL(str(dll))
+            result = library.test()
+            ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(library._handle))
+            if result:
+                raise AssertionError('Execution USB consumer refused control: ' + str(result))
+        else:
+            path.write_text(consumer + '\nint main(){return controls();}\n')
+            exe = Path(td) / 'consumer'
+            run([*cxx, *flags, '-fhosted', path, '-o', exe])
+            run([exe])
+    return {'actual_writer_and_reader_arm64': True, 'all_16_cpu_kind_rows_executed': True,
+            'nested_writer_and_unstable_reader_refused': True, 'bad_inputs_refused': True,
+            'actual_usb_consumer_modes': 5, 'no_scheduler_or_user_memory_change': True, 'runtime_verified': False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--zig', type=Path, help='Existing Zig compiler for local Windows checks')
@@ -665,6 +796,7 @@ def main():
     security_controls = security_provider_controls(cxx, target, args.zig)
     geometry_controls = native_page_geometry_controls(cc, target, args.zig)
     process_controls = process_snapshot_controls(cc, target, args.zig)
+    execution_controls = execution_snapshot_controls(cc, target, args.zig)
     records = [('_external', 0x0f), ('_private', 0x1e), ('_static', 0x0e),
                ('_debug', 0x24), ('_missing', 0x01)]
     strings = bytearray(b'\0')
@@ -940,6 +1072,7 @@ char *strstr(const char *s, const char *needle) {
                       'security_provider_controls': security_controls,
                       'native_vm_geometry_controls': geometry_controls,
                       'process_snapshot_controls': process_controls,
+                      'execution_snapshot_controls': execution_controls,
                       'runtime_usb_verified': False}, indent=2))
 
 
