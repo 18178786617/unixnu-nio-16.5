@@ -1,0 +1,32 @@
+--- nio/ios-16.5-20F66/nio/logs/component-SoftwareAES.log ---
+8:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-aes.py", line 79, in check
+9:     raise ValueError('20F66 AES refused: ' + message)
+10: ValueError: 20F66 AES refused: software source revision
+
+--- ci/build-console.log ---
+103: ld: warning: -new_linker is obsolete
+104: ld: warning: search path '/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform' not found
+105: Undefined symbols for architecture arm64:
+106:   "_native_verified_block_root_authorized", referenced from:
+107:       _bsd_init in bsd_init.o
+108: ld: symbol(s) not found for architecture arm64
+109: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+110: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+111: make[2]: *** [build_all] Error 2
+112: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+134:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-aes.py", line 79, in check
+135:     raise ValueError('20F66 AES refused: ' + message)
+136: ValueError: 20F66 AES refused: software source revision
+137: unixnu: python3 failed (1); full log: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/logs/component-SoftwareAES.log
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+2864069: ld: warning: -new_linker is obsolete
+2864070: ld: warning: search path '/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform' not found
+2864071: Undefined symbols for architecture arm64:
+2864072:   "_native_verified_block_root_authorized", referenced from:
+2864073:       _bsd_init in bsd_init.o
+2864074: ld: symbol(s) not found for architecture arm64
+2864075: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+2864076: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+2864077: make[2]: *** [build_all] Error 2
+2864078: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2

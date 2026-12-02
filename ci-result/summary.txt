@@ -1,0 +1,6 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: c027c951320eb4482a4a7a25909ba176ceff6140
+Run: 46920752011 / 76
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
