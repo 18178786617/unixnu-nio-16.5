@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Execute real source/input audit refusal controls without editing reference inputs."""
 import argparse
+import hashlib
 import copy
 import importlib.util
 import json
@@ -595,11 +596,11 @@ def process_snapshot_binary_controls(audit, framework, refused):
     base = 0xfffffff007000000
 
     def fixture(*, weak=False, span=256, kernel_text=True, marker=True, duplicate=False,
-                sysctl=False):
+                sysctl=False, abort=False):
         data = bytearray(0x3000)
         text_name = b'__TEXT_EXEC' if kernel_text else b'__FAKE_EXEC'
         segment = struct.pack('<2I16s4Q4I', 0x19, 72, text_name, base, 0x2000, 0, 0x2000, 5, 5, 0, 0)
-        provider = b'_nio_sysctl_snapshot' if sysctl else b'_nio_process_thread_snapshot'
+        provider = b'_nio_abort_snapshot' if abort else b'_nio_sysctl_snapshot' if sysctl else b'_nio_process_thread_snapshot'
         symbols = [(provider, base + 0x1000, 0x80 if weak else 0),
                    (b'_after_process_snapshot', base + 0x1000 + span, 0)]
         if duplicate:
@@ -618,7 +619,8 @@ def process_snapshot_binary_controls(audit, framework, refused):
         data[0x2000:0x2000 + len(entries)] = entries
         data[0x2200:0x2200 + len(strings)] = strings
         if marker:
-            text = (b'provider=real-xnu8796-sysctl\0SYSCTLMAP:\0malformed-or-unavailable\0' if sysctl else
+            text = (b'provider=real-xnu8796-original-kcdata\0ABORT_DESC:\0ABORT_PAYLOAD:\0' if abort else
+                    b'provider=real-xnu8796-sysctl\0SYSCTLMAP:\0malformed-or-unavailable\0' if sysctl else
                     b'provider=real-xnu8796-readonly\0PROCESS: malformed-core-snapshot\0SCHED: tid=\0')
             data[0x1800:0x1800 + len(text)] = text
         return bytes(data)
@@ -663,6 +665,33 @@ def process_snapshot_binary_controls(audit, framework, refused):
         refused.append('R67 sysctl provider absent')
     else:
         raise AssertionError('Prior kernel without sysctl observer accepted')
+    def abort_inspect(data):
+        return audit.inspect_process_snapshot_provider(data, np.macho(data), np, symbol='_nio_abort_snapshot',
+            markers=(b'provider=real-xnu8796-original-kcdata', b'ABORT_DESC:', b'ABORT_PAYLOAD:'), row_words=208)
+    if abort_inspect(fixture(abort=True))['row_words'] != 208:
+        raise AssertionError('Abort positive binary control failed')
+    for label, options in (('weak abort provider', {'weak': True}),
+                           ('tiny abort provider', {'span': 4}),
+                           ('abort provider outside core text', {'kernel_text': False}),
+                           ('abort consumer absent', {'marker': False}),
+                           ('duplicate abort provider', {'duplicate': True})):
+        try:
+            abort_inspect(fixture(abort=True, **options))
+        except ValueError:
+            refused.append(label)
+        else:
+            raise AssertionError('Invalid original-abort provider accepted: ' + label)
+    actual_r77 = DEVICE.parents[1] / 'out/cand77-local-76d41343/kernel.macho'
+    if actual_r77.is_file():
+        data = actual_r77.read_bytes()
+        if hashlib.sha256(data).hexdigest() != 'fb3ffa2d7a519dfe5da2cb87db11ff4a0375f6e99fa5c2348753e1c928a55c0c':
+            raise AssertionError('Recorded prior R77 input changed')
+        try:
+            abort_inspect(data)
+        except ValueError:
+            refused.append('actual R77 has no original abort reason reader')
+        else:
+            raise AssertionError('Actual R77 incorrectly accepted for missing abort diagnosis')
 
 
 def execution_snapshot_binary_controls(audit, framework, refused):
@@ -874,7 +903,28 @@ def process_snapshot_source_contract(source):
             raise AssertionError('Actual sysctl execution or lock/policy altered: ' + token)
     if 'unique actual kern_newsysctl.o' not in (DEVICE / 'scripts/build-usb-debug.py').read_text():
         raise AssertionError('Sysctl provider must be the actual BSD compilation unit')
-    print(json.dumps({'actual_8796_snapshot_fields_checked': True, 'sysctl_eleven_real_sites_checked': True, 'host_layout_not_used_for_kernel': True,
+    abort_patch = patch.split('diff --git a/bsd/kern/kern_exit.c', 1)[1]
+    original_exit = (source / 'bsd/kern/kern_exit.c').read_text()
+    for token in ('int\nabort_with_payload(struct proc *cur_proc, struct abort_with_payload_args *args,',
+                  'exit_reason = build_userspace_exit_reason(reason_namespace, reason_code,',
+                  'psignal_try_thread_with_reason(p, current_thread(), SIGABRT, exit_reason);'):
+        if token not in original_exit:
+            raise AssertionError('Original8796 abort anchor absent: ' + token)
+    if any(line.startswith('-') and not line.startswith('---') for line in abort_patch.splitlines()):
+        raise AssertionError('Abort diagnostics must not remove/change original abort behavior')
+    for stage in (1, 2):
+        if abort_patch.count('nio_record_abort(' + str(stage) + ',') != 1:
+            raise AssertionError('PID1 abort must observe once before/after original kernel copy')
+    for field in ('osr_flags', 'osr_bufsize', 'osr_kcd_buf'):
+        if field not in (source / 'bsd/sys/reason.h').read_text():
+            raise AssertionError('Actual8796 reason field absent: ' + field)
+    for name in ('kcdata_iter_valid', 'kcdata_iter_type', 'kcdata_iter_size', 'kcdata_iter_payload', 'kcdata_iter_find_type'):
+        if name not in (source / 'osfmk/kern/kcdata.h').read_text():
+            raise AssertionError('Original kcdata bound API absent: ' + name)
+    if 'unique actual kern_exit.o' not in (DEVICE / 'scripts/build-usb-debug.py').read_text():
+        raise AssertionError('Abort provider must come from the actual kern_exit.o input')
+    print(json.dumps({'actual_8796_snapshot_fields_checked': True, 'sysctl_eleven_real_sites_checked': True,
+                      'original_abort_and_kcdata_sites_checked': True, 'host_layout_not_used_for_kernel': True,
                       'full_core_compilation': 'required in the next macOS CI, not claimed from Windows',
                       'runtime_verified': False}))
 

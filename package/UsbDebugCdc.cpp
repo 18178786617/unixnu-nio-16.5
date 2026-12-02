@@ -35,6 +35,7 @@ extern volatile unsigned int nio_boot_stage, nio_boot_startup_phase;
 int nio_process_thread_snapshot(unsigned int, uint64_t *, unsigned int);
 int nio_execution_snapshot(unsigned int, unsigned int, uint64_t *, unsigned int);
 int nio_sysctl_snapshot(uint64_t *, unsigned int);
+int nio_abort_snapshot(uint64_t *, unsigned int);
 extern volatile unsigned int nio_trust_cache_stage;
 extern volatile unsigned int nio_security_stage, nio_security_img4_version, nio_security_amfi_version;
 extern volatile unsigned int nio_security_owner_mode;
@@ -1021,6 +1022,44 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                 }
             }
         }
+    } else if (strEq(raw, "abort.state")) {
+        // The core copied only original kernel-owned kcdata, never USB user reads.
+        uint64_t *row = static_cast<uint64_t *>(IOMallocZero(208 * sizeof(uint64_t)));
+        if (!row) {
+            s.reply.writeStr("[usb] ABORT: allocation-failed\r\n");
+        } else {
+            const int rc = nio_abort_snapshot(row, 208);
+            const bool valid = !rc && row[0] && !(row[0] & 1) && row[1] == 1 &&
+                               row[2] >= 1 && row[2] <= 2 && row[3] == 1 &&
+                               row[9] <= 1023 && row[10] <= 1 && row[11] <= 3 &&
+                               row[12] <= 512 && row[13] <= 1;
+            if (!valid) {
+                snprintf(buf, sizeof(buf), "[usb] ABORT: rc=%d stable=0 malformed-or-unavailable\r\n", rc);
+                s.reply.writeStr(buf);
+            } else {
+                snprintf(buf, sizeof(buf), "[usb] ABORT: provider=real-xnu8796-original-kcdata gen=%llu stage=%llu pid=%llu namespace=%llu code=%llu flags=%llx requested=%llu original_flags=%llx desc_bytes=%llu desc_truncated=%llu payload_status=%llu payload_bytes=%llu payload_truncated=%llu\r\n",
+                         row[0], row[2], row[3], row[4], row[5], row[6], row[7], row[8],
+                         row[9], row[10], row[11], row[12], row[13]);
+                s.reply.writeStr(buf);
+                s.reply.writeStr("[usb] ABORT_DESC: ");
+                // Escape controls so a user-supplied reason cannot forge protocol rows.
+                for (unsigned int i = 0; i < row[9]; ++i) {
+                    unsigned int ch = unsigned((row[16 + i / 8] >> ((i % 8) * 8)) & 255);
+                    if (ch >= 32 && ch < 127 && ch != 92) {
+                        char text[2] = {char(ch), 0}; s.reply.writeStr(text);
+                    } else {
+                        char text[5]; snprintf(text, sizeof(text), "\\x%02x", ch); s.reply.writeStr(text);
+                    }
+                }
+                s.reply.writeStr("\r\n[usb] ABORT_PAYLOAD: ");
+                for (unsigned int i = 0; i < row[12]; ++i) {
+                    unsigned int ch = unsigned((row[144 + i / 8] >> ((i % 8) * 8)) & 255);
+                    char text[3]; snprintf(text, sizeof(text), "%02x", ch); s.reply.writeStr(text);
+                }
+                s.reply.writeStr("\r\n");
+            }
+            IOFree(row, 208 * sizeof(uint64_t));
+        }
     } else if (strEq(raw, "sysctl.state")) {
         uint64_t row[32] = {};
         const int rc = nio_sysctl_snapshot(row, 32);
@@ -1426,7 +1465,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if (strEq(raw, "ping")) {
         s.reply.writeStr("[usb] PONG TB-J716F\r\n");
     } else if (strEq(raw, "features")) {
-        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state sysctl.state aes.state exitlog display2 diag vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state abort.state sysctl.state aes.state exitlog display2 diag vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "help")) {
         s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "info") || strEq(raw, "uptime") || strEq(raw, "status")) {

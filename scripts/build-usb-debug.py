@@ -293,6 +293,12 @@ if len(sysctl_objects) != 1:
 sysctl_data = (kernel_objects / sysctl_objects[0]['path']).read_bytes()
 if '_nio_sysctl_snapshot' not in kernel_definitions(sysctl_data, filetype=1):
     sys.exit('USB sysctl snapshot must come from kern_newsysctl.o, never archive fallbacks')
+abort_objects = [row for row in kernel_report['objects'] if Path(row['path']).name == 'kern_exit.o']
+if len(abort_objects) != 1:
+    sys.exit('USB abort snapshot requires the unique actual kern_exit.o link input')
+abort_data = (kernel_objects / abort_objects[0]['path']).read_bytes()
+if '_nio_abort_snapshot' not in kernel_definitions(abort_data, filetype=1):
+    sys.exit('USB abort snapshot must come from kern_exit.o, never archive fallbacks')
 unresolved = sorted(undefined - resolved)
 (out / 'link-closure.json').write_text(json.dumps({
     'undefined_imports': len(undefined), 'unresolved': unresolved,

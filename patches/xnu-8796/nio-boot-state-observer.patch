@@ -579,3 +579,118 @@ diff --git a/bsd/kern/kern_newsysctl.c b/bsd/kern/kern_newsysctl.c
  }
  
 
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -1328,3 +1328,104 @@
++/* PID1 abort diagnostics: only the original, already-copied kernel kcdata.
++ * No added user reads, allocations, locks, signals or scheduler changes.
++ * Stage1 precedes the original copy path; stage2 precedes signal delivery.
++ * Generation admission is nonblocking; USB readers never follow pointers. */
++static uint64_t nio_abort_row[208];
++int nio_abort_snapshot(uint64_t *, unsigned int);
++
++static void __attribute__((noinline))
++nio_record_abort(unsigned int stage, proc_t p, os_reason_t reason,
++    uint32_t name_space, uint64_t code, uint32_t requested, uint64_t flags)
++{
++	if (!p || proc_getpid(p) != 1 || stage < 1 || stage > 2) {
++		return;
++	}
++	uint64_t generation = __atomic_load_n(nio_abort_row, __ATOMIC_RELAXED);
++	if ((generation & 1) || !__atomic_compare_exchange_n(nio_abort_row,
++	    &generation, generation + 1, FALSE, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
++		return;
++	}
++	for (unsigned int word = 1; word < 208; ++word) {
++		__atomic_store_n(nio_abort_row + word, 0, __ATOMIC_RELAXED);
++	}
++	__atomic_store_n(nio_abort_row + 1, 1, __ATOMIC_RELAXED);
++	__atomic_store_n(nio_abort_row + 2, stage, __ATOMIC_RELAXED);
++	__atomic_store_n(nio_abort_row + 3, 1, __ATOMIC_RELAXED);
++	__atomic_store_n(nio_abort_row + 4, name_space, __ATOMIC_RELAXED);
++	__atomic_store_n(nio_abort_row + 5, code, __ATOMIC_RELAXED);
++	__atomic_store_n(nio_abort_row + 6, flags, __ATOMIC_RELAXED);
++	__atomic_store_n(nio_abort_row + 7, requested, __ATOMIC_RELAXED);
++	if (reason) {
++		__atomic_store_n(nio_abort_row + 8, reason->osr_flags, __ATOMIC_RELAXED);
++	}
++	unsigned int status = 1; /* no original buffer */
++	if (reason && reason->osr_kcd_buf && reason->osr_bufsize && reason->osr_bufsize <= 8192) {
++		kcdata_iter_t begin = kcdata_iter(reason->osr_kcd_buf, reason->osr_bufsize);
++		status = 2; /* malformed original buffer */
++		if (kcdata_iter_valid(begin) && kcdata_iter_type(begin) == KCDATA_BUFFER_BEGIN_OS_REASON) {
++			status = 3;
++			for (unsigned int item = 0; item < 2; ++item) {
++				uint32_t type = item ? EXIT_REASON_USER_PAYLOAD : EXIT_REASON_USER_DESC;
++				kcdata_iter_t iter = kcdata_iter_find_type(begin, type);
++				if (!kcdata_iter_valid(iter)) {
++					continue;
++				}
++				unsigned int length = kcdata_iter_size(iter);
++				const unsigned char *bytes = kcdata_iter_payload(iter);
++				unsigned int cap = item ? 512 : 1023;
++				unsigned int copied = 0;
++				for (unsigned int word = 0; word < (item ? 64U : 128U); ++word) {
++					uint64_t value = 0;
++					for (unsigned int byte = 0; byte < 8 && copied < length && copied < cap; ++byte) {
++						unsigned int ch = bytes[copied];
++						if (!item && !ch) {
++							cap = copied;
++							break;
++						}
++						value |= (uint64_t)ch << (byte * 8);
++						++copied;
++					}
++					__atomic_store_n(nio_abort_row + (item ? 144 : 16) + word, value, __ATOMIC_RELAXED);
++				}
++				__atomic_store_n(nio_abort_row + (item ? 12 : 9), copied, __ATOMIC_RELAXED);
++				__atomic_store_n(nio_abort_row + (item ? 13 : 10), item ? length > 512U : (copied == 1023 && length > copied && bytes[copied] != 0), __ATOMIC_RELAXED);
++			}
++		}
++	} else if (reason && reason->osr_bufsize > 8192) {
++		status = 2;
++	}
++	__atomic_store_n(nio_abort_row + 11, status, __ATOMIC_RELAXED);
++	__atomic_store_n(nio_abort_row, generation + 2, __ATOMIC_RELEASE);
++}
++
++int
++nio_abort_snapshot(uint64_t *out, unsigned int count)
++{
++	if (!out || count != 208) {
++		return EINVAL;
++	}
++	for (unsigned int word = 0; word < count; ++word) {
++		out[word] = 0;
++	}
++	for (unsigned int attempt = 0; attempt < 3; ++attempt) {
++		uint64_t generation = __atomic_load_n(nio_abort_row, __ATOMIC_ACQUIRE);
++		if (!generation) {
++			return ENOENT;
++		}
++		if (generation & 1) {
++			continue;
++		}
++		for (unsigned int word = 1; word < 208; ++word) {
++			out[word] = __atomic_load_n(nio_abort_row + word, __ATOMIC_RELAXED);
++		}
++		__atomic_thread_fence(__ATOMIC_ACQUIRE);
++		if (generation == __atomic_load_n(nio_abort_row, __ATOMIC_ACQUIRE)) {
++			out[0] = generation;
++			return 0;
++		}
++	}
++	return EBUSY;
++}
++
+ #define OS_REASON_IFLAG_USER_FAULT 0x1
+ 
+ #define OS_REASON_TOTAL_USER_FAULTS_PER_PROC  5
+@@ -1369,3 +1470,5 @@
++	if (!internal_flags) nio_record_abort(1, p, OS_REASON_NULL, reason_namespace, reason_code, payload_size, reason_flags);
+ 	exit_reason = build_userspace_exit_reason(reason_namespace, reason_code,
+ 	    payload, payload_size, reason_string, reason_flags | OS_REASON_FLAG_ABORT);
++	if (!internal_flags) nio_record_abort(2, p, exit_reason, reason_namespace, reason_code, payload_size, reason_flags);
+ 
+
