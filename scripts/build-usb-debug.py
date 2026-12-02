@@ -299,6 +299,12 @@ if len(abort_objects) != 1:
 abort_data = (kernel_objects / abort_objects[0]['path']).read_bytes()
 if '_nio_abort_snapshot' not in kernel_definitions(abort_data, filetype=1):
     sys.exit('USB abort snapshot must come from kern_exit.o, never archive fallbacks')
+cache_objects = [row for row in kernel_report['objects'] if Path(row['path']).name == 'kern_exec.o']
+if len(cache_objects) != 1:
+    sys.exit('USB cache snapshot requires the unique actual kern_exec.o link input')
+cache_data = (kernel_objects / cache_objects[0]['path']).read_bytes()
+if '_nio_cache_snapshot' not in kernel_definitions(cache_data, filetype=1):
+    sys.exit('USB cache snapshot must come from kern_exec.o, never archive fallbacks')
 unresolved = sorted(undefined - resolved)
 (out / 'link-closure.json').write_text(json.dumps({
     'undefined_imports': len(undefined), 'unresolved': unresolved,

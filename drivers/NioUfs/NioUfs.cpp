@@ -1948,6 +1948,7 @@ static constexpr size_t kDigestBytes = 48;
 extern "C" {
 int native_ufs_block_authenticates(IOService *provider, const char *uuid, uint8_t *digest);
 int native_verified_block_root_authorized(dev_t device);
+int native_verified_block_volume_authorized(dev_t device, const char *uuid);
 int native_verified_block_manifest_sha384(dev_t device, const char *uuid, uint8_t digest[48]);
 int native_verified_block_volume_device(const char *uuid, dev_t *device, char *path, size_t size);
 }
@@ -2007,6 +2008,16 @@ static int verifiedVolumeQuery(dev_t device, const char *expectedUUID, uint8_t *
 extern "C" int native_verified_block_root_authorized(dev_t device)
 {
     return verifiedVolumeQuery(device, "97A3EB1A-5218-4936-BC85-9574EC2C8CC9", nullptr);
+}
+
+extern "C" int native_verified_block_volume_authorized(dev_t device, const char *uuid)
+{
+    // A mounted cache is not the OS root: require its own exact pinned UUID,
+    // physical window, full SHA and IOMedia ancestry. Never relax the OS helper.
+    if (!uuid) return 0;
+    bool allowed = false;
+    for (const auto &pin : kNioPinnedRoots) if (!strcmp(uuid, pin.uuid)) allowed = true;
+    return allowed && verifiedVolumeQuery(device, uuid, nullptr);
 }
 
 extern "C" int native_verified_block_manifest_sha384(dev_t device, const char *uuid, uint8_t digest[48])

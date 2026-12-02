@@ -1004,6 +1004,44 @@ static int controls(){Session s;for(mode=0;mode<11;++mode){calls=allocated=frees
             'original_abort_signal_preserved': True, 'runtime_verified': False}
 
 
+def cache_usb_controls(cc, target, zig):
+    """Compile and execute the exact new read-only SystemOS command block."""
+    usb = (DEVICE / 'package/UsbDebugCdc.cpp').read_text()
+    lo = usb.index('    } else if (strEq(raw, "cache.state"))')
+    hi = usb.index('    } else if (strEq(raw, "aes.state"))', lo)
+    if ('int nio_cache_snapshot(uint64_t *, unsigned int);' not in usb or
+            re.search(r'nio_cache_snapshot[^\n]*weak', usb) or
+            'nio_cache_snapshot' in (DEVICE / 'package/LinkStubs.c').read_text()):
+        raise AssertionError('Cache diagnostics must be strong original-core imports')
+    text = r'''#include <stdint.h>
+#include <stddef.h>
+static unsigned mode,calls,rows;
+static bool strEq(const char*a,const char*b){while(*a && *a==*b){++a;++b;}return *a==*b;}
+struct Reply{void writeStr(const char*){}};struct Session{Reply reply;};
+__attribute__((format(printf,3,4))) static int snprintf(char*out,size_t n,const char*fmt,...){if(n)*out=0;if(!strEq(fmt,"[usb] CACHE: rc=%d unavailable\r\n"))++rows;return 0;}
+extern "C" int nio_cache_snapshot(uint64_t*out,unsigned n){++calls;if(n!=24)return 22;if(mode==1)return 16;out[0]=mode==2?0:mode==3?2:1;return 0;}
+static void command(Session&s,const char*raw){char buf[512];if(false){
+''' + usb[lo:hi] + r'''} }
+static int controls(){Session s;for(mode=0;mode<4;++mode){calls=rows=0;command(s,"cache.state");if(calls!=1 || rows!=(mode==0?1U:0U))return 10+mode;}return 0;}
+'''
+    cxx = [*cc[:-1], 'c++'] if cc[-1] in ('cc', 'clang') else [*cc]
+    flags = ['-O2', '-ffreestanding', '-fno-stack-protector', '-fno-sanitize=all', '-std=c++17', '-Werror', '-Wformat']
+    with tempfile.TemporaryDirectory() as td:
+        p=Path(td);src=p/'cache-usb.cpp';obj=p/'cache-usb.o'
+        src.write_text(text+'\n__attribute__((used)) int test(){return controls();}\n')
+        run([*cxx,*target,*flags,'-c',src,'-o',obj]);check_arm64(obj)
+        if sys.platform=='win32':
+            dll=p/'cache-usb.dll';src.write_text(text+'\nextern "C" __declspec(dllexport) int test(){return controls();}\n')
+            run([*cxx,'-target','x86_64-windows-gnu',*flags,'-c',src,'-o',obj])
+            run([str(zig),'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),obj])
+            lib=ctypes.CDLL(str(dll));value=lib.test();ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+            if value:raise AssertionError('Actual cache USB consumer failed: '+str(value))
+        else:
+            exe=p/'cache-usb';src.write_text(text+'\nint main(){return controls();}\n')
+            run([*cxx,*flags,'-fhosted',src,'-o',exe]);run([exe])
+    return {'actual_cache_usb_modes':4,'strong_original_core_import':True,'sample_racy_explicit':True,'runtime_verified':False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--zig', type=Path, help='Existing Zig compiler for local Windows checks')
@@ -1030,6 +1068,7 @@ def main():
     execution_controls = execution_snapshot_controls(cc, target, args.zig)
     sysctl_controls = sysctl_snapshot_controls(cc, target, args.zig)
     abort_controls = abort_snapshot_controls(cc, target, args.zig)
+    cache_controls = cache_usb_controls(cc, target, args.zig)
     records = [('_external', 0x0f), ('_private', 0x1e), ('_static', 0x0e),
                ('_debug', 0x24), ('_missing', 0x01)]
     strings = bytearray(b'\0')
@@ -1308,6 +1347,7 @@ char *strstr(const char *s, const char *needle) {
                       'execution_snapshot_controls': execution_controls,
                       'sysctl_snapshot_controls': sysctl_controls,
                       'abort_snapshot_controls': abort_controls,
+                      'cache_usb_controls': cache_controls,
                       'runtime_usb_verified': False}, indent=2))
 
 

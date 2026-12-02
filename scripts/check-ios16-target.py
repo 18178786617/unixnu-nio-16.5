@@ -81,9 +81,15 @@ def inspect_config(config, switches):
             'SoftwareAES source must be pinned to the audited implementation')
     for name in ('NATIVE_IOSTORAGE', 'NATIVE_LEGACY_DISPLAY', 'NATIVE_MOBILE_DISPLAY',
                  'NATIVE_ADRENO', 'NATIVE_VIRTIO_BLOCK', 'NATIVE_RAM_BLOCK',
-                 'OWNER_CACHE_MOUNT', 'OWNER_DATA_MOUNT', 'OWNER_BOOT_MANIFEST'):
+                 'OWNER_DATA_MOUNT', 'OWNER_BOOT_MANIFEST', 'OWNER_CACHE_STARTUP',
+                 'OWNER_CACHE_CARRIER', 'OWNER_CRYPTEX_FILES'):
         require(switches.get('XNU_' + name) is False, 'Unqualified source-stage switch: ' + name)
-    require(not any('VOLUME_UUID' in key for key in switches), 'Old volume UUID in resolved defconfig')
+    require(switches.get('XNU_OWNER_CACHE_MOUNT') is True and
+            switches.get('XNU_OWNER_UNION_SYSTEMOS') is True,
+            'R78 needs the original read-only SystemOS cache union before launchd')
+    require(switches.get('XNU_OWNER_CACHE_VOLUME_UUID') == UFS_SYSTEMOS_UUID and
+            {key for key in switches if 'VOLUME_UUID' in key} == {'XNU_OWNER_CACHE_VOLUME_UUID'},
+            'Cache selection must name only the measured20F66 SystemOS UUID')
     for arg in ('sheng-data-persist=0', 'native-ufs-root=1', 'nio-root-lba=%d' % UFS_ROOT_LBA,
                 'j716f-usb=1'):
         require(arg in config['payload']['kernel_args'], 'Required bring-up argument missing: ' + arg)
@@ -838,6 +844,18 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             markers=(b'provider=real-xnu8796-sysctl', b'SYSCTLMAP:', b'malformed-or-unavailable'), row_words=32)
         abort_report = inspect_process_snapshot_provider(data, image, np, symbol='_nio_abort_snapshot',
             markers=(b'provider=real-xnu8796-original-kcdata', b'ABORT_DESC:', b'ABORT_PAYLOAD:'), row_words=208)
+        for name in ('_nio_cache_snapshot',
+                     '_native_owner_cache_stage', '_native_owner_cache_status',
+                     '_native_owner_cache_authorized', '_native_owner_cache_path_bound',
+                     '_native_verified_block_volume_authorized'):
+            require(name in symbols, 'R78 actual SystemOS consumer/provider absent: ' + name)
+        for marker in (b'provider=real-kern_exec-SystemOS',
+                       b'/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64',
+                       b'offline owner SystemOS mount failed: %d'):
+            require(marker in data, 'R78 actual SystemOS mount/path consumer absent')
+        require('_native_owner_cache_dyld_flags' not in symbols and
+                '_native_owner_cache_carrier_accepts' not in symbols,
+                'SystemOS mounting must not introduce no-ignition/carrier experiments')
         for name in ('_native_usb_debug_probe', '_nio_usb_debug_startup', '_nio_usb_debug_register'):
             require(name in symbols, 'USB candidate missing linked symbol: ' + name)
         for marker in (b'NIOUSB InitIOKit hook', b'NIOUSB probe enable=', b'j716f-usb', b'J716FDBG01'):

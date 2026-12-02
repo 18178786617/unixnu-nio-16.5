@@ -1248,6 +1248,135 @@ def aes_provider_controls(audit, framework, donor, refused, soc=None, xnu_source
             raise AssertionError('Actual failing R75 AES provider accepted for the nonce fix')
 
 
+def readonly_systemos_controls(source, framework):
+    """Replay the actual mount consumer with bounded API doubles, not an ABI claim."""
+    import re
+    import ctypes
+    import shutil
+    prepare = load('readonly_systemos_adapter', DEVICE / 'scripts/prepare-ios16-ci.py')
+    raw = subprocess.check_output(['git', '-C', str(framework), 'show',
+                                  prepare.FRAMEWORK_COMMIT + ':scripts/build-xnu-4k-baseline.sh'], text=True)
+    adapted = prepare.adapt_readonly_systemos_gate(raw)
+    if prepare.adapt_readonly_systemos_gate(adapted) != adapted:
+        raise AssertionError('Readonly union gate must be idempotent')
+    start = adapted.index('if [ "$OWNER_UNION_SYSTEMOS" = 1 ] &&')
+    block = adapted[start:adapted.index('\nfi', start) + 3]
+    for mount, trust, startup, fallback, good in ((1,1,0,0,True),(0,1,0,0,False),
+                                               (1,0,0,0,False),(1,1,1,0,False),(1,1,0,1,False)):
+        script = f'OWNER_UNION_SYSTEMOS=1; OWNER_CACHE_MOUNT={mount}; OWNER_ROOT_TRUST={trust}; OWNER_CACHE_STARTUP={startup}; OWNER_CRYPTEX_FILES={fallback};\n' + block
+        result = subprocess.run([shutil.which('bash') or 'bash', '-s'], input=script, capture_output=True, text=True)
+        if (result.returncode == 0) != good:
+            raise AssertionError('Actual readonly union dependency failed: ' + script)
+    patch = (DEVICE / 'patches/xnu-8796/offline-owner-systemos-mount.patch').read_text()
+    lo, hi = patch.index('+#if defined(XNU_OWNER_CACHE_MOUNT)'), patch.index('+#if defined(XNU_OWNER_DATA_MOUNT)')
+    actual = '\n'.join(line[1:] for line in patch[lo:hi].splitlines() if line.startswith('+'))
+    if ('native_verified_block_volume_authorized(actual, volume)' not in actual or
+            'native_verified_block_root_authorized(root_device)' not in actual or
+            'path_bound' not in actual):
+        raise AssertionError('Separate root/cache/path binding must remain enforced')
+    for token in ('CONFIG_UNION_MOUNTS', 'MNT_UNION', 'rootvnode'):
+        if token not in (source / 'bsd/vfs/vfs_syscalls.c').read_text():
+            raise AssertionError('Actual8796 native union API absent')
+    rule = (source / 'makedefs/MakeInc.rule').read_text()
+    if '${$@_CFLAGS_ADD}' not in rule:
+        raise AssertionError('Actual8796 per-file flag carrier absent')
+    prefix = r'''#include <stdint.h>
+#include <stddef.h>
+#define XNU_OWNER_CACHE_MOUNT 1
+#define XNU_OWNER_UNION_SYSTEMOS 1
+#define XNU_OWNER_CACHE_STARTUP 0
+#define XNU_OWNER_BOOT_MANIFEST 0
+#define XNU_OWNER_DATA_MOUNT 0
+#define CONFIG_UNION_MOUNTS 1
+#define DEVELOPMENT 1
+#define DEBUG 0
+#define EINVAL 22
+#define ENOENT 2
+#define EAUTH 80
+#define NODEV (-1)
+#define NULLVP ((vnode_t)0)
+#define USER_ADDR_NULL 0
+#define MNT_RDONLY 1
+#define MNT_UNION 32
+#define VREG 1
+#define VDIR 2
+typedef int dev_t;typedef unsigned long long user_addr_t,user64_addr_t;
+typedef void *proc_t;
+struct fs {const char *f_fstypename;};
+typedef struct mount_obj {uint64_t flags;int device;struct fs fs;} *mount_t;
+typedef struct vnode {mount_t m;mount_t covered;int type;} *vnode_t;
+struct mount_args {user_addr_t type,path;int flags;user_addr_t data;};
+static struct mount_obj os_mount={1,10,{"apfs"}},cache_mount={33,20,{"apfs"}};
+static struct vnode os_root={&os_mount,&cache_mount,VDIR},cache_root={&cache_mount,0,VDIR},cache_file={&cache_mount,0,VREG};
+static vnode_t rootvnode=&os_root;
+static unsigned mode,mount_calls,put_calls,root_checks,cache_checks,copy_calls;
+static void *memcpy(void*d,const void*s,size_t n){for(size_t i=0;i<n;++i)((volatile char*)d)[i]=((const char*)s)[i];return d;}
+static size_t strlen(const char*s){size_t n=0;while(s[n])++n;return n;}
+static int strcmp(const char*a,const char*b){while(*a && *a==*b){++a;++b;}return (unsigned char)*a-(unsigned char)*b;}
+static size_t strlcpy(char*d,const char*s,size_t n){size_t len=strlen(s);if(n){size_t m=len<n-1?len:n-1;memcpy(d,s,m);d[m]=0;}return len;}
+static mount_t vnode_mount(vnode_t v){return v->m;}
+static vnode_t vfs_devvp(mount_t m){return m==&os_mount?&os_root:&cache_root;}
+static dev_t vnode_specrdev(vnode_t v){return v->m->device;}
+static void vnode_put(vnode_t v){(void)v;++put_calls;}
+static uint64_t vfs_flags(mount_t m){return m->flags;}
+static struct fs *vfs_statfs(mount_t m){return &m->fs;}
+static mount_t vnode_mountedhere(vnode_t v){return v->covered;}
+static int vnode_vtype(vnode_t v){return v->type;}
+static void *vfs_context_current(void){return 0;}
+static int copyout(const void*data,user_addr_t at,size_t n){(void)data;(void)at;(void)n;++copy_calls;return mode==3?14:0;}
+static int mount(proc_t p,struct mount_args*q,int32_t*r){(void)p;(void)r;++mount_calls;if(q->flags!=33)return 99;if(mode==4)return 5;rootvnode=&cache_root;return 0;}
+static int vnode_lookup(const char*path,int flags,vnode_t*out,void*ctx){(void)flags;(void)ctx;
+ if(!strcmp(path,"/")){if(mode==5)return 2;*out=&cache_root;return 0;}
+ if(mode==9)return 2;*out=mode==10?&os_root:&cache_file;return 0;
+}
+int native_verified_block_root_authorized(dev_t d){++root_checks;return d==10 && mode!=1 && !(mode==11 && root_checks>=2);}
+int native_verified_block_volume_device(const char*u,dev_t*d,char*p,size_t n){if(mode==2 || strcmp(u,"556915A0-5005-4DE5-B3E4-6B489DBB4C1A"))return 0;*d=20;strlcpy(p,"/dev/disk2s1",n);return 1;}
+int native_verified_block_volume_authorized(dev_t d,const char*u){++cache_checks;return mode!=8 && d==20 && !strcmp(u,"556915A0-5005-4DE5-B3E4-6B489DBB4C1A");}
+'''
+    suffix = r'''
+static int controls(void){
+ for(mode=0;mode<12;++mode){
+  mount_calls=put_calls=root_checks=cache_checks=copy_calls=0;rootvnode=&os_root;os_root.covered=&cache_mount;cache_mount.flags=33;cache_mount.device=20;
+  native_owner_cache_stage=0;native_owner_cache_path_status=-1;native_owner_cache_path_bound=0;
+  if(mode==6)cache_mount.flags=32;if(mode==7)os_root.covered=0;
+  user_addr_t env=0xfeed;int result=native_owner_cache_prepare(0,0x1000,&env);
+  if(mode==0){if(result || env || native_owner_cache_stage!=6 || native_owner_cache_authorized!=1 || native_owner_cache_root_recheck!=1 || native_owner_cache_path_bound!=1 || mount_calls!=1 || root_checks!=2 || cache_checks!=1)return 1;}
+  else if(!result)return 20+mode;
+  if((mode==1 || mode==2 || mode==3) && mount_calls)return 40+mode;
+  uint64_t row[26];for(unsigned i=0;i<26;++i)row[i]=0xface;
+  if(nio_cache_snapshot(row+1,24) || row[0]!=0xface || row[25]!=0xface || row[1]!=1 || row[2]!=(uint64_t)(int64_t)native_owner_cache_stage)return 60+mode;
+  if(nio_cache_snapshot(0,24)!=22 || nio_cache_snapshot(row+1,23)!=22 || nio_cache_snapshot(row+1,25)!=22)return 80+mode;
+ }
+ return 0;
+}
+'''
+    text = prefix + actual + suffix
+    if sys.platform == 'win32':
+        zig = DEVICE.parents[1] / 'toolchain/bin/zig.exe'; cc = [str(zig), 'cc']; target = ['-target','aarch64-ios']
+    else:
+        zig = None; sdk = subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-path'],text=True).strip()
+        cc = ['xcrun','clang']; target = ['-target','arm64-apple-ios17.0','-isysroot',sdk]
+    flags = ['-O1','-std=gnu11','-ffreestanding','-fno-stack-protector','-fno-sanitize=all','-Werror']
+    with tempfile.TemporaryDirectory() as td:
+        p=Path(td); src=p/'systemos.c'; obj=p/'systemos.o'
+        src.write_text(text+'\n__attribute__((used)) int test(void){return controls();}\n')
+        r=subprocess.run([*cc,*target,*flags,'-c',str(src),'-o',str(obj)],capture_output=True,text=True)
+        if r.returncode:raise AssertionError('Actual SystemOS ARM64 compile failed: '+r.stderr)
+        if struct.unpack_from('<4I',obj.read_bytes())!=(0xfeedfacf,0x100000c,0,1):raise AssertionError('Not realARM64')
+        if sys.platform=='win32':
+            dll=p/'systemos.dll';src.write_text(text+'\n__declspec(dllexport) int test(void){return controls();}\n')
+            subprocess.run([*cc,'-target','x86_64-windows-gnu',*flags,'-c',str(src),'-o',str(obj)],check=True)
+            subprocess.run([str(zig),'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),str(obj)],check=True)
+            lib=ctypes.CDLL(str(dll));value=lib.test();ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+            if value:raise AssertionError('Original SystemOS mount lifecycle control failed: '+str(value))
+        else:
+            exe=p/'systemos';src.write_text(text+'\nint main(void){return controls();}\n')
+            subprocess.run([*cc,*flags,'-fhosted',str(src),'-o',str(exe)],check=True);subprocess.run([str(exe)],check=True)
+    print(json.dumps({'original_SystemOS_function_compiled_arm64':True,'mount_path_identity_failure_controls':12,
+                      'actual_union_dependency_cases':5,'no_ignition_flag_added':True,'original_abort_preserved':True,
+                      'kernel_ABI_qualification':'next macOS CI required','runtime_verified':False}))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--framework', type=Path, required=True)
@@ -1294,6 +1423,13 @@ def main():
         ('root binding audit switched off', lambda c, s: s.update(XNU_OWNER_ROOT_AUDIT=False)),
         ('root mounted-media acceptance switched off', lambda c, s: s.update(XNU_OWNER_ROOT_TRUST=False)),
         ('R68 required AES provider disabled', lambda c, s: s.update(XNU_NATIVE_AES=False)),
+        ('R78 SystemOS mount disabled', lambda c, s: s.update(XNU_OWNER_CACHE_MOUNT=False)),
+        ('R78 native cache union disabled', lambda c, s: s.update(XNU_OWNER_UNION_SYSTEMOS=False)),
+        ('wrong actual SystemOS cache UUID', lambda c, s: s.update(XNU_OWNER_CACHE_VOLUME_UUID='8846FE78-2910-4297-AF97-D59BB6F8FC16')),
+        ('unrelated volume override', lambda c, s: s.update(XNU_OWNER_DATA_VOLUME_UUID='0'*36)),
+        ('unjustified no-ignition flag', lambda c, s: s.update(XNU_OWNER_CACHE_STARTUP=True)),
+        ('unjustified cache carrier exception', lambda c, s: s.update(XNU_OWNER_CACHE_CARRIER=True)),
+        ('unjustified dyld fallback experiment', lambda c, s: s.update(XNU_OWNER_CRYPTEX_FILES=True)),
         ('unqualified second transport', lambda c, s: s.update(XNU_NATIVE_VIRTIO_BLOCK=True)),
         ('missing UFS root arg', lambda c, s: c['payload'].update(kernel_args=[a for a in c['payload']['kernel_args'] if a != 'native-ufs-root=1'])),
         ('UFS ABI overclaim', lambda c, s: c['qualification'].update(storage_abi_qualified=True)),
@@ -1306,6 +1442,7 @@ def main():
     process_snapshot_source_contract(Path(report['source']['path']))
     process_snapshot_boundary_controls(Path(report['source']['path']), refused)
     native_pan_source_controls(Path(report['source']['path']), args.framework, refused)
+    readonly_systemos_controls(Path(report['source']['path']), args.framework)
     aes_provider_controls(audit, args.framework, args.donor, refused, args.soc, args.source)
     for name, mutate in controls:
         candidate, test_switches = copy.deepcopy(config), copy.deepcopy(switches)

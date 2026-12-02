@@ -34,6 +34,24 @@ def adapt_ufs_root_gates(text):
     return text
 
 
+def adapt_readonly_systemos_gate(text):
+    """Mount only the pinned native union, without no-ignition commpage changes.
+
+    The upstream union dependency on CACHE_STARTUP would otherwise enable a
+    separate dyld flag experiment. R78 justifies mounting existing SystemOS,
+    not changing original dyld selection or disabling its failure paths.
+    """
+    old = ('if [ "$OWNER_UNION_SYSTEMOS" = 1 ] && { [ "$OWNER_CACHE_STARTUP" != 1 ] || [ "$OWNER_CRYPTEX_FILES" != 0 ]; }; then\n'
+           "  echo 'Owner union composition requires authenticated startup and no fallback-path experiment' >&2")
+    new = ('if [ "$OWNER_UNION_SYSTEMOS" = 1 ] && { [ "$OWNER_CACHE_MOUNT" != 1 ] || [ "$OWNER_ROOT_TRUST" != 1 ] || [ "$OWNER_CACHE_STARTUP" != 0 ] || [ "$OWNER_CRYPTEX_FILES" != 0 ]; }; then\n'
+           "  echo 'NIO native union requires exact read-only root/cache binding, no dyld flag or fallback experiment' >&2")
+    if text.count(new) == 1 and old not in text:
+        return text
+    if text.count(old) != 1:
+        raise ValueError('Pinned readonly SystemOS union gate anchor mismatch')
+    return text.replace(old, new, 1)
+
+
 def adapt_chosen_children(text):
     """Preserve explicit typed /chosen children in the pinned shared ADT writer."""
     old_properties = "    chosen += typed_properties(platform.get('chosen', {}))"
@@ -112,7 +130,7 @@ if identifier == 'ArmCpu':
         script.write_text(text, encoding='utf-8', newline='\n')
     gate = framework / 'scripts/build-xnu-4k-baseline.sh'
     original = gate.read_text(encoding='utf-8')
-    adapted = adapt_native_pan_flags(adapt_ufs_root_gates(original))
+    adapted = adapt_readonly_systemos_gate(adapt_native_pan_flags(adapt_ufs_root_gates(original)))
     if adapted != original:
         subprocess.run([shutil.which('bash') or 'bash', '-n'], input=adapted.encode('utf-8'), check=True)
         gate.write_text(adapted, encoding='utf-8', newline='\n')
