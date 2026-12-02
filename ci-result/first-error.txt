@@ -1,0 +1,31 @@
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+1645702: In file included from /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/EXPORT_HDRS/bsd/sys/kernel_types.h      |                                                               ^
+1645703: :34:
+1645704: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/EXPORT_HDRS/bsd/sys/types.h:101:33: error: typedef redefinition with different types ('int32_t' (aka 'int') vs 'unsigned int')
+1645705:   101 | typed/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/bsd/netinet6/ipsec.h:366:41: note: expanded from macro '_ipsec_log'
+1645706: ef int32_t          366 |         os_log_with_ty     pe(OS_LOG_D    daddr_t;        /* disk address */
+1645707:       | EFAULT, type, fmt, ##__VA_ARGS__); \
+1645760: In file included from /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/EXPORT_HDRS/bsd/sys/kernel_types.h:34:
+1645761: In file included from /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/EXPORT_HDRS/bsd/sys/types.h:165:
+1645762: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/EXPORT_HDRS/bsd/sys/_types/_clock_t.h:31:33: error: typedef redefinition with different types ('__darwin_clock_t' (aka 'unsigned long') vs 'struct clock *')
+1645763:    31 | typedef __darwin_clock_t        clock_t;
+1645764:       |                                 ^
+1645765: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/osfmk/kern/kern_types.h:220:42: note: previous definition is here
+1645987:       |                                                    ~~~~~~~~~~~^
+1645988: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/bsd/netinet6/ipsec.hIn file included from /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/osfmk/kern/bsd_kern.c:51:
+1645989: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/EXPORT_HDRS/bsd/libkern/libkern.h:189:9: error: conflicting types for 'copyinstr'
+1645990:   189 | int     copyinstr(const user_addr_t uaddr, void *kaddr, size_t len, size_t *done) OS_WARN_RESULT;
+1645991:       |         ^
+1645992: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/osfmk/kern/misc_protos.h:147:12: note: previous declaration is here
+1646004:       |                                                                %u
+1646005: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/bsd/netinet6/ipsec.h:369:63: note: expanded from macro 'ipseclog'
+1646006:   369 | #define ipseclog(x)     do { if (ipsec_debug != 0)/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/osfmk/kern/bsd_kern.c:83:12: error: conflicting types for 'proc_pidversion'
+1646007:    83 | extern int proc_pidversion(void *p);
+1646008:       |            ^
+1646009: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/EXPORT_HDRS/bsd/sys/proc.h:389:12: note:  _ipsec_log x; } while (0)
+1646086:  int proc_pidversion(proc_t);
+1646087:       |            ^
+1646088: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/osfmk/kern/bsd_kern.c:84:12: error: conflicting types for 'proc_getcdhash'
+1646089:    84 | extern int proc_getcdhash(void *p, char *cdhash);
+1646090:       |            ^
+1646091: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/EXPORT_HDRS/bsd/sys/proc.h:395:12: note: previous declaration is here
