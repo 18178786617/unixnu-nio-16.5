@@ -18,6 +18,7 @@
 #include <libkern/OSKextLib.h>
 #include <kern/task.h>
 #include <kern/thread.h>
+#include <mach/vm_param.h> // PAGE_SHIFT_CONST uses this header's original language linkage.
 #include <pexpert/pexpert.h>
 
 extern "C" {
@@ -33,7 +34,6 @@ extern volatile unsigned int nio_boot_stage, nio_boot_startup_phase;
 extern volatile unsigned int nio_trust_cache_stage;
 extern volatile unsigned int nio_security_stage, nio_security_img4_version, nio_security_amfi_version;
 extern volatile unsigned int nio_security_owner_mode;
-extern int PAGE_SHIFT_CONST;
 extern unsigned int page_shift_user32;
 extern volatile unsigned long long nio_boot_startup_function;
 extern volatile unsigned int nio_match_probe_enter, nio_match_probe_return;

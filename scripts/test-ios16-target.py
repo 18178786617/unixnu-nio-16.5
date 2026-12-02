@@ -517,6 +517,77 @@ def load(name, path):
     return module
 
 
+def page_geometry_linkage_controls(source, refused):
+    """Compile the real8796 VM header with the production consumer declarations.
+
+    The earlier freestanding geometry test exercised values, but not the actual
+    C++ header linkage. Use the immutable public header bytes; do not replace
+    the declarations with a guessed test header or a fake page-size provider.
+    """
+    import hashlib
+    import re
+    header = source / 'osfmk/mach/arm/vm_param.h'
+    if hashlib.sha256(header.read_bytes()).hexdigest() != 'eb24020fe382a83750c2337240ceb5607e05ef68af14390408652f4e4a74e5fb':
+        raise AssertionError('Unexpected actual8796 VM header for R60 linkage regression')
+    usb = (DEVICE / 'package/UsbDebugCdc.cpp').read_text()
+    before_c, after_c = usb.split('extern "C" {', 1)
+    if '#include <mach/vm_param.h>' not in before_c or re.search(r'extern\s+int\s+PAGE_SHIFT_CONST\s*;', usb):
+        raise AssertionError('PAGE_SHIFT_CONST must come from the actual header, not a conflicting redeclaration')
+    declaration = re.search(r'^extern unsigned int page_shift_user32;', after_c, re.M)
+    if declaration is None:
+        raise AssertionError('Actual user32 page-size consumer declaration absent')
+    text = '#define KERNEL 1\n#include "' + header.resolve().as_posix() + '"\n'
+    text += 'extern "C" {\n' + declaration[0] + '\n}\n'
+    text += 'int actual_vm_shift(void) { return PAGE_SHIFT_CONST; }\n'
+    text += 'unsigned int actual_user_shift(void) { return page_shift_user32; }\n'
+    if sys.platform == 'win32':
+        zig = DEVICE.parents[1] / 'toolchain/zig/ziglang/zig.exe'
+        if not zig.is_file():
+            raise AssertionError('Existing Zig compiler needed for actual header linkage test')
+        compiler = [str(zig), 'c++', '-target', 'aarch64-ios']
+    else:
+        sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
+        compiler = ['xcrun', '--sdk', 'iphoneos', 'clang++', '-target', 'arm64-apple-ios17.0', '-isysroot', sdk]
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / 'actual-vm-consumer.cpp'
+        obj = Path(td) / 'actual-vm-consumer.o'
+        path.write_text(text)
+        command = [*compiler, '-ffreestanding', '-std=c++17', '-Werror', '-c', str(path), '-o', str(obj)]
+        good = subprocess.run(command, capture_output=True, text=True)
+        if good.returncode:
+            raise AssertionError('Actual8796 VM header consumer compilation failed: ' + good.stdout + good.stderr)
+        data = obj.read_bytes()
+        if struct.unpack_from('<4I', data) != (0xfeedfacf, 0x100000c, 0, 1):
+            raise AssertionError('Expected real ARM64 VM consumer object')
+        offset, table = 32, None
+        for _ in range(struct.unpack_from('<I', data, 16)[0]):
+            kind, length = struct.unpack_from('<2I', data, offset)
+            if kind == 2:
+                table = struct.unpack_from('<4I', data, offset + 8)
+            offset += length
+        if table is None:
+            raise AssertionError('Actual VM consumer object has no symbol table')
+        start, count, strings, size = table
+        imports = set()
+        for index in range(count):
+            key, kind, section, _, value = struct.unpack_from('<IBBHQ', data, start + index * 16)
+            end = data.find(b'\0', strings + key, strings + size)
+            if kind == 1 and section == 0 and value == 0:
+                imports.add(data[strings + key:end].decode())
+        if imports != {'_PAGE_SHIFT_CONST', '_page_shift_user32'}:
+            raise AssertionError('VM consumer changed the real source-kernel symbol ABI: ' + repr(imports))
+        # Exact former declaration placement, same real header and compiler.
+        bad = text.replace('extern "C" {\n', 'extern "C" {\nextern int PAGE_SHIFT_CONST;\n', 1)
+        path.write_text(bad)
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode == 0 or 'different language linkage' not in result.stderr or 'PAGE_SHIFT_CONST' not in result.stderr:
+            raise AssertionError('R60 real-header language-linkage failure was not reproduced')
+        refused.append('R60 actual VM header language-linkage conflict')
+    print(json.dumps({'actual_8796_vm_header_compiled': True, 'real_arm64_consumer_imports': sorted(imports),
+                      'r60_exact_linkage_error_reproduced': True, 'fake_geometry_provider': False,
+                      'runtime_verified': False}))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--framework', type=Path, required=True)
@@ -567,6 +638,9 @@ def main():
         ('runtime overclaim', lambda c, s: c['qualification'].update(runtime_qualified=True)),
     ]
     refused = []
+    if not report.get('source', {}).get('path'):
+        raise AssertionError('Real immutable XNU source required for VM header linkage regression')
+    page_geometry_linkage_controls(Path(report['source']['path']), refused)
     for name, mutate in controls:
         candidate, test_switches = copy.deepcopy(config), copy.deepcopy(switches)
         mutate(candidate, test_switches)
