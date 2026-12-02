@@ -2,9 +2,12 @@
 """Verify CI publishes the kernel and diagnostics as separate artifacts."""
 from pathlib import Path
 import importlib.util
+import json
+import os
 import re
 import sys
 import tempfile
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / '.github/workflows/kernel.yml'
@@ -81,6 +84,23 @@ try:
     spec = importlib.util.spec_from_file_location('nio_ci_collector', ROOT / 'scripts/collect-ci-result.py')
     collector = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(collector)
+    # The R65 scheduling failure never ran a collector. Do not fabricate such
+    # a result; a real collector invocation records measured runner variables
+    # while still refusing a kernel and runtime success without their evidence.
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        env = {'GITHUB_REPOSITORY': '18178786617/unixnu-nio-16.5', 'GITHUB_SHA': 'a' * 40,
+               'GITHUB_RUN_ID': '123', 'GITHUB_RUN_NUMBER': '9', 'GITHUB_RUN_ATTEMPT': '1',
+               'BUILD_RESULT': 'failure', 'RUNNER_OS': 'macOS', 'RUNNER_ARCH': 'ARM64',
+               'RUNNER_NAME': 'measured-test-runner', 'ImageOS': 'macos26', 'ImageVersion': 'test-image'}
+        with mock.patch.dict(os.environ, env, clear=True):
+            result = collector.collect(root / 'out', root / 'stage')
+        written = json.loads((root / 'stage/ci-result/inputs.json').read_text())
+        wanted = {key: env[key] for key in ('RUNNER_OS', 'RUNNER_ARCH', 'RUNNER_NAME', 'ImageOS', 'ImageVersion')}
+        if (result != written or result.get('runner_execution') != wanted or
+                result.get('collector_executed') is not True or result.get('candidate_present') is not False or
+                result.get('phone_changed') is not False or result.get('runtime_qualified') is not False):
+            errors.append('Actual runner provenance must not imply a candidate or runtime success')
     with tempfile.TemporaryDirectory() as directory:
         log = Path(directory) / 'kernel-bootstrap.log'
         log.write_text(

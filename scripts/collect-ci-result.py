@@ -105,6 +105,12 @@ def collect(out, stage):
                   donor_sha256='e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5',
                   build_result=os.environ.get('BUILD_RESULT', 'unknown'), runtime_qualified=False,
                   phone_changed=False, collected_at=datetime.now(timezone.utc).isoformat())
+    # R65 never acquired a macos-26 runner, so this collector did not run and
+    # no SSH result branch could exist. Record actual host evidence when it
+    # does execute; absence of these results must not imply an active build.
+    result['runner_execution'] = {key: os.environ.get(key) for key in (
+        'RUNNER_OS', 'RUNNER_ARCH', 'RUNNER_NAME', 'ImageOS', 'ImageVersion')}
+    result['collector_executed'] = True
     candidate = out / 'nio/ios-16.5-20F66/nio/kernel/kernel.macho'
     audit = out / 'ci/candidate-audit.json'
     qualified = result['build_result'] == 'success' and candidate.is_file() and audit.is_file()
