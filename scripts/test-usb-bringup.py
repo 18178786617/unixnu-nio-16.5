@@ -734,7 +734,7 @@ static int execution_test(void) {
             run([exe])
     usb = (DEVICE / 'package/UsbDebugCdc.cpp').read_text()
     lo = usb.index('    } else if (strEq(raw, "execution.state"))')
-    hi = usb.index('    } else if (strEq(raw, "abort.state"))', lo)
+    hi = usb.index('    } else if (strEq(raw, "exit.state"))', lo)
     consumer = r'''#include <stdint.h>
 #include <stddef.h>
 static unsigned mode,calls,rows;
@@ -1004,6 +1004,101 @@ static int controls(){Session s;for(mode=0;mode<11;++mode){calls=allocated=frees
             'original_abort_signal_preserved': True, 'runtime_verified': False}
 
 
+def exit_snapshot_controls(cc, target, zig):
+    """Execute production exit writer/reader and the exact USB parser block."""
+    patch = (DEVICE / 'patches/xnu-8796/nio-boot-state-observer.patch').read_text()
+    section = patch.split('diff --git a/bsd/kern/kern_exit.c', 1)[1]
+    lo, hi = section.index('+static uint64_t nio_exit_rows'), section.index('+/* PID1 abort diagnostics:')
+    actual = '\n'.join(line[1:] for line in section[lo:hi].splitlines() if line.startswith('+'))
+    for token in ('copyin(', 'copyout(', 'copyinstr(', 'kalloc', 'lck_', 'task_hold', 'task_suspend',
+                  'thread_resume(', 'thread_suspend(', 'vm_map_read', 'psignal_', 'panic('):
+        if token in actual:
+            raise AssertionError('Exit observation must not change original behavior: ' + token)
+    usb = (DEVICE / 'package/UsbDebugCdc.cpp').read_text()
+    if ('int nio_exit_snapshot(uint64_t *, unsigned int);' not in usb or
+            re.search(r'nio_exit_snapshot[^\n]*weak', usb) or
+            'nio_exit_snapshot' in (DEVICE / 'package/LinkStubs.c').read_text()):
+        raise AssertionError('Exit snapshot must be a strong kern_exit provider')
+    prefix = r'''#include <stdint.h>
+#include <stddef.h>
+#define EINVAL 22
+#define FALSE 0
+struct reason {uint32_t osr_namespace;uint64_t osr_code,osr_flags;};typedef struct reason *os_reason_t;
+struct process {int pid,p_ppid;char p_stat;unsigned p_flag,p_lflag,p_crash_behavior;void*exit_thread;int p_xstat;char p_name[32];};typedef struct process *proc_t;
+static int proc_getpid(proc_t p){return p->pid;}
+static char self;static uint64_t tick;
+static void *current_thread(void){return &self;}
+static uint64_t thread_tid(void*p){(void)p;return 263;}
+static uint64_t mach_absolute_time(void){return ++tick;}
+'''
+    suffix = r'''
+static int controls(void){
+ uint64_t out[202];for(unsigned i=0;i<202;++i)out[i]=0xface;
+ if(nio_exit_snapshot(out+1,200) || out[1]!=1 || out[2]!=8 || out[3] || out[4] || out[0]!=0xface || out[201]!=0xface)return 1;
+ struct process child={17,1,2,0x11,0x22,3,&self,0x1e00,"tzinit"};
+ struct process init={1,0,2,0,0,0,0,0,"launchd"};struct process foreign={18,2,2,0,0,0,0,0,"foreign"};
+ nio_record_exit(1,0,0,0,0);nio_record_exit(0,&child,0,0,0);nio_record_exit(20,&child,0,0,0);nio_record_exit(1,&foreign,0,0,0);
+ child.pid=2049;nio_record_exit(1,&child,0,0,0);child.pid=0;nio_record_exit(1,&child,0,0,0);child.pid=17;
+ if(nio_exit_snapshot(out+1,200) || out[3])return 2;
+ struct reason reason={6,0x123456789ULL,0x800};
+ for(unsigned stage=1;stage<=19;++stage){
+  nio_record_exit(stage,&child,0x1e00,-16,&reason);
+  if(nio_exit_snapshot(out+1,200))return 3;uint64_t*r=out+1+8+24;
+  if(out[3]!=1 || out[4] || r[0]!=(uint64_t)stage*2 || r[1]!=1 || r[2]!=stage || r[3]!=17 || r[4]!=1 || r[5]!=263 || r[6]!=0x1e00 || r[7]!=2 || r[8]!=0x11 || r[9]!=0x22 || r[10]!=3 || r[11]!=stage || (int64_t)r[12]!=-16 || r[13]!=6 || r[14]!=0x123456789ULL || r[15]!=0x800 || r[16]!=1 || r[17]!=0x1e00 || r[20]!=0x74696e697a74ULL)return 4;
+ }
+ for(unsigned i=0;i<32;++i)child.p_name[i]='Z';nio_record_exit(6,&child,0,0,0);if(nio_exit_snapshot(out+1,200))return 5;
+ uint64_t*r=out+1+8+24;if(r[23]!=0x005a5a5a5a5a5a5aULL || r[13] || r[14] || r[15])return 6;
+ uint64_t before=nio_exit_rows[1][0];nio_exit_rows[1][0]=before+1;nio_record_exit(7,&child,0,0,0);
+ if(nio_exit_rows[1][0]!=before+1 || nio_exit_snapshot(out+1,200) || out[3] || out[4]!=1)return 7;
+ for(unsigned i=0;i<24;++i)if(out[1+8+24+i])return 8;
+ nio_exit_rows[1][0]=before;child.pid=25;nio_record_exit(1,&child,0,0,0);if(nio_exit_snapshot(out+1,200) || out[1+8+24+3]!=25 || out[3]!=1)return 9;
+ nio_record_exit(1,&init,0,0,0);if(nio_exit_snapshot(out+1,200) || out[1+8+24+3]!=1)return 10;
+ for(unsigned i=0;i<8;++i){child.pid=(int)i+16;nio_record_exit(1,&child,0,0,0);}
+ if(nio_exit_snapshot(out+1,200) || out[3]!=8 || out[4])return 11;
+ for(unsigned i=0;i<202;++i)out[i]=0xface;
+ if(nio_exit_snapshot(0,200)!=EINVAL || nio_exit_snapshot(out+1,199)!=EINVAL || nio_exit_snapshot(out+1,201)!=EINVAL)return 12;
+ for(unsigned i=0;i<202;++i)if(out[i]!=0xface)return 13;
+ return 0;
+}
+'''
+    def execute(text, stem, compiler, flags, cpp=False):
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td);src=p/(stem+('.cpp' if cpp else '.c'));obj=p/(stem+'.o')
+            src.write_text(text+'\n__attribute__((used)) int test(void){return controls();}\n')
+            run([*compiler,*target,*flags,'-c',src,'-o',obj]);check_arm64(obj)
+            if sys.platform=='win32':
+                dll=p/(stem+'.dll');src.write_text(text+('\nextern "C" ' if cpp else '\n')+'__declspec(dllexport) int test(void){return controls();}\n')
+                run([*compiler,'-target','x86_64-windows-gnu',*flags,'-c',src,'-o',obj])
+                run([str(zig),'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),obj])
+                lib=ctypes.CDLL(str(dll));value=lib.test();ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+                if value:raise AssertionError(stem+' actual-source failed: '+str(value))
+            else:
+                exe=p/stem;src.write_text(text+'\nint main(void){return controls();}\n')
+                run([*compiler,*flags,'-fhosted',src,'-o',exe]);run([exe])
+    flags=['-O2','-ffreestanding','-fno-stack-protector','-fno-sanitize=all','-Werror']
+    execute(prefix+actual+suffix,'exit-core',cc,[*flags,'-std=gnu11'])
+    lo=usb.index('    } else if (strEq(raw, "exit.state"))')
+    hi=usb.index('    } else if (strEq(raw, "abort.state"))',lo)
+    consumer = r'''#include <stdint.h>
+#include <stddef.h>
+static unsigned mode,calls,allocated,frees,rows,maps;static uint64_t storage[200];
+static bool strEq(const char*a,const char*b){while(*a && *a==*b){++a;++b;}return *a==*b;}
+static void *IOMallocZero(size_t n){++allocated;if(mode==11)return nullptr;if(n!=sizeof(storage))return nullptr;for(auto&v:storage)v=0;return storage;}
+static void IOFree(void*p,size_t n){if(p==storage && n==sizeof(storage))++frees;}
+struct Reply{void writeStr(const char*p){if(strEq(p,"[usb] EXITMAP: 1=exit-enter 2/3=transaction 4/5=signal-lock 6/7=prepare 8/9=critical 10/11=coredump 12/13=sync 14/15=perf 16=prepare-return 17/18=task-terminate 19=proc-exit\r\n"))++maps;}};struct Session{Reply reply;};
+__attribute__((format(printf,3,4))) static int snprintf(char*out,size_t n,const char*fmt,...){if(n)*out=0;if(fmt[6]=='E' && fmt[10]=='R')++rows;return 0;}
+extern "C" int nio_exit_snapshot(uint64_t*r,unsigned n){++calls;if(n!=200)return 22;if(mode==1)return 16;r[0]=mode==2?2:1;r[1]=mode==3?7:8;r[2]=mode==12?0:1;r[3]=mode==13?8:0;auto*p=r+8+24;p[0]=mode==4?3:2;p[1]=1;p[2]=mode==5?20:10;p[3]=mode==6?2049:mode==7?18:17;p[4]=mode==8?2:1;p[20]='t';if(mode==9)p[1]=2;if(mode==10)r[2]=9;return 0;}
+static void command(Session&s,const char*raw){char buf[512];if(false){
+''' + usb[lo:hi] + r'''} }
+static int controls(){Session s;for(mode=0;mode<14;++mode){calls=allocated=frees=rows=maps=0;command(s,"exit.state");if(allocated!=1 || calls!=(mode==11?0U:1U) || frees!=(mode==11?0U:1U))return 20+mode;if(rows!=(mode==0?1U:0U) || maps!=(mode==0?1U:0U))return 40+mode;}return 0;}
+'''
+    cxx=[*cc[:-1],'c++'] if cc[-1] in ('cc','clang') else [*cc]
+    execute(consumer,'exit-usb',cxx,[*flags,'-std=c++17','-Wformat'],cpp=True)
+    return {'actual_core_arm64_and_host_executed':True,'all19_stages':True,'core_controls':13,
+            'actual_usb_modes':14,'slots':8,'words_per_slot':24,'collision_overwrite_explicit':True,
+            'nested_writer_busy_refused':True,'original_exit_behavior_preserved':True,'runtime_verified':False}
+
+
 def cache_usb_controls(cc, target, zig):
     """Compile and execute the exact new read-only SystemOS command block."""
     usb = (DEVICE / 'package/UsbDebugCdc.cpp').read_text()
@@ -1068,6 +1163,7 @@ def main():
     execution_controls = execution_snapshot_controls(cc, target, args.zig)
     sysctl_controls = sysctl_snapshot_controls(cc, target, args.zig)
     abort_controls = abort_snapshot_controls(cc, target, args.zig)
+    exit_controls = exit_snapshot_controls(cc, target, args.zig)
     cache_controls = cache_usb_controls(cc, target, args.zig)
     records = [('_external', 0x0f), ('_private', 0x1e), ('_static', 0x0e),
                ('_debug', 0x24), ('_missing', 0x01)]
@@ -1347,6 +1443,7 @@ char *strstr(const char *s, const char *needle) {
                       'execution_snapshot_controls': execution_controls,
                       'sysctl_snapshot_controls': sysctl_controls,
                       'abort_snapshot_controls': abort_controls,
+                      'exit_snapshot_controls': exit_controls,
                       'cache_usb_controls': cache_controls,
                       'runtime_usb_verified': False}, indent=2))
 

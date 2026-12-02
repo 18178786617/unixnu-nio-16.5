@@ -297,8 +297,9 @@ abort_objects = [row for row in kernel_report['objects'] if Path(row['path']).na
 if len(abort_objects) != 1:
     sys.exit('USB abort snapshot requires the unique actual kern_exit.o link input')
 abort_data = (kernel_objects / abort_objects[0]['path']).read_bytes()
-if '_nio_abort_snapshot' not in kernel_definitions(abort_data, filetype=1):
-    sys.exit('USB abort snapshot must come from kern_exit.o, never archive fallbacks')
+for symbol in ('_nio_abort_snapshot', '_nio_exit_snapshot'):
+    if symbol not in kernel_definitions(abort_data, filetype=1):
+        sys.exit('USB original exit/abort snapshot must come from kern_exit.o, never archive fallbacks: ' + symbol)
 cache_objects = [row for row in kernel_report['objects'] if Path(row['path']).name == 'kern_exec.o']
 if len(cache_objects) != 1:
     sys.exit('USB cache snapshot requires the unique actual kern_exec.o link input')

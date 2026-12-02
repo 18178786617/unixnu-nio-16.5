@@ -596,11 +596,11 @@ def process_snapshot_binary_controls(audit, framework, refused):
     base = 0xfffffff007000000
 
     def fixture(*, weak=False, span=256, kernel_text=True, marker=True, duplicate=False,
-                sysctl=False, abort=False):
+                sysctl=False, abort=False, exit_state=False):
         data = bytearray(0x3000)
         text_name = b'__TEXT_EXEC' if kernel_text else b'__FAKE_EXEC'
         segment = struct.pack('<2I16s4Q4I', 0x19, 72, text_name, base, 0x2000, 0, 0x2000, 5, 5, 0, 0)
-        provider = b'_nio_abort_snapshot' if abort else b'_nio_sysctl_snapshot' if sysctl else b'_nio_process_thread_snapshot'
+        provider = b'_nio_exit_snapshot' if exit_state else b'_nio_abort_snapshot' if abort else b'_nio_sysctl_snapshot' if sysctl else b'_nio_process_thread_snapshot'
         symbols = [(provider, base + 0x1000, 0x80 if weak else 0),
                    (b'_after_process_snapshot', base + 0x1000 + span, 0)]
         if duplicate:
@@ -619,7 +619,8 @@ def process_snapshot_binary_controls(audit, framework, refused):
         data[0x2000:0x2000 + len(entries)] = entries
         data[0x2200:0x2200 + len(strings)] = strings
         if marker:
-            text = (b'provider=real-xnu8796-original-kcdata\0ABORT_DESC:\0ABORT_PAYLOAD:\0' if abort else
+            text = (b'provider=real-xnu8796-original-exit\0EXITROW:\0EXITMAP:\0' if exit_state else
+                    b'provider=real-xnu8796-original-kcdata\0ABORT_DESC:\0ABORT_PAYLOAD:\0' if abort else
                     b'provider=real-xnu8796-sysctl\0SYSCTLMAP:\0malformed-or-unavailable\0' if sysctl else
                     b'provider=real-xnu8796-readonly\0PROCESS: malformed-core-snapshot\0SCHED: tid=\0')
             data[0x1800:0x1800 + len(text)] = text
@@ -692,6 +693,33 @@ def process_snapshot_binary_controls(audit, framework, refused):
             refused.append('actual R77 has no original abort reason reader')
         else:
             raise AssertionError('Actual R77 incorrectly accepted for missing abort diagnosis')
+    def exit_inspect(data):
+        return audit.inspect_process_snapshot_provider(data, np.macho(data), np, symbol='_nio_exit_snapshot',
+            markers=(b'provider=real-xnu8796-original-exit', b'EXITROW:', b'EXITMAP:'), row_words=24)
+    if exit_inspect(fixture(exit_state=True))['row_words'] != 24:
+        raise AssertionError('Original exit positive binary control failed')
+    for label, options in (('weak exit provider', {'weak': True}),
+                           ('tiny exit provider', {'span': 4}),
+                           ('exit outside core text', {'kernel_text': False}),
+                           ('exit consumer absent', {'marker': False}),
+                           ('duplicate exit provider', {'duplicate': True})):
+        try:
+            exit_inspect(fixture(exit_state=True, **options))
+        except ValueError:
+            refused.append(label)
+        else:
+            raise AssertionError('Invalid original-exit provider accepted: ' + label)
+    actual_r79 = DEVICE.parents[1] / 'out/cand79-local-fa095d21/kernel.macho'
+    if actual_r79.is_file():
+        data = actual_r79.read_bytes()
+        if hashlib.sha256(data).hexdigest() != '80a4cc495021b41cb41ee14c2cdce22ab01362db3316381f2b467aeadc577598':
+            raise AssertionError('Recorded R79 candidate identity changed')
+        try:
+            exit_inspect(data)
+        except ValueError:
+            refused.append('actual R79 lacks original exit-stage observer')
+        else:
+            raise AssertionError('Actual R79 accepted without child exit diagnosis')
 
 
 def execution_snapshot_binary_controls(audit, framework, refused):
@@ -923,7 +951,36 @@ def process_snapshot_source_contract(source):
             raise AssertionError('Original kcdata bound API absent: ' + name)
     if 'unique actual kern_exit.o' not in (DEVICE / 'scripts/build-usb-debug.py').read_text():
         raise AssertionError('Abort provider must come from the actual kern_exit.o input')
+    # Every new exit checkpoint must surround the real immutable8796 call,
+    # never a replacement function, changed return, skip or policy exception.
+    exit_pairs = (
+        (2, 3, 'error = proc_transstart(p, 1, (jetsam_flags ? 1 : 0));'),
+        (4, 5, 'sig_lock_to_exit(p);'),
+        (8, 9, 'proc_handle_critical_exit(p, rv);'),
+        (10, 11, 'proc_crash_coredump(p);'),
+        (12, 13, 'sync(p, (void *)NULL, (int *)NULL);'),
+        (14, 15, '(void)sys_perf_notify(self, proc_getpid(p));'),
+        (17, 18, 'task_terminate_internal(task);'))
+    added_exit = '\n'.join(line[1:] for line in abort_patch.splitlines() if line.startswith(('+', ' ')))
+    for stage in range(1, 20):
+        if abort_patch.count('nio_record_exit(' + str(stage) + ',') != 1:
+            raise AssertionError('Original exit stage missing or duplicated: ' + str(stage))
+    for before, after, call in exit_pairs:
+        if call not in original_exit:
+            raise AssertionError('Immutable8796 exit call absent: ' + call)
+        expression = (r'nio_record_exit\(' + str(before) + r',[^;]+;\s*' + re.escape(call) +
+                      r'\s*nio_record_exit\(' + str(after) + r',')
+        if not re.search(expression, added_exit):
+            raise AssertionError('Original exit call not bracketed without changes: ' + call)
+    proc_header = (source / 'bsd/sys/proc_internal.h').read_text()
+    for field in ('p_ppid', 'p_name', 'p_stat', 'p_flag', 'p_lflag', 'p_crash_behavior', 'p_xstat', 'exit_thread'):
+        if not re.search(r'\b' + field + r'\b', proc_header):
+            raise AssertionError('Original8796 process field missing: ' + field)
+    build_usb = (DEVICE / 'scripts/build-usb-debug.py').read_text()
+    if "('_nio_abort_snapshot', '_nio_exit_snapshot')" not in build_usb:
+        raise AssertionError('Exit provider must be the unique real kern_exit.o')
     print(json.dumps({'actual_8796_snapshot_fields_checked': True, 'sysctl_eleven_real_sites_checked': True,
+                      'original_exit19_sites_and7_call_pairs_checked': True,
                       'original_abort_and_kcdata_sites_checked': True, 'host_layout_not_used_for_kernel': True,
                       'full_core_compilation': 'required in the next macOS CI, not claimed from Windows',
                       'runtime_verified': False}))

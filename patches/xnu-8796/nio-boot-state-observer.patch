@@ -582,7 +582,82 @@ diff --git a/bsd/kern/kern_newsysctl.c b/bsd/kern/kern_newsysctl.c
 diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
 --- a/bsd/kern/kern_exit.c
 +++ b/bsd/kern/kern_exit.c
-@@ -1328,3 +1328,104 @@
+@@ -1328,3 +1328,179 @@
++/* Original early-process exit checkpoints, not an exit policy change.
++ * Eight PID-hashed slots may overwrite on collision; generations detect races.
++ * No allocations, locks, new user reads, task holds, or altered return values. */
++static uint64_t nio_exit_rows[8][24];
++int nio_exit_snapshot(uint64_t *, unsigned int);
++
++static void __attribute__((noinline))
++nio_record_exit(unsigned int stage, proc_t p, int rv, int result, os_reason_t reason)
++{
++	if (!p || stage < 1 || stage > 19) return;
++	int pid = proc_getpid(p);
++	if (pid < 1 || pid > 2048 || (pid != 1 && p->p_ppid != 1)) return;
++	uint64_t *row = nio_exit_rows[(unsigned int)pid & 7];
++	uint64_t generation = __atomic_load_n(row, __ATOMIC_RELAXED);
++	if ((generation & 1) || !__atomic_compare_exchange_n(row, &generation, generation + 1,
++	    FALSE, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return;
++	for (unsigned int word = 1; word < 24; ++word) __atomic_store_n(row + word, 0, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 1, 1, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 2, stage, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 3, (unsigned int)pid, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 4, (unsigned int)p->p_ppid, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 5, thread_tid(current_thread()), __ATOMIC_RELAXED);
++	__atomic_store_n(row + 6, (uint64_t)(int64_t)rv, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 7, (unsigned char)p->p_stat, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 8, p->p_flag, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 9, p->p_lflag, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 10, p->p_crash_behavior, __ATOMIC_RELAXED);
++	__atomic_store_n(row + 11, mach_absolute_time(), __ATOMIC_RELAXED);
++	__atomic_store_n(row + 12, (uint64_t)(int64_t)result, __ATOMIC_RELAXED);
++	if (reason) {
++		__atomic_store_n(row + 13, reason->osr_namespace, __ATOMIC_RELAXED);
++		__atomic_store_n(row + 14, reason->osr_code, __ATOMIC_RELAXED);
++		__atomic_store_n(row + 15, reason->osr_flags, __ATOMIC_RELAXED);
++	}
++	__atomic_store_n(row + 16, p->exit_thread == current_thread(), __ATOMIC_RELAXED);
++	__atomic_store_n(row + 17, (uint64_t)(int64_t)p->p_xstat, __ATOMIC_RELAXED);
++	for (unsigned int word = 0; word < 4; ++word) {
++		uint64_t value = 0;
++		for (unsigned int byte = 0; byte < 8; ++byte) {
++			unsigned int at = word * 8 + byte;
++			if (at >= 31 || at >= sizeof(p->p_name)) break;
++			value |= (uint64_t)(unsigned char)p->p_name[at] << (byte * 8);
++		}
++		__atomic_store_n(row + 20 + word, value, __ATOMIC_RELAXED);
++	}
++	__atomic_store_n(row, generation + 2, __ATOMIC_RELEASE);
++}
++
++int
++nio_exit_snapshot(uint64_t *out, unsigned int count)
++{
++	if (!out || count != 200) return EINVAL;
++	for (unsigned int word = 0; word < count; ++word) out[word] = 0;
++	out[0] = 1; out[1] = 8;
++	for (unsigned int slot = 0; slot < 8; ++slot) {
++		uint64_t *row = nio_exit_rows[slot], *dest = out + 8 + slot * 24;
++		unsigned int attempt;
++		for (attempt = 0; attempt < 3; ++attempt) {
++			uint64_t generation = __atomic_load_n(row, __ATOMIC_ACQUIRE);
++			if (!generation) break;
++			if (generation & 1) continue;
++			for (unsigned int word = 1; word < 24; ++word) dest[word] = __atomic_load_n(row + word, __ATOMIC_RELAXED);
++			__atomic_thread_fence(__ATOMIC_ACQUIRE);
++			if (generation == __atomic_load_n(row, __ATOMIC_ACQUIRE)) {
++				dest[0] = generation; ++out[2]; break;
++			}
++		}
++		if (attempt == 3) {
++			for (unsigned int word = 0; word < 24; ++word) dest[word] = 0;
++			++out[3];
++		}
++	}
++	return 0;
++}
++
 +/* PID1 abort diagnostics: only the original, already-copied kernel kcdata.
 + * No added user reads, allocations, locks, signals or scheduler changes.
 + * Stage1 precedes the original copy path; stage2 precedes signal delivery.
@@ -693,4 +768,68 @@ diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
  	    payload, payload_size, reason_string, reason_flags | OS_REASON_FLAG_ABORT);
 +	if (!internal_flags) nio_record_abort(2, p, exit_reason, reason_namespace, reason_code, payload_size, reason_flags);
  
+@@ -1474,3 +1657,4 @@ exit_with_reason(proc_t p, int rv, int *retval, boolean_t thread_can_terminate, boolean_t perf_notify,
+ 	int error = 0;
+ 	bool proc_exiting = false;
++	nio_record_exit(1, p, rv, 0, exit_reason);
+ 
+@@ -1523,3 +1707,5 @@ exit_with_reason(proc_t p, int rv, int *retval, boolean_t thread_can_terminate, boolean_t perf_notify,
+ 	proc_lock(p);
++	nio_record_exit(2, p, rv, 0, exit_reason);
+ 	error = proc_transstart(p, 1, (jetsam_flags ? 1 : 0));
++	nio_record_exit(3, p, rv, error, exit_reason);
+ 	if (error == EDEADLK) {
+@@ -1567,3 +1753,5 @@ exit_with_reason(proc_t p, int rv, int *retval, boolean_t thread_can_terminate, boolean_t perf_notify,
++		nio_record_exit(4, p, rv, error, exit_reason);
+ 		sig_lock_to_exit(p);
++		nio_record_exit(5, p, rv, error, exit_reason);
+ 	}
+ 
+@@ -1586,5 +1774,8 @@ exit_with_reason(proc_t p, int rv, int *retval, boolean_t thread_can_terminate, boolean_t perf_notify,
++	nio_record_exit(6, p, rv, error, p->p_exit_reason);
+ 	proc_prepareexit(p, rv, perf_notify);
+ 
+ 	/* Last thread to terminate will call proc_exit() */
++	nio_record_exit(17, p, rv, error, p->p_exit_reason);
+ 	task_terminate_internal(task);
++	nio_record_exit(18, p, rv, error, p->p_exit_reason);
+ 
+@@ -1824,7 +2015,11 @@ proc_handle_critical_exit(proc_t p, int rv)
+ 	}
+ 
++	nio_record_exit(10, p, rv, 0, p->p_exit_reason);
+ 	proc_crash_coredump(p);
++	nio_record_exit(11, p, rv, 0, p->p_exit_reason);
+ 
++	nio_record_exit(12, p, rv, 0, p->p_exit_reason);
+ 	sync(p, (void *)NULL, (int *)NULL);
++	nio_record_exit(13, p, rv, 0, p->p_exit_reason);
+ 
+ 	if (p->p_exit_reason == OS_REASON_NULL) {
+@@ -1848,3 +2043,6 @@ proc_prepareexit(proc_t p, int rv, boolean_t perf_notify)
++	nio_record_exit(7, p, rv, 0, p->p_exit_reason);
+ 	if (p->p_crash_behavior != 0 || p == initproc) {
++		nio_record_exit(8, p, rv, 0, p->p_exit_reason);
+ 		proc_handle_critical_exit(p, rv);
++		nio_record_exit(9, p, rv, 0, p->p_exit_reason);
+ 	}
+@@ -1975,3 +2173,5 @@ proc_prepareexit(proc_t p, int rv, boolean_t perf_notify)
+ 	if (perf_notify) {
++		nio_record_exit(14, p, rv, 0, p->p_exit_reason);
+ 		(void)sys_perf_notify(self, proc_getpid(p));
++		nio_record_exit(15, p, rv, 0, p->p_exit_reason);
+ 	}
+@@ -2082,6 +2282,7 @@ skipcheck:
+ 	proc_unlock(p);
++	nio_record_exit(16, p, rv, 0, p->p_exit_reason);
+ }
+ 
+ void
+ proc_exit(proc_t p)
+ {
+@@ -2099,3 +2300,4 @@ proc_exit(proc_t p)
+ 	uth = current_uthread();
++	nio_record_exit(19, p, p->p_xstat, 0, p->p_exit_reason);
+ 
+ 	proc_lock(p);
 

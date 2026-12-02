@@ -836,7 +836,7 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
     marker = symbols['_kalloc_sparse_prelink_index_version']
     at = np.backed_offset(image['segments'], marker, 4, len(data))
     require(struct.unpack_from('<I', data, at)[0] == 1, 'Missing source sparse-prelink implementation')
-    process_report, execution_report, sysctl_report, abort_report = (None,) * 4
+    process_report, execution_report, sysctl_report, abort_report, exit_report = (None,) * 5
     if require_usb:
         process_report = inspect_process_snapshot_provider(data, image, np)
         execution_report = inspect_execution_snapshot_provider(data, image, np)
@@ -844,6 +844,8 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             markers=(b'provider=real-xnu8796-sysctl', b'SYSCTLMAP:', b'malformed-or-unavailable'), row_words=32)
         abort_report = inspect_process_snapshot_provider(data, image, np, symbol='_nio_abort_snapshot',
             markers=(b'provider=real-xnu8796-original-kcdata', b'ABORT_DESC:', b'ABORT_PAYLOAD:'), row_words=208)
+        exit_report = inspect_process_snapshot_provider(data, image, np, symbol='_nio_exit_snapshot',
+            markers=(b'provider=real-xnu8796-original-exit', b'EXITROW:', b'EXITMAP:'), row_words=24)
         for name in ('_nio_cache_snapshot',
                      '_native_owner_cache_stage', '_native_owner_cache_status',
                      '_native_owner_cache_authorized', '_native_owner_cache_path_bound',
@@ -898,6 +900,7 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             'native_pan_scopes': pan_report, 'aes_provider': aes_report,
             'process_snapshot_provider': process_report, 'execution_snapshot_provider': execution_report,
             'sysctl_snapshot_provider': sysctl_report, 'abort_snapshot_provider': abort_report,
+            'exit_snapshot_provider': exit_report,
             'runtime_qualified': False}
 
 
