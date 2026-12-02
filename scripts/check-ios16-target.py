@@ -759,10 +759,12 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
     marker = symbols['_kalloc_sparse_prelink_index_version']
     at = np.backed_offset(image['segments'], marker, 4, len(data))
     require(struct.unpack_from('<I', data, at)[0] == 1, 'Missing source sparse-prelink implementation')
-    process_report, execution_report = None, None
+    process_report, execution_report, sysctl_report = None, None, None
     if require_usb:
         process_report = inspect_process_snapshot_provider(data, image, np)
         execution_report = inspect_execution_snapshot_provider(data, image, np)
+        sysctl_report = inspect_process_snapshot_provider(data, image, np, symbol='_nio_sysctl_snapshot',
+            markers=(b'provider=real-xnu8796-sysctl', b'SYSCTLMAP:', b'malformed-or-unavailable'), row_words=32)
         for name in ('_native_usb_debug_probe', '_nio_usb_debug_startup', '_nio_usb_debug_register'):
             require(name in symbols, 'USB candidate missing linked symbol: ' + name)
         for marker in (b'NIOUSB InitIOKit hook', b'NIOUSB probe enable=', b'j716f-usb', b'J716FDBG01'):
@@ -803,6 +805,7 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             'security_registration': security_report, 'native_vm_geometry': vm_report,
             'native_pan_scopes': pan_report,
             'process_snapshot_provider': process_report, 'execution_snapshot_provider': execution_report,
+            'sysctl_snapshot_provider': sysctl_report,
             'runtime_qualified': False}
 
 

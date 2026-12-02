@@ -34,6 +34,7 @@ extern volatile unsigned int nio_boot_stage, nio_boot_startup_phase;
 // Strong core8796 provider; no optional weak or all-zero task fallback.
 int nio_process_thread_snapshot(unsigned int, uint64_t *, unsigned int);
 int nio_execution_snapshot(unsigned int, unsigned int, uint64_t *, unsigned int);
+int nio_sysctl_snapshot(uint64_t *, unsigned int);
 extern volatile unsigned int nio_trust_cache_stage;
 extern volatile unsigned int nio_security_stage, nio_security_img4_version, nio_security_amfi_version;
 extern volatile unsigned int nio_security_owner_mode;
@@ -1008,6 +1009,23 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                 }
             }
         }
+    } else if (strEq(raw, "sysctl.state")) {
+        uint64_t row[32] = {};
+        const int rc = nio_sysctl_snapshot(row, 32);
+        if (!rc && row[0] && !(row[0] & 1) && row[1] == 1 && row[3] == 1 &&
+            row[2] >= 1 && row[2] <= 11) {
+            snprintf(buf, sizeof(buf), "[usb] SYSCTL: provider=real-xnu8796-sysctl gen=%llu stage=%llu pid=%llu namelen=%llu handler=%llx oid=%lld kind=%llx result=%lld\r\n",
+                     row[0], row[2], row[3], row[4], row[13], (long long)row[14], row[15], (long long)row[16]);
+            s.reply.writeStr(buf);
+            snprintf(buf, sizeof(buf), "[usb] MIB: %lld %lld %lld %lld %lld %lld %lld %lld bounded=8\r\n",
+                     (long long)row[5], (long long)row[6], (long long)row[7], (long long)row[8],
+                     (long long)row[9], (long long)row[10], (long long)row[11], (long long)row[12]);
+            s.reply.writeStr(buf);
+            s.reply.writeStr("[usb] SYSCTLMAP: 1/2=copyin 3/4=geometry-lock 5/6=mac-check 7/8=node-lock 9/10=handler 11=return\r\n");
+        } else {
+            snprintf(buf, sizeof(buf), "[usb] SYSCTL: rc=%d stable=0 malformed-or-unavailable\r\n", rc ? rc : 22);
+            s.reply.writeStr(buf);
+        }
     } else if (strEq(raw, "display2")) {
         snprintf(buf, sizeof(buf),
                  "[usb] DISP2: init=%u probe=%u attach=%u start=%u dt=%u reg=%u props=%u pm_stage=%u pm_calls=%u pm_ord=%u pm_status=%d surf=%d/%u meta=%d video=0x%llx\r\n",
@@ -1396,7 +1414,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if (strEq(raw, "ping")) {
         s.reply.writeStr("[usb] PONG TB-J716F\r\n");
     } else if (strEq(raw, "features")) {
-        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exitlog display2 diag vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state sysctl.state exitlog display2 diag vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "help")) {
         s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "info") || strEq(raw, "uptime") || strEq(raw, "status")) {

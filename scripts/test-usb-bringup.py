@@ -734,7 +734,7 @@ static int execution_test(void) {
             run([exe])
     usb = (DEVICE / 'package/UsbDebugCdc.cpp').read_text()
     lo = usb.index('    } else if (strEq(raw, "execution.state"))')
-    hi = usb.index('    } else if (strEq(raw, "display2"))', lo)
+    hi = usb.index('    } else if (strEq(raw, "sysctl.state"))', lo)
     consumer = r'''#include <stdint.h>
 #include <stddef.h>
 static unsigned mode,calls,rows;
@@ -773,6 +773,116 @@ static int controls(){Session s;for(mode=0;mode<5;++mode){calls=rows=0;command(s
             'actual_usb_consumer_modes': 5, 'no_scheduler_or_user_memory_change': True, 'runtime_verified': False}
 
 
+def sysctl_snapshot_controls(cc, target, zig):
+    """Compile/execute the production PID1 writer, bounded reader and USB block."""
+    patch = (DEVICE / 'patches/xnu-8796/nio-boot-state-observer.patch').read_text()
+    section = patch.split('diff --git a/bsd/kern/kern_newsysctl.c', 1)[1]
+    lo, hi = section.index('+static uint64_t nio_sysctl_row'), section.index('\n /*\n  * Conditionally allow')
+    actual = '\n'.join(line[1:] for line in section[lo:hi].splitlines() if line.startswith('+'))
+    for token in ('copyin(', 'copyout(', 'lck_', 'IOMalloc', 'thread_resume(', 'thread_suspend(', 'vm_map_read'):
+        if token in actual:
+            raise AssertionError('Sysctl diagnostics must not acquire locks/read user VM/change execution: ' + token)
+    prefix = r'''#include <stdint.h>
+#include <stddef.h>
+#define EINVAL 22
+#define ENOENT 2
+#define EBUSY 16
+#define FALSE 0
+typedef struct process { int pid; } *proc_t;
+static int proc_pid(proc_t p) { return p->pid; }
+struct sysctl_oid { int (*oid_handler)(void); int oid_number; unsigned oid_kind; };
+static int handler(void) { return 0; }
+'''
+    suffix = r'''
+static int controls(void) {
+ struct process init={1},other={99}; int mib[32];for(unsigned i=0;i<32;++i)mib[i]=(int)i-3;
+ struct sysctl_oid oid={handler,-7,0x80000004}; uint64_t out[34];for(unsigned i=0;i<34;++i)out[i]=0xfeed;
+ if(nio_sysctl_snapshot(out+1,32)!=ENOENT || out[0]!=0xfeed || out[33]!=0xfeed)return 1;
+ nio_record_sysctl(1,NULL,NULL,0,NULL,0);nio_record_sysctl(1,&other,NULL,0,NULL,0);
+ if(nio_sysctl_row[0])return 2;
+ for(unsigned stage=1;stage<=11;++stage) {
+  nio_record_sysctl(stage,&init,(stage==2 || stage==3)?mib:NULL,(stage==2 || stage==3)?32:0,stage==5?&oid:NULL,stage==10?-42:0);
+  if(nio_sysctl_snapshot(out+1,32) || out[0]!=0xfeed || out[33]!=0xfeed)return 3;
+  uint64_t *r=out+1;
+  if(r[0]!=stage*2 || r[1]!=1 || r[2]!=stage || r[3]!=1)return 4;
+  if(stage>=2 && (r[4]!=32 || r[5]!=(uint64_t)(int64_t)-3 || r[12]!=4))return 5;
+  if(stage>=5 && (r[13]!=(uintptr_t)handler || r[14]!=(uint64_t)(int64_t)-7 || r[15]!=0x80000004))return 6;
+  if(stage==10 && r[16]!=(uint64_t)(int64_t)-42)return 7;
+ }
+ nio_record_sysctl(1,&init,NULL,0,NULL,0);if(nio_sysctl_row[4] || nio_sysctl_row[13])return 8;
+ nio_record_sysctl(2,&init,mib,2,NULL,0);if(nio_sysctl_row[7] || nio_sysctl_row[12])return 9;
+ nio_record_sysctl(3,&init,NULL,0,NULL,0);if(nio_sysctl_row[4] || nio_sysctl_row[5])return 10;
+ nio_sysctl_row[0]=101;nio_record_sysctl(9,&init,mib,8,&oid,0);
+ if(nio_sysctl_row[0]!=101 || nio_sysctl_snapshot(out+1,32)!=EBUSY)return 11;
+ for(unsigned i=0;i<34;++i)out[i]=0xface;
+ if(nio_sysctl_snapshot(NULL,32)!=EINVAL || nio_sysctl_snapshot(out+1,31)!=EINVAL || nio_sysctl_snapshot(out+1,33)!=EINVAL)return 12;
+ for(unsigned i=0;i<34;++i)if(out[i]!=0xface)return 13;
+ return 0;
+}
+'''
+    flags = ['-O2', '-ffreestanding', '-fno-stack-protector', '-fno-sanitize=all', '-std=gnu11', '-Werror']
+    with tempfile.TemporaryDirectory() as directory:
+        path, obj = Path(directory) / 'sysctl.c', Path(directory) / 'sysctl.o'
+        text = prefix + actual + suffix
+        path.write_text(text + '\n__attribute__((used)) int test(void){return controls();}\n')
+        run([*cc, *target, *flags, '-c', path, '-o', obj])
+        check_arm64(obj)
+        if sys.platform == 'win32':
+            path.write_text(text + '\n__declspec(dllexport) int test(void){return controls();}\n')
+            obj, dll = Path(directory) / 'sysctl.obj', Path(directory) / 'sysctl.dll'
+            run([*cc, '-target', 'x86_64-windows-gnu', *flags, '-c', path, '-o', obj])
+            run([str(zig), 'lld-link', '/dll', '/noentry', '/nodefaultlib', '/machine:x64', '/out:' + str(dll), obj])
+            library = ctypes.CDLL(str(dll))
+            result = library.test()
+            ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(library._handle))
+            if result:
+                raise AssertionError('Actual sysctl scalar controls failed: ' + str(result))
+        else:
+            path.write_text(text + '\nint main(void){return controls();}\n')
+            exe = Path(directory) / 'sysctl-test'
+            run([*cc, *flags, '-fhosted', path, '-o', exe])
+            run([exe])
+    usb = (DEVICE / 'package/UsbDebugCdc.cpp').read_text()
+    lo = usb.index('    } else if (strEq(raw, "sysctl.state"))')
+    hi = usb.index('    } else if (strEq(raw, "display2"))', lo)
+    consumer = r'''#include <stdint.h>
+#include <stddef.h>
+static unsigned mode,calls,rows;
+static bool strEq(const char*a,const char*b){while(*a && *a==*b){++a;++b;}return *a==*b;}
+struct Reply{void writeStr(const char*){}};struct Session{Reply reply;};
+__attribute__((format(printf,3,4))) static int snprintf(char*out,size_t n,const char*fmt,...){if(n)*out=0;if(strEq(fmt,"[usb] SYSCTL: rc=%d stable=0 malformed-or-unavailable\r\n"))return 0;++rows;return 0;}
+extern "C" int nio_sysctl_snapshot(uint64_t*r,unsigned n){++calls;if(n!=32)return 22;if(mode==1)return 16;r[0]=mode==2?3:mode==3?0:2;r[1]=mode==4?2:1;r[3]=mode==5?99:1;r[2]=mode==6?0:mode==7?12:9;return 0;}
+static void command(Session&s,const char*raw){char buf[512];if(false){
+''' + usb[lo:hi] + r'''} }
+static int controls(){Session s;for(mode=0;mode<8;++mode){calls=rows=0;command(s,"sysctl.state");if(calls!=1 || rows!=(mode==0?2u:0u))return 10+mode;}return 0;}
+'''
+    cxx = [*cc[:-1], 'c++'] if cc[-1] in ('cc', 'clang') else [*cc]
+    flags = ['-O2', '-ffreestanding', '-fno-stack-protector', '-fno-sanitize=all', '-std=c++17', '-Werror', '-Wformat']
+    with tempfile.TemporaryDirectory() as directory:
+        path, obj = Path(directory) / 'sysctl-usb.cpp', Path(directory) / 'sysctl-usb.o'
+        path.write_text(consumer + '\n__attribute__((used)) int test(){return controls();}\n')
+        run([*cxx, *target, *flags, '-c', path, '-o', obj])
+        check_arm64(obj)
+        if sys.platform == 'win32':
+            path.write_text(consumer + '\nextern "C" __declspec(dllexport) int test(){return controls();}\n')
+            obj, dll = Path(directory) / 'sysctl-usb.obj', Path(directory) / 'sysctl-usb.dll'
+            run([*cxx, '-target', 'x86_64-windows-gnu', *flags, '-c', path, '-o', obj])
+            run([str(zig), 'lld-link', '/dll', '/noentry', '/nodefaultlib', '/machine:x64', '/out:' + str(dll), obj])
+            library = ctypes.CDLL(str(dll))
+            result = library.test()
+            ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(library._handle))
+            if result:
+                raise AssertionError('Actual sysctl USB consumer failed: ' + str(result))
+        else:
+            path.write_text(consumer + '\nint main(){return controls();}\n')
+            exe = Path(directory) / 'sysctl-usb-test'
+            run([*cxx, *flags, '-fhosted', path, '-o', exe])
+            run([exe])
+    return {'actual_writer_reader_arm64': True, 'pid1_only': True, 'eleven_stages_executed': True,
+            'bounded8_mib_words': True, 'nested_writer_unstable_reader_refused': True,
+            'usb_consumer_modes': 8, 'kernel_abi_qualified': False, 'runtime_verified': False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--zig', type=Path, help='Existing Zig compiler for local Windows checks')
@@ -797,6 +907,7 @@ def main():
     geometry_controls = native_page_geometry_controls(cc, target, args.zig)
     process_controls = process_snapshot_controls(cc, target, args.zig)
     execution_controls = execution_snapshot_controls(cc, target, args.zig)
+    sysctl_controls = sysctl_snapshot_controls(cc, target, args.zig)
     records = [('_external', 0x0f), ('_private', 0x1e), ('_static', 0x0e),
                ('_debug', 0x24), ('_missing', 0x01)]
     strings = bytearray(b'\0')
@@ -1073,6 +1184,7 @@ char *strstr(const char *s, const char *needle) {
                       'native_vm_geometry_controls': geometry_controls,
                       'process_snapshot_controls': process_controls,
                       'execution_snapshot_controls': execution_controls,
+                      'sysctl_snapshot_controls': sysctl_controls,
                       'runtime_usb_verified': False}, indent=2))
 
 

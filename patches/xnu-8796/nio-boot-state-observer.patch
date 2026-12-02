@@ -428,3 +428,154 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  
  	task_vtimer_check(current_thread());
  
+diff --git a/bsd/kern/kern_newsysctl.c b/bsd/kern/kern_newsysctl.c
+--- a/bsd/kern/kern_newsysctl.c
++++ b/bsd/kern/kern_newsysctl.c
+@@ -103,6 +103,76 @@
+ static LCK_GRP_DECLARE(sysctl_lock_group, "sysctl");
+ static LCK_RW_DECLARE(sysctl_geometry_lock, &sysctl_lock_group);
+ static LCK_MTX_DECLARE(sysctl_unlocked_node_lock, &sysctl_lock_group);
+ 
++/* PID1-only scalar observations at the real sysctl call sites. No user reads,
++ * lock acquisition, policy change, handler replacement or synthetic success. */
++static uint64_t nio_sysctl_row[32];
++int nio_sysctl_snapshot(uint64_t *, unsigned int);
++
++static void __attribute__((noinline))
++nio_record_sysctl(unsigned int stage, proc_t p, const int *name,
++    unsigned int namelen, struct sysctl_oid *oid, int result)
++{
++	if (!p || proc_pid(p) != 1) {
++		return;
++	}
++	uint64_t generation = __atomic_load_n(nio_sysctl_row, __ATOMIC_RELAXED);
++	if ((generation & 1) || !__atomic_compare_exchange_n(nio_sysctl_row,
++	    &generation, generation + 1, FALSE, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
++		return;
++	}
++	__atomic_store_n(nio_sysctl_row + 1, 1, __ATOMIC_RELAXED);
++	__atomic_store_n(nio_sysctl_row + 2, stage, __ATOMIC_RELAXED);
++	__atomic_store_n(nio_sysctl_row + 3, 1, __ATOMIC_RELAXED);
++	if (stage == 1 || (stage == 3 && !name)) {
++		for (unsigned int word = 4; word < 32; ++word) {
++			__atomic_store_n(nio_sysctl_row + word, 0, __ATOMIC_RELAXED);
++		}
++	}
++	if (name) {
++		__atomic_store_n(nio_sysctl_row + 4, namelen, __ATOMIC_RELAXED);
++		for (unsigned int word = 0; word < 8; ++word) {
++			uint64_t value = word < namelen ? (uint64_t)(int64_t)name[word] : 0;
++			__atomic_store_n(nio_sysctl_row + 5 + word, value, __ATOMIC_RELAXED);
++		}
++	}
++	if (oid) {
++		__atomic_store_n(nio_sysctl_row + 13, (uintptr_t)oid->oid_handler, __ATOMIC_RELAXED);
++		__atomic_store_n(nio_sysctl_row + 14, (uint64_t)(int64_t)oid->oid_number, __ATOMIC_RELAXED);
++		__atomic_store_n(nio_sysctl_row + 15, oid->oid_kind, __ATOMIC_RELAXED);
++	}
++	__atomic_store_n(nio_sysctl_row + 16, (uint64_t)(int64_t)result, __ATOMIC_RELAXED);
++	__atomic_store_n(nio_sysctl_row, generation + 2, __ATOMIC_RELEASE);
++}
++
++int
++nio_sysctl_snapshot(uint64_t *out, unsigned int count)
++{
++	if (!out || count != 32) {
++		return EINVAL;
++	}
++	for (unsigned int word = 0; word < count; ++word) {
++		out[word] = 0;
++	}
++	for (unsigned int attempt = 0; attempt < 3; ++attempt) {
++		uint64_t generation = __atomic_load_n(nio_sysctl_row, __ATOMIC_ACQUIRE);
++		if (!generation) {
++			return ENOENT;
++		}
++		if (generation & 1) {
++			continue;
++		}
++		for (unsigned int word = 1; word < 32; ++word) {
++			out[word] = __atomic_load_n(nio_sysctl_row + word, __ATOMIC_RELAXED);
++		}
++		__atomic_thread_fence(__ATOMIC_ACQUIRE);
++		if (generation == __atomic_load_n(nio_sysctl_row, __ATOMIC_ACQUIRE)) {
++			out[0] = generation;
++			return 0;
++		}
++	}
++	return EBUSY;
++}
++
+ /*
+  * Conditionally allow dtrace to see these functions for debugging purposes.
+@@ -1604,7 +1674,10 @@
+ 	boolean_t namestring_started = FALSE;
+ 
+ 	/* Get the read lock on the geometry */
++	if (!from_kernel) nio_record_sysctl(3, req->p, string_is_canonical ? NULL : name,
++	    string_is_canonical ? 0 : (unsigned int)namelen, NULL, 0);
+ 	lck_rw_lock_shared(&sysctl_geometry_lock);
++	if (!from_kernel) nio_record_sysctl(4, req->p, NULL, 0, NULL, 0);
+ 
+ 	if (string_is_canonical) {
+ 		/* namestring is actually canonical, name/namelen needs to be populated */
+@@ -1770,6 +1843,7 @@
+ 	lck_rw_done(&sysctl_geometry_lock);
+ 
+ #if CONFIG_MACF
+ 	if (!from_kernel) {
++		nio_record_sysctl(5, req->p, NULL, 0, oid, 0);
+ 		error = mac_system_check_sysctlbyname(kauth_cred_get(),
+ 		    namestring,
+@@ -1778,5 +1852,6 @@
+ 		    req->oldptr,
+ 		    req->oldlen,
+ 		    req->newptr,
+ 		    req->newlen);
++		nio_record_sysctl(6, req->p, NULL, 0, NULL, error);
+ 		if (error) {
+@@ -1790,7 +1865,9 @@
+ 	 * may be into code whose reentrancy is protected by it.
+ 	 */
++	if (!from_kernel) nio_record_sysctl(7, req->p, NULL, 0, oid, 0);
+ 	if (unlocked_node_found) {
+ 		lck_mtx_lock(&sysctl_unlocked_node_lock);
+ 	}
++	if (!from_kernel) nio_record_sysctl(8, req->p, NULL, 0, NULL, 0);
+ 
+ #if defined(HAS_APPLE_PAC)
+@@ -1805,10 +1882,12 @@
+ 	    ptrauth_function_pointer_type_discriminator(typeof(oid_handler)));
+ #endif /* defined(HAS_APPLE_PAC) */
+ 
++	if (!from_kernel) nio_record_sysctl(9, req->p, NULL, 0, oid, 0);
+ 	if ((oid->oid_kind & CTLTYPE) == CTLTYPE_NODE) {
+ 		i = oid_handler(oid, name + indx, (int)(namelen - indx), req);
+ 	} else {
+ 		i = oid_handler(oid, oid->oid_arg1, oid->oid_arg2, req);
+ 	}
++	if (!from_kernel) nio_record_sysctl(10, req->p, NULL, 0, NULL, i);
+ 	error = i;
+ 
+@@ -1887,9 +1966,11 @@
+ 	if (uap->namelen > CTL_MAXNAME || uap->namelen < 2) {
+ 		return EINVAL;
+ 	}
++	nio_record_sysctl(1, p, NULL, 0, NULL, 0);
+ 	error = copyin(uap->name, &name[0], uap->namelen * sizeof(int));
+ 	if (error) {
+ 		return error;
+ 	}
++	nio_record_sysctl(2, p, name, uap->namelen, NULL, 0);
+ 
+ 	AUDIT_ARG(ctlname, name, uap->namelen);
+@@ -1948,7 +2029,8 @@
+ 			error = new_error;
+ 		}
+ 	}
+ 
++	nio_record_sysctl(11, p, NULL, 0, NULL, error);
+ 	return error;
+ }
+ 
+

@@ -594,14 +594,16 @@ def process_snapshot_binary_controls(audit, framework, refused):
     import native_prelink as np
     base = 0xfffffff007000000
 
-    def fixture(*, weak=False, span=256, kernel_text=True, marker=True, duplicate=False):
+    def fixture(*, weak=False, span=256, kernel_text=True, marker=True, duplicate=False,
+                sysctl=False):
         data = bytearray(0x3000)
         text_name = b'__TEXT_EXEC' if kernel_text else b'__FAKE_EXEC'
         segment = struct.pack('<2I16s4Q4I', 0x19, 72, text_name, base, 0x2000, 0, 0x2000, 5, 5, 0, 0)
-        symbols = [(b'_nio_process_thread_snapshot', base + 0x1000, 0x80 if weak else 0),
+        provider = b'_nio_sysctl_snapshot' if sysctl else b'_nio_process_thread_snapshot'
+        symbols = [(provider, base + 0x1000, 0x80 if weak else 0),
                    (b'_after_process_snapshot', base + 0x1000 + span, 0)]
         if duplicate:
-            symbols.append((b'_nio_process_thread_snapshot', base + 0x1200, 0))
+            symbols.append((provider, base + 0x1200, 0))
         strings = bytearray(b'\0')
         entries = bytearray()
         for name, address, desc in symbols:
@@ -616,7 +618,8 @@ def process_snapshot_binary_controls(audit, framework, refused):
         data[0x2000:0x2000 + len(entries)] = entries
         data[0x2200:0x2200 + len(strings)] = strings
         if marker:
-            text = b'provider=real-xnu8796-readonly\0PROCESS: malformed-core-snapshot\0SCHED: tid=\0'
+            text = (b'provider=real-xnu8796-sysctl\0SYSCTLMAP:\0malformed-or-unavailable\0' if sysctl else
+                    b'provider=real-xnu8796-readonly\0PROCESS: malformed-core-snapshot\0SCHED: tid=\0')
             data[0x1800:0x1800 + len(text)] = text
         return bytes(data)
 
@@ -638,6 +641,28 @@ def process_snapshot_binary_controls(audit, framework, refused):
             refused.append(label)
         else:
             raise AssertionError('Invalid process provider was accepted: ' + label)
+    def sysctl_inspect(data):
+        return audit.inspect_process_snapshot_provider(data, np.macho(data), np, symbol='_nio_sysctl_snapshot',
+            markers=(b'provider=real-xnu8796-sysctl', b'SYSCTLMAP:', b'malformed-or-unavailable'), row_words=32)
+    if sysctl_inspect(fixture(sysctl=True))['row_words'] != 32:
+        raise AssertionError('Sysctl positive binary control failed')
+    for label, options in (('weak sysctl provider', {'weak': True}),
+                           ('tiny sysctl provider', {'span': 4}),
+                           ('sysctl provider outside kernel text', {'kernel_text': False}),
+                           ('sysctl consumer absent', {'marker': False}),
+                           ('duplicated sysctl provider', {'duplicate': True})):
+        try:
+            sysctl_inspect(fixture(sysctl=True, **options))
+        except ValueError:
+            refused.append(label)
+        else:
+            raise AssertionError('Invalid sysctl provider accepted: ' + label)
+    try:
+        sysctl_inspect(fixture())
+    except ValueError:
+        refused.append('R67 sysctl provider absent')
+    else:
+        raise AssertionError('Prior kernel without sysctl observer accepted')
 
 
 def execution_snapshot_binary_controls(audit, framework, refused):
@@ -834,7 +859,22 @@ def process_snapshot_source_contract(source):
         raise AssertionError('Diagnostic task/scheduler acquisition must remain nonblocking')
     if 'never archive fallbacks' not in (DEVICE / 'scripts/build-usb-debug.py').read_text():
         raise AssertionError('Process provider must be pinned to the actual bsd_kern.o input')
-    print(json.dumps({'actual_8796_snapshot_fields_checked': True, 'host_layout_not_used_for_kernel': True,
+    sysctl_source = (source / 'bsd/kern/kern_newsysctl.c').read_text()
+    sysctl_patch = patch.split('diff --git a/bsd/kern/kern_newsysctl.c', 1)[1]
+    for stage in range(1, 12):
+        if sysctl_patch.count('nio_record_sysctl(' + str(stage) + ',') != 1:
+            raise AssertionError('Sysctl stage missing/duplicated: ' + str(stage))
+    for field in ('oid_handler', 'oid_kind', 'oid_number'):
+        if not re.search(r'\b' + field + r'\b', (source / 'bsd/sys/sysctl.h').read_text()):
+            raise AssertionError('Actual8796 sysctl field absent: ' + field)
+    for token in ('sysctl(proc_t p, struct sysctl_args *uap,', 'lck_rw_lock_shared(&sysctl_geometry_lock);',
+                  'lck_mtx_lock(&sysctl_unlocked_node_lock);', 'error = copyin(uap->name, &name[0], uap->namelen * sizeof(int));',
+                  'i = oid_handler(oid, oid->oid_arg1, oid->oid_arg2, req);', 'mac_system_check_sysctlbyname(kauth_cred_get(),'):
+        if token not in sysctl_source or '\n-' + token in sysctl_patch:
+            raise AssertionError('Actual sysctl execution or lock/policy altered: ' + token)
+    if 'unique actual kern_newsysctl.o' not in (DEVICE / 'scripts/build-usb-debug.py').read_text():
+        raise AssertionError('Sysctl provider must be the actual BSD compilation unit')
+    print(json.dumps({'actual_8796_snapshot_fields_checked': True, 'sysctl_eleven_real_sites_checked': True, 'host_layout_not_used_for_kernel': True,
                       'full_core_compilation': 'required in the next macOS CI, not claimed from Windows',
                       'runtime_verified': False}))
 
