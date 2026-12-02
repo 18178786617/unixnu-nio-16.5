@@ -1,0 +1,7 @@
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+2040786:  1340 |         int pid = proc_getpid(p);
+2040787:       |             ^
+2040788: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/bsd/kern/kern_exit.c:1446:46: error: incomplete definition of type 'struct thread'
+2040789:  1446 |                 arm_saved_state_t *saved = current_thread()->machine.upcb;
+2040790:       |                                            ~~~~~~~~~~~~~~~~^
+2040791: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/EXPORT_HDRS/osfmk/kern/debug.h:600:8: note: forward declaration of 'struct thread'
