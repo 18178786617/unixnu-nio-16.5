@@ -94,6 +94,75 @@ def read_pinned_source(source, name, digest):
     return canonical
 
 
+def verify_archive(data, expected):
+    """Check actual Darwin/BSD members and bytes, not tool-specific ar -t output.
+
+    Apple ar lists its ranlib member while LLVM ar hides it. The symbol index
+    is metadata, never a third object. Every non-index member must exactly be
+    one of the two compiled inputs, once each; a reference class is forbidden.
+    """
+    check(data[:8] == b'!<arch>\n', 'not a regular archive')
+    index_names = {'__.SYMDEF', '__.SYMDEF SORTED', '__.SYMDEF_64', '__.SYMDEF_64 SORTED'}
+    members, indices, names, at = {}, [], [], 8
+    while at < len(data):
+        header_at = at
+        check(at + 60 <= len(data), 'truncated archive header')
+        header = data[at:at + 60]
+        check(header[58:60] == b'`\n', 'invalid archive header')
+        size_text = header[48:58].strip()
+        check(size_text.isdigit(), 'invalid archive member size')
+        size = int(size_text)
+        at += 60
+        check(at + size <= len(data), 'archive member outside file')
+        body = data[at:at + size]
+        name = header[:16].decode('ascii').rstrip(' ')
+        if name.startswith('#1/'):
+            check(name[3:].isdigit(), 'invalid BSD extended name')
+            width = int(name[3:])
+            check(0 < width <= len(body), 'BSD name outside member')
+            raw = body[:width]
+            clean = raw.rstrip(b'\0')
+            check(b'\0' not in clean, 'embedded NUL in member name')
+            name, body = clean.decode('ascii'), body[width:]
+        elif name.endswith('/'):
+            name = name[:-1]
+        check(name and name not in names, 'duplicate or empty archive member: ' + name)
+        names.append(name)
+        if name in index_names:
+            check(not indices and not members, 'misplaced/duplicate archive symbol index')
+            indices.append((name, body))
+        else:
+            check(name in expected, 'unexpected archive object: ' + name)
+            check(body == expected[name], 'archive object differs from compiled input: ' + name)
+            members[name] = {'offset': header_at, 'bytes': len(body),
+                             'sha256': hashlib.sha256(body).hexdigest()}
+        at += size
+        if size & 1:
+            check(at < len(data) and data[at:at + 1] == b'\n', 'invalid archive padding')
+            at += 1
+    check(set(members) == set(expected), 'missing compiled AES archive input')
+    check(len(indices) == 1, 'missing archive symbol index')
+    name, body = indices[0]
+    width, code = (8, 'Q') if '_64' in name else (4, 'I')
+    check(len(body) >= width * 2, 'truncated archive symbol index')
+    table_bytes = struct.unpack_from('<' + code, body)[0]
+    check(table_bytes % (width * 2) == 0 and table_bytes <= len(body) - width * 2,
+          'invalid archive ranlib extent')
+    end = width + table_bytes
+    string_bytes = struct.unpack_from('<' + code, body, end)[0]
+    start = end + width
+    check(start + string_bytes <= len(body) and len(body) - start - string_bytes < 8 and
+          not any(body[start + string_bytes:]), 'invalid archive symbol strings/padding')
+    strings = body[start:start + string_bytes]
+    offsets = {entry['offset'] for entry in members.values()}
+    for pos in range(width, end, width * 2):
+        strx, member_at = struct.unpack_from('<2' + code, body, pos)
+        check(strx < len(strings) and strings.find(b'\0', strx) >= 0 and member_at in offsets,
+              'archive symbol index does not refer to actual AES input')
+    return {'members': members, 'symbol_index': name,
+            'reference_is_not_archived': True, 'compiled_input_bytes_identical': True}
+
+
 def measure(data, np, *, linked=False):
     """Derive class identity from this donor's code/data, not nearby symbols."""
     image = np.macho(data)
@@ -203,12 +272,21 @@ def main():
     archive = out / 'libSoftwareAES.a'
     archive.unlink(missing_ok=True)
     subprocess.run(['xcrun', 'ar', 'rcs', str(archive), str(obj), str(bound)], check=True)
-    members = subprocess.check_output(['xcrun', 'ar', '-t', str(archive)], text=True).split()
-    check(set(members) == {'NativeAES.o', 'original-bindings.o'}, 'reference object leaked into archive')
+    listing = subprocess.check_output(['xcrun', 'ar', '-t', str(archive)], text=True)
+    (out / 'archive-members.txt').write_text(listing, encoding='utf-8')
+    try:
+        archive_report = verify_archive(archive.read_bytes(),
+                                        {'NativeAES.o': obj.read_bytes(), 'original-bindings.o': bound.read_bytes()})
+    except ValueError as error:
+        # This text survives into the small CI first-error file even if the
+        # full build stops before the separate archive audit is produced.
+        raise ValueError(str(error) + '; actual ar -t: ' + repr(listing)) from error
+    archive_report['actual_ar_listing'] = listing.splitlines()
+    (out / 'archive-audit.json').write_text(json.dumps(archive_report, indent=2) + '\n', encoding='utf-8')
     report = {'source': SOURCE, 'target': TRIPLE, 'donor': DONOR, 'original_class_slots': 181,
               'own_slots': sorted(OWN), 'ancestor_slots_checked': 162, 'instance_size': 0x120,
               'bindings': {name: hex(value) for name, value in bindings.items()},
-              'reference_is_not_archived': True, 'software_keys_only': True,
+              'reference_is_not_archived': True, 'archive': archive_report, 'software_keys_only': True,
               'kat_and_interface_required_before_register': True,
               'runtime_verified': False, 'phone_changed': False}
     (out / 'build-report.json').write_text(json.dumps(report, indent=2) + '\n')

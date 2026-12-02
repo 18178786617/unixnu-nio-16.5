@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -99,6 +100,87 @@ extern "C" int aes_test(backend_t callback,unsigned mode) {
 '''
 
 
+def archive_controls(builder, compiler, target, flags, zig):
+    """Use real ARM64 objects, Darwin ar bytes and cctools-visible index rows."""
+    refused = []
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        cpp, native = root / 'archive-provider.cpp', root / 'NativeAES.o'
+        cpp.write_text('extern "C" int nio_archive_probe; int nio_archive_probe=1;\n')
+        run([*compiler, *target, *flags, '-c', cpp, '-o', native])
+        assembly, bindings = root / 'original-bindings.S', root / 'original-bindings.o'
+        assembly.write_text('.globl _nio_archive_alias\n.set _nio_archive_alias, 0xfffffff0046dc038\n')
+        run([*compiler, *target, '-c', assembly, '-o', bindings])
+        ar = [str(zig), 'ar', '--format=darwin'] if zig else ['xcrun', 'ar']
+        archive = root / 'libSoftwareAES.a'
+        run([*ar, 'rcs', archive, native, bindings])
+        expected = {'NativeAES.o': native.read_bytes(), 'original-bindings.o': bindings.read_bytes()}
+        data = archive.read_bytes()
+        actual = builder.verify_archive(data, expected)
+        # Apple cctools contents.c prints every get_arobj member, including the
+        # ranlib index; LLVM ar hides that entry. Replay both listing contracts.
+        llvm_listing = '\n'.join(expected) + '\n'
+        apple_listing = actual['symbol_index'] + '\n' + llvm_listing
+        if set(llvm_listing.split()) != set(expected) or set(apple_listing.split()) == set(expected):
+            raise AssertionError('R71 old ar-listing ambiguity was not reproduced')
+        tool_listing = run([*ar, '-t', archive])
+        if not set(expected) <= set(tool_listing.split()):
+            raise AssertionError('Real archiver omitted production object names')
+        def reject(label, blob, wanted=expected):
+            try:
+                builder.verify_archive(blob, wanted)
+            except ValueError:
+                refused.append(label)
+            else:
+                raise AssertionError('Invalid AES archive accepted: ' + label)
+        def records(blob):
+            rows, offset = [], 8
+            while offset < len(blob):
+                size = int(blob[offset + 48:offset + 58])
+                end = offset + 60 + size + (size & 1)
+                rows.append((offset, end))
+                offset = end
+            return rows
+        rows = records(data)
+        reject('truncated archive header', b'!<arch>\n' + b'x' * 12)
+        reject('truncated archive payload', data[:-1])
+        reject('duplicate object member', data + data[rows[1][0]:rows[1][1]])
+        reject('missing compiled object', b'!<arch>\n' + b''.join(data[a:b] for a, b in rows[:-1]))
+        altered = bytearray(data)
+        where = actual['members']['NativeAES.o']['offset']
+        field = altered[where:where + 16].decode().strip()
+        payload = where + 60 + (int(field[3:]) if field.startswith('#1/') else 0)
+        altered[payload + 8] ^= 1
+        reject('altered provider object', bytes(altered))
+        altered = bytearray(data)
+        field = altered[8:24].decode().strip()
+        index_start = 8 + 60 + (int(field[3:]) if field.startswith('#1/') else 0)
+        width, code = (8, 'Q') if '_64' in actual['symbol_index'] else (4, 'I')
+        struct.pack_into('<' + code, altered, index_start + width * 2, 7)
+        reject('index points outside compiled objects', bytes(altered))
+        altered = bytearray(data)
+        altered[8 + 58] = 0
+        reject('malformed index header', bytes(altered))
+        reference = root / 'IOAESAccelerator.reference.o'
+        reference.write_bytes(native.read_bytes())
+        leaked = root / 'reference-leaked.a'
+        run([*ar, 'rcs', leaked, native, bindings, reference])
+        reject('actual reference object leaked', leaked.read_bytes())
+        missing = root / 'missing.a'
+        run([*ar, 'rcs', missing, native])
+        reject('actual archiver missing bindings', missing.read_bytes())
+        swapped = root / 'swapped.a'
+        replacement = root / 'replacement/NativeAES.o'
+        replacement.parent.mkdir()
+        replacement.write_bytes(bindings.read_bytes())
+        run([*ar, 'rcs', swapped, replacement, bindings])
+        reject('same-name replacement object', swapped.read_bytes())
+    return {'real_arm64_objects_and_darwin_archive': True,
+            'apple_vs_llvm_listing_difference_reproduced': True,
+            'compiled_members_byte_identical': True, 'index_checked_not_blanket_ignored': True,
+            'refused': refused, 'runtime_verified': False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, default=Path(os.environ.get('NIO_AES_SOURCE', str(DEVICE.parents[1] / 'tmp/ios16-aes-qualification'))))
@@ -132,6 +214,7 @@ def main():
     compiler = [str(args.zig), 'c++'] if args.zig else ['xcrun', '--sdk', 'iphoneos', 'clang++']
     target = ['-target', 'aarch64-ios'] if args.zig else ['-target', 'arm64-apple-ios17.0', '-isysroot', run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path']).strip()]
     flags = ['-O2', '-ffreestanding', '-fno-builtin', '-fno-exceptions', '-fno-rtti', '-fno-stack-protector', '-fno-sanitize=all', '-std=c++17', '-Werror']
+    archive_report = archive_controls(builder, compiler, target, flags, args.zig)
     openssl = shutil.which('openssl')
     if not openssl:
         raise RuntimeError('OpenSSL required for real CBC known-answer controls')
@@ -191,7 +274,7 @@ def main():
                       'wrong_ciphertext_crypto_failure_missing_provider_block_register': True,
                       'balanced_host_descriptor_doubles': True, 'backend_calls_by_mode': counts,
                       'actual_fixed_git_blobs_checked': 2, 'LF_CRLF_checkout_modes': 4,
-                      'real_source_changes_refused': 4,
+                      'real_source_changes_refused': 4, 'archive_controls': archive_report,
                       'kernel_abi_qualified': False, 'runtime_verified': False}, indent=2))
 
 
