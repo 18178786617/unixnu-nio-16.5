@@ -56,12 +56,25 @@ for name, paths in uploads:
 
 if 'type: string' not in text or "default: ''" not in text:
     errors.append('workflow_dispatch runner must be a blank string like the proven repo')
-if "runs-on: ${{ inputs.runner || 'macos-26' }}" not in text:
-    errors.append('owner requires the standard arm64 macos-26 host by default')
+def runner_policy_errors(workflow):
+    problems = []
+    if "runs-on: ${{ inputs.runner || 'macos-26-intel' }}" not in workflow:
+        problems.append('owner requires the Intel macos-26-intel host by default as of 2026-12-02 22:28')
+    if "if os.environ.get('RUNNER_ARCH') != 'X64':" not in workflow:
+        problems.append('Intel runner must verify measured RUNNER_ARCH=X64 before compiling')
+    return problems
+
+
+errors.extend(runner_policy_errors(text))
+for label, altered in (
+        ('silent arm64 host fallback', text.replace("inputs.runner || 'macos-26-intel'", "inputs.runner || 'macos-26'")),
+        ('missing actual host check', text.replace("if os.environ.get('RUNNER_ARCH') != 'X64':", "if False:"))):
+    if not runner_policy_errors(altered):
+        errors.append('runner policy regression accepted: ' + label)
 if 'concurrency:' not in text or 'cancel-in-progress: false' not in text or 'matrix:' in text:
     errors.append('CI must remain one serial job, not a runner matrix')
-if 'macos-15-intel' in text or 'macos-26-intel' in text:
-    errors.append('do not silently switch to the slower Intel host pool after capacity failures')
+if "inputs.runner || 'macos-26'" in text:
+    errors.append('do not restore the arm64 host default after the explicit Intel request')
 if 'Match the warning flags to this clang' not in text or '-Wno-unnecessary-virtual-specifier' not in text:
     errors.append('warning-flag compatibility step is missing')
 for forbidden in ('.dmg', 'fullimg', 'release:') :
@@ -91,7 +104,7 @@ try:
         root = Path(directory)
         env = {'GITHUB_REPOSITORY': '18178786617/unixnu-nio-16.5', 'GITHUB_SHA': 'a' * 40,
                'GITHUB_RUN_ID': '123', 'GITHUB_RUN_NUMBER': '9', 'GITHUB_RUN_ATTEMPT': '1',
-               'BUILD_RESULT': 'failure', 'RUNNER_OS': 'macOS', 'RUNNER_ARCH': 'ARM64',
+               'BUILD_RESULT': 'failure', 'RUNNER_OS': 'macOS', 'RUNNER_ARCH': 'X64',
                'RUNNER_NAME': 'measured-test-runner', 'ImageOS': 'macos26', 'ImageVersion': 'test-image'}
         with mock.patch.dict(os.environ, env, clear=True):
             result = collector.collect(root / 'out', root / 'stage')
@@ -99,6 +112,7 @@ try:
         wanted = {key: env[key] for key in ('RUNNER_OS', 'RUNNER_ARCH', 'RUNNER_NAME', 'ImageOS', 'ImageVersion')}
         if (result != written or result.get('runner_execution') != wanted or
                 result.get('collector_executed') is not True or result.get('candidate_present') is not False or
+                result.get('architecture') != 'arm64' or
                 result.get('phone_changed') is not False or result.get('runtime_qualified') is not False):
             errors.append('Actual runner provenance must not imply a candidate or runtime success')
     with tempfile.TemporaryDirectory() as directory:

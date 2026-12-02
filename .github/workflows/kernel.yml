@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: macOS host image (blank uses arm64 macos-26 per owner; do not switch to Intel automatically. The kernel target remains arm64/iOS16.5.)
+        description: macOS host image (blank uses macos-26-intel per owner request on 2026-12-02 22:28. Only the build host is Intel; the kernel target remains arm64/iOS16.5.)
         type: string
         required: false
         default: ''
@@ -45,12 +45,10 @@ env:
 
 jobs:
   kernel:
-    # Owner restored macos-26 on 2026-12-02: Intel hosts are too slow.
-    # A capacity failure must not silently switch the host pool to Intel.
-    # R70/R72/R73 ended before any step: hosted runner unacquired / arm64 capacity.
-    # Requeue only after that terminal result; do not change kernel code for it.
-    # Keep one serial job and the fixed arm64/iOS16.5 kernel target.
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    # Owner explicitly switched to Intel on 2026-12-02 22:28 after arm64 capacity queues.
+    # The user-cancelled old run must not be rearmed or rerun.
+    # Only the host changes: one serial job, fixed arm64/iOS16.5 kernel target.
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 180
     env:
       UNIXNU_DEVICE: ${{ github.workspace }}/device
@@ -105,7 +103,10 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a') as stream:
               stream.write('DEVELOPER_DIR=' + str(app) + '\n')
           record = {key: os.environ[key] for key in ('GITHUB_REPOSITORY', 'GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_NUMBER', 'GITHUB_RUN_ATTEMPT')}
-          record.update(runtime_qualified=False, phone_changed=False)
+          if os.environ.get('RUNNER_ARCH') != 'X64':
+              raise SystemExit('Owner requires an Intel X64 build host; do not fall back to arm64 runners')
+          record.update(runtime_qualified=False, phone_changed=False,
+                        runner_arch=os.environ['RUNNER_ARCH'])
           Path('out/ci/source.json').write_text(json.dumps(record, indent=2) + '\n')
           PY
       - name: Install host build tools
