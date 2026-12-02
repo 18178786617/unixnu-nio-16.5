@@ -31,6 +31,8 @@ extern "C" {
 extern void (*nio_usb_debug_startup)(void);
 // Strong definitions in the 8796 boot-state observer: never zero-filled stubs.
 extern volatile unsigned int nio_boot_stage, nio_boot_startup_phase;
+// Strong core8796 provider; no optional weak or all-zero task fallback.
+int nio_process_thread_snapshot(unsigned int, uint64_t *, unsigned int);
 extern volatile unsigned int nio_trust_cache_stage;
 extern volatile unsigned int nio_security_stage, nio_security_img4_version, nio_security_amfi_version;
 extern volatile unsigned int nio_security_owner_mode;
@@ -932,6 +934,57 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         } else {
             s.reply.writeStr("[usb] PROCS: proc_find/name/rele unavailable\r\n");
         }
+    } else if (strEq(raw, "process.state") || strStarts(raw, "process.state ")) {
+        const char *p = raw + 13;
+        unsigned pid = 1, digits = 0;
+        bool valid = true;
+        if (*p) {
+            while (*p == ' ' || *p == '\t') ++p;
+            pid = 0;
+            while (*p >= '0' && *p <= '9') {
+                if (++digits > 4) { valid = false; break; }
+                pid = pid * 10u + unsigned(*p++ - '0');
+            }
+            while (*p == ' ' || *p == '\t') ++p;
+            valid = valid && digits && !*p && pid && pid <= 2048;
+        }
+        if (!valid) {
+            s.reply.writeStr("[usb] PROCESS: invalid-pid range=1..2048\r\n");
+        } else {
+            constexpr unsigned headerWords = 8, rowWords = 24, maxRows = 8;
+            constexpr unsigned words = headerWords + rowWords * maxRows;
+            uint64_t *values = static_cast<uint64_t *>(IOMallocZero(words * sizeof(uint64_t)));
+            if (!values) {
+                s.reply.writeStr("[usb] PROCESS: allocation-failed\r\n");
+            } else {
+                const int rc = nio_process_thread_snapshot(pid, values, words);
+                snprintf(buf, sizeof(buf), "[usb] PROCESS: pid=%u rc=%d provider=real-xnu8796-readonly\r\n", pid, rc);
+                s.reply.writeStr(buf);
+                if (!rc && values[0] == 1 && values[1] <= maxRows && values[7] == pid) {
+                    snprintf(buf, sizeof(buf), "[usb] TASK: pid=%u threads=%llu sampled=%llu busy=%llu suspend=%llu unix=%llu mach=%llu\r\n",
+                             pid, values[2], values[1], values[3], values[4], values[5], values[6]);
+                    s.reply.writeStr(buf);
+                    for (unsigned i = 0; i < unsigned(values[1]); ++i) {
+                        const uint64_t *row = values + headerWords + i * rowWords;
+                        snprintf(buf, sizeof(buf), "[usb] THREAD: pid=%u tid=%llu state=%llx hint=%llu event=%llx continuation=%llx switches=%llu unix=%llu mach=%llu pri=%lld suspend=%lld saved_rc=%llu\r\n",
+                                 pid, row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7],
+                                 (long long)row[8], (long long)row[9], row[10]);
+                        s.reply.writeStr(buf);
+                        if (!row[10]) {
+                            snprintf(buf, sizeof(buf), "[usb] USER: pid=%u tid=%llu pc=%llx lr=%llx sp=%llx fp=%llx trap=%llx\r\n",
+                                     pid, row[0], row[11], row[12], row[13], row[14], row[15]);
+                            s.reply.writeStr(buf);
+                            snprintf(buf, sizeof(buf), "[usb] ARGS: tid=%llu x0=%llx x1=%llx x2=%llx x3=%llx x4=%llx x5=%llx x6=%llx x7=%llx\r\n",
+                                     row[0], row[16], row[17], row[18], row[19], row[20], row[21], row[22], row[23]);
+                            s.reply.writeStr(buf);
+                        }
+                    }
+                } else if (!rc) {
+                    s.reply.writeStr("[usb] PROCESS: malformed-core-snapshot\r\n");
+                }
+                IOFree(values, words * sizeof(uint64_t));
+            }
+        }
     } else if (strEq(raw, "display2")) {
         snprintf(buf, sizeof(buf),
                  "[usb] DISP2: init=%u probe=%u attach=%u start=%u dt=%u reg=%u props=%u pm_stage=%u pm_calls=%u pm_ord=%u pm_status=%d surf=%d/%u meta=%d video=0x%llx\r\n",
@@ -1320,7 +1373,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if (strEq(raw, "ping")) {
         s.reply.writeStr("[usb] PONG TB-J716F\r\n");
     } else if (strEq(raw, "features")) {
-        s.reply.writeStr("FEATURES: boot.state procs exitlog display2 diag vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("FEATURES: boot.state procs process.state exitlog display2 diag vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "help")) {
         s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "info") || strEq(raw, "uptime") || strEq(raw, "status")) {

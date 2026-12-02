@@ -391,6 +391,212 @@ __attribute__((used)) int geometry_test(void) {
             'runtime_verified': False}
 
 
+def process_snapshot_controls(cc, target, zig):
+    """Execute the exact added C function with lifecycle/lock API test doubles.
+
+    These controls test bounded writes, errors and read-only behavior, not an
+    invented kernel ABI. The real field declarations are checked against the
+    fixed source in test-ios16-target; CI compiles bsd_kern.c with real headers.
+    """
+    patch = (DEVICE / 'patches/xnu-8796/nio-boot-state-observer.patch').read_text()
+    start = patch.index('+int nio_process_thread_snapshot(')
+    end = patch.index('\n int\n fill_taskthreadlist', start)
+    added = '\n'.join(line[1:] for line in patch[start:end].splitlines() if line.startswith('+'))
+    for forbidden in ('copyin(', 'copyout(', 'vm_map_read', 'thread_resume(', 'thread_suspend(',
+                      'task_suspend(', 'task_lock(task)', 'thread_lock(thread)'):
+        if forbidden in added:
+            raise AssertionError('Process diagnostics gained a blocking/mutating path: ' + forbidden)
+    usb = (DEVICE / 'package/UsbDebugCdc.cpp').read_text()
+    if ('int nio_process_thread_snapshot(unsigned int, uint64_t *, unsigned int);' not in usb or
+            re.search(r'nio_process_thread_snapshot[^\n]*weak', usb) or
+            'nio_process_thread_snapshot' in (DEVICE / 'package/LinkStubs.c').read_text()):
+        raise AssertionError('Core process snapshot must be a strong import without a fallback')
+    prefix = r'''#include <stdint.h>
+#include <stddef.h>
+#define EINVAL 22
+#define ESRCH 3
+#define EBUSY 16
+#define TH_WAIT 1
+#define TH_RUN 4
+/* Intentional API doubles: no XNU layout or ABI claim. */
+typedef struct saved { int valid; uint64_t pc, lr, sp, fp, regs[17]; } arm_saved_state_t;
+typedef struct row {
+ struct row *next;
+ uint64_t thread_id, state, block_hint, wait_event;
+ void (*continuation)(void);
+ unsigned c_switch, syscalls_unix, syscalls_mach;
+ int sched_pri, suspend_count, sched_lock;
+ struct { arm_saved_state_t *upcb; } machine;
+} *thread_t;
+typedef struct task {
+ int active, thread_count, suspend_count, lock;
+ unsigned syscalls_unix, syscalls_mach;
+ thread_t threads;
+} *task_t;
+typedef struct process { task_t task; } *proc_t;
+static struct saved saved;
+static struct row rows[12];
+static struct task testtask;
+static struct process process;
+static unsigned mode, proc_refs, task_refs, task_locks, sched_locks, irq, errors, touched;
+static int thread_lck_grp;
+static void continuation(void) {}
+static void bzero(void *p, size_t n) { unsigned char *b=p; while(n--) *b++=0; }
+static proc_t proc_find(int pid) { if(pid!=1 || mode==1) return NULL; ++proc_refs; return &process; }
+static task_t proc_task(proc_t p) { return mode==2 ? NULL : p->task; }
+static void proc_rele(proc_t p) { if(!p || !proc_refs) ++errors; else --proc_refs; }
+static void task_reference(task_t t) { if(!t || !proc_refs) ++errors; ++task_refs; }
+static void task_deallocate(task_t t) { if(!t || !task_refs || task_locks || sched_locks || irq) ++errors; else --task_refs; }
+static int task_lock_try(task_t t) { if(mode==3) return 0; if(!t || task_locks || !task_refs) ++errors; ++task_locks; return 1; }
+static void task_unlock(task_t t) { if(!t || task_locks!=1 || sched_locks || irq) ++errors; else --task_locks; }
+typedef unsigned spl_t;
+static spl_t splsched(void) { if(!task_locks || irq) ++errors; irq=1; return 0; }
+static void splx(spl_t level) { if(level || !irq || sched_locks) ++errors; irq=0; }
+static int simple_lock_try(int *lock, int *group) {
+ ++touched; if(!irq || !task_locks || sched_locks || group!=&thread_lck_grp) ++errors;
+ if(mode==5) return 0; if(!lock) ++errors; ++sched_locks; return 1;
+}
+static void thread_unlock(thread_t t) { if(!t || sched_locks!=1 || !irq) ++errors; else --sched_locks; }
+#define queue_iterate(head, thread, type, link) for((thread)=*(head);(thread);(thread)=(thread)->next)
+static int is_saved_state64(const arm_saved_state_t *s) { return s->valid; }
+static uint64_t get_saved_state_pc(const arm_saved_state_t *s) { return s->pc; }
+static uint64_t get_saved_state_lr(const arm_saved_state_t *s) { return s->lr; }
+static uint64_t get_saved_state_sp(const arm_saved_state_t *s) { return s->sp; }
+static uint64_t get_saved_state_fp(const arm_saved_state_t *s) { return s->fp; }
+static uint64_t get_saved_state_reg(const arm_saved_state_t *s, unsigned r) { return s->regs[r]; }
+'''
+    suffix = r'''
+static int controls(void) {
+ for(mode=0; mode<11; ++mode) {
+  bzero(&saved,sizeof(saved)); bzero(rows,sizeof(rows)); bzero(&testtask,sizeof(testtask));
+  proc_refs=task_refs=task_locks=sched_locks=irq=errors=touched=0;
+  saved.valid=mode!=8; saved.pc=0x100002000; saved.lr=0x100001000; saved.sp=0x100008000; saved.fp=0x100007000;
+  for(unsigned r=0;r<17;++r) saved.regs[r]=0x100+r;
+  for(unsigned i=0;i<12;++i) {
+   rows[i].next=i<11?&rows[i+1]:NULL; rows[i].thread_id=i+7; rows[i].state=mode==6?TH_RUN:TH_WAIT;
+   rows[i].continuation=continuation; rows[i].sched_pri=31; rows[i].machine.upcb=mode==7?NULL:&saved;
+  }
+  testtask.active=mode!=4;testtask.thread_count=12;testtask.threads=rows;process.task=&testtask;
+  uint64_t guarded[202];for(unsigned i=0;i<202;++i)guarded[i]=0xfeedface;
+  unsigned count=mode==9?31:mode==10?8:200;
+  int rc=nio_process_thread_snapshot(1,guarded+1,count);
+  if(guarded[0]!=0xfeedface || guarded[count+1]!=0xfeedface || proc_refs || task_refs || task_locks || sched_locks || irq || errors) return 100+mode;
+  if(mode==1 || mode==2 || mode==4) { if(rc!=ESRCH) return 200+mode; continue; }
+  if(mode==3) { if(rc!=EBUSY) return 210; continue; }
+  if(rc || guarded[1]!=1 || guarded[8]!=1) return 220+mode;
+  if(mode==5) { if(guarded[2] || guarded[4]!=8 || touched!=8) return 230; continue; }
+  if(mode==9 || mode==10) { if(guarded[2] || touched) return 240+mode; continue; }
+  if(guarded[2]!=8 || touched!=8) return 250+mode;
+  uint64_t *row=guarded+1+8;
+  if(row[0]!=7 || row[4]!=(uintptr_t)continuation) return 260+mode;
+  if(mode>=6 && mode<=8) { if(row[10]!=EBUSY || row[11]) return 270+mode; }
+  else if(row[10] || row[11]!=saved.pc || row[15]!=saved.regs[16] || row[23]!=saved.regs[7]) return 280+mode;
+ }
+ uint64_t guard[202];for(unsigned i=0;i<202;++i)guard[i]=0xface;
+ if(nio_process_thread_snapshot(0,guard+1,200)!=EINVAL || nio_process_thread_snapshot(2049,guard+1,200)!=EINVAL ||
+    nio_process_thread_snapshot(1,NULL,200)!=EINVAL || nio_process_thread_snapshot(1,guard+1,7)!=EINVAL ||
+    nio_process_thread_snapshot(1,guard+1,201)!=EINVAL) return 301;
+ for(unsigned i=0;i<202;++i)if(guard[i]!=0xface)return 302;
+ return 0;
+}
+'''
+    source = prefix + '\n' + added + '\n' + suffix
+    flags = ['-O2', '-ffreestanding', '-fno-stack-protector', '-fno-sanitize=all', '-std=gnu11', '-Werror']
+    with tempfile.TemporaryDirectory() as td:
+        directory = Path(td)
+        path, obj = directory / 'core-snapshot.c', directory / 'core-snapshot.o'
+        path.write_text(source + '\n__attribute__((used)) int snapshot_test(void) { return controls(); }\n')
+        run([*cc, *target, *flags, '-c', path, '-o', obj])
+        check_arm64(obj)
+        if sys.platform == 'win32':
+            path.write_text(source + '\n__declspec(dllexport) int snapshot_test(void) { return controls(); }\n')
+            obj, dll = directory / 'core-snapshot.obj', directory / 'core-snapshot.dll'
+            run([*cc, '-target', 'x86_64-windows-gnu', '-D__arm64__=1', *flags, '-c', path, '-o', obj])
+            run([str(zig), 'lld-link', '/dll', '/noentry', '/nodefaultlib', '/machine:x64', '/out:' + str(dll), obj])
+            library = ctypes.CDLL(str(dll))
+            result = library.snapshot_test()
+            ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(library._handle))
+            if result:
+                raise AssertionError('Actual snapshot function lifecycle/lock test failed: ' + str(result))
+        else:
+            path.write_text(source + '\nint main(void) { return controls(); }\n')
+            exe = directory / 'core-snapshot'
+            run([*cc, '-D__arm64__=1', *flags, path, '-o', exe])
+            run([exe])
+    # Compile the exact USB command block too; check width/format declarations
+    # and that malformed/failed providers never expose a stale row as success.
+    lo = usb.index('    } else if (strEq(raw, "process.state")')
+    hi = usb.index('    } else if (strEq(raw, "display2"))', lo)
+    consumer = r'''#include <stdint.h>
+#include <stddef.h>
+static unsigned mode, allocations, releases, provider_calls, headers, user_rows;
+static uint64_t storage[200];
+static bool strEq(const char *a,const char *b) { while(*a && *a==*b) {++a;++b;} return *a==*b; }
+static bool strStarts(const char *a,const char *b) { while(*b) {if(*a++!=*b++)return false;}return true; }
+struct Reply { void writeStr(const char *) {} };
+struct Session { Reply reply; };
+static void *IOMallocZero(size_t n) { ++allocations; if(mode==1)return nullptr; if(n!=sizeof(storage))return nullptr; for(unsigned i=0;i<200;++i)storage[i]=0;return storage; }
+static void IOFree(void *p,size_t n) { if(p==storage && n==sizeof(storage))++releases; }
+__attribute__((format(printf,3,4)))
+static int snprintf(char *out,size_t size,const char *format,...) {
+ if(size)out[0]=0;
+ if(strStarts(format,"[usb] PROCESS: pid="))++headers;
+ if(strStarts(format,"[usb] USER:"))++user_rows;
+ return 0;
+}
+extern "C" int nio_process_thread_snapshot(unsigned int pid,uint64_t *out,unsigned int count) {
+ ++provider_calls;if(pid!=1 || count!=200)return 3;
+ if(mode==2)return 16;
+ out[0]=mode==3?99:1;out[1]=mode==4?9:1;out[7]=pid;
+ out[8+10]=mode==5?16:0;
+ return 0;
+}
+static void command(Session &s,const char *raw) { char buf[512]; if(false) {
+''' + usb[lo:hi] + r'''
+} }
+static int consumer_controls(void) {
+ Session s;
+ for(mode=0;mode<6;++mode) {
+  allocations=releases=provider_calls=headers=user_rows=0;
+  command(s,"process.state");
+  if(allocations!=1 || releases!=(mode==1?0u:1u) || provider_calls!=(mode==1?0u:1u))return 10+mode;
+  if(user_rows!=(mode==0?1u:0u))return 20+mode;
+ }
+ const char *bad[]={"process.state 0","process.state 2049","process.state -1","process.state 1x","process.state 12345","process.state "};
+ for(unsigned i=0;i<sizeof(bad)/sizeof(bad[0]);++i) {
+  allocations=releases=provider_calls=0;command(s,bad[i]);if(allocations||releases||provider_calls)return 30+i;
+ }
+ return 0;
+}
+'''
+    cxx = [*cc[:-1], 'c++'] if cc[-1] in ('cc', 'clang') else [*cc]
+    cxx_flags = ['-O2', '-ffreestanding', '-fno-stack-protector', '-fno-sanitize=all', '-std=c++17', '-Werror', '-Wformat']
+    with tempfile.TemporaryDirectory() as td:
+        path, obj = Path(td) / 'actual-consumer.cpp', Path(td) / 'actual-consumer.o'
+        path.write_text(consumer + '\n__attribute__((used)) int test(void) { return consumer_controls(); }\n')
+        run([*cxx, *target, *cxx_flags, '-c', path, '-o', obj])
+        check_arm64(obj)
+        if sys.platform == 'win32':
+            path.write_text(consumer + '\nextern "C" __declspec(dllexport) int test(void) { return consumer_controls(); }\n')
+            dll, obj = Path(td) / 'consumer.dll', Path(td) / 'consumer.obj'
+            run([*cxx, '-target', 'x86_64-windows-gnu', *cxx_flags, '-c', path, '-o', obj])
+            run([str(zig), 'lld-link', '/dll', '/noentry', '/nodefaultlib', '/machine:x64', '/out:' + str(dll), obj])
+            library = ctypes.CDLL(str(dll))
+            result = library.test()
+            ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(library._handle))
+            if result:
+                raise AssertionError('Actual USB process command test failed: ' + str(result))
+        else:
+            path.write_text(consumer + '\nint main(void) { return consumer_controls(); }\n')
+            exe = Path(td) / 'consumer'
+            run([*cxx, *cxx_flags, path, '-o', exe])
+            run([exe])
+    return {'production_core_function_tested': True, 'actual_usb_command_tested': True,
+            'consumer_modes': 6, 'consumer_invalid_pid_refusals': 6, 'api_test_double_modes': 11,
+            'invalid_argument_refusals': 5, 'bounded_rows': 8, 'lock_and_reference_balanced': True,
+            'arm64_object': True, 'kernel_abi_qualified': False, 'runtime_verified': False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--zig', type=Path, help='Existing Zig compiler for local Windows checks')
@@ -413,6 +619,7 @@ def main():
     trust_controls = trust_cache_gate_controls(cc, target)
     security_controls = security_provider_controls(cxx, target, args.zig)
     geometry_controls = native_page_geometry_controls(cc, target, args.zig)
+    process_controls = process_snapshot_controls(cc, target, args.zig)
     records = [('_external', 0x0f), ('_private', 0x1e), ('_static', 0x0e),
                ('_debug', 0x24), ('_missing', 0x01)]
     strings = bytearray(b'\0')
@@ -687,6 +894,7 @@ char *strstr(const char *s, const char *needle) {
                       'trust_cache_gate_controls': trust_controls,
                       'security_provider_controls': security_controls,
                       'native_vm_geometry_controls': geometry_controls,
+                      'process_snapshot_controls': process_controls,
                       'runtime_usb_verified': False}, indent=2))
 
 

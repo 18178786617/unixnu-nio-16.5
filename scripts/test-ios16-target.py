@@ -588,6 +588,92 @@ def page_geometry_linkage_controls(source, refused):
                       'runtime_verified': False}))
 
 
+def process_snapshot_binary_controls(audit, framework, refused):
+    """Reject missing, weak, tiny and non-kernel snapshot providers."""
+    sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
+    import native_prelink as np
+    base = 0xfffffff007000000
+
+    def fixture(*, weak=False, span=256, kernel_text=True, marker=True, duplicate=False):
+        data = bytearray(0x3000)
+        text_name = b'__TEXT_EXEC' if kernel_text else b'__FAKE_EXEC'
+        segment = struct.pack('<2I16s4Q4I', 0x19, 72, text_name, base, 0x2000, 0, 0x2000, 5, 5, 0, 0)
+        symbols = [(b'_nio_process_thread_snapshot', base + 0x1000, 0x80 if weak else 0),
+                   (b'_after_process_snapshot', base + 0x1000 + span, 0)]
+        if duplicate:
+            symbols.append((b'_nio_process_thread_snapshot', base + 0x1200, 0))
+        strings = bytearray(b'\0')
+        entries = bytearray()
+        for name, address, desc in symbols:
+            index = len(strings)
+            strings.extend(name + b'\0')
+            entries.extend(struct.pack('<IBBHQ', index, 0x0f, 1, desc, address))
+        symtab = struct.pack('<6I', 2, 24, 0x2000, len(symbols), 0x2200, len(strings))
+        data[:32] = struct.pack('<8I', 0xfeedfacf, 0x100000c, 0, 2, 2, 96, 0, 0)
+        data[32:104] = segment
+        data[104:128] = symtab
+        data[0x1000:0x1000 + span] = struct.pack('<I', 0xd503201f) * (span // 4)
+        data[0x2000:0x2000 + len(entries)] = entries
+        data[0x2200:0x2200 + len(strings)] = strings
+        if marker:
+            text = b'provider=real-xnu8796-readonly\0PROCESS: malformed-core-snapshot\0'
+            data[0x1800:0x1800 + len(text)] = text
+        return bytes(data)
+
+    good = fixture()
+    report = audit.inspect_process_snapshot_provider(good, np.macho(good), np)
+    if report['row_capacity'] != 8 or report['body_bytes'] != 256:
+        raise AssertionError('Strong bounded process provider positive control failed')
+    for label, options in (
+        ('weak process snapshot provider', {'weak': True}),
+        ('return-only process snapshot stub', {'span': 4}),
+        ('process snapshot outside source kernel text', {'kernel_text': False}),
+        ('process snapshot consumer not connected', {'marker': False}),
+        ('ambiguous process snapshot providers', {'duplicate': True}),
+    ):
+        data = fixture(**options)
+        try:
+            audit.inspect_process_snapshot_provider(data, np.macho(data), np)
+        except ValueError:
+            refused.append(label)
+        else:
+            raise AssertionError('Invalid process provider was accepted: ' + label)
+
+
+def process_snapshot_source_contract(source):
+    """Check actual8796 fields, never promote the host API doubles to a kernel ABI."""
+    import re
+    patch = (DEVICE / 'patches/xnu-8796/nio-boot-state-observer.patch').read_text()
+    if 'a/osfmk/kern/bsd_kern.c' not in patch or 'nio_process_thread_snapshot' not in patch:
+        raise AssertionError('Process snapshot missing from actual core compilation unit')
+    headers = {
+        'thread': (source / 'osfmk/kern/thread.h').read_text(),
+        'task': (source / 'osfmk/kern/task.h').read_text(),
+        'machine': (source / 'osfmk/arm/thread.h').read_text(),
+        'saved': (source / 'osfmk/mach/arm/thread_status.h').read_text(),
+        'proc': (source / 'bsd/sys/proc.h').read_text(),
+    }
+    for group, tokens in (
+        ('thread', ('thread_id', 'state', 'block_hint', 'wait_event', 'continuation', 'c_switch',
+                    'syscalls_unix', 'syscalls_mach', 'sched_pri', 'suspend_count', 'sched_lock')),
+        ('task', ('active', 'thread_count', 'suspend_count', 'syscalls_unix', 'syscalls_mach', 'task_lock_try')),
+        ('machine', ('arm_saved_state_t', 'upcb')),
+        ('saved', ('get_saved_state_pc', 'get_saved_state_lr', 'get_saved_state_sp',
+                   'get_saved_state_fp', 'get_saved_state_reg', 'is_saved_state64')),
+        ('proc', ('proc_find', 'proc_task', 'proc_rele')),
+    ):
+        for token in tokens:
+            if not re.search(r'\b' + re.escape(token) + r'\b', headers[group]):
+                raise AssertionError('Actual8796 diagnostic API/field absent: ' + group + '/' + token)
+    if 'simple_lock_try(' not in patch or 'task_lock_try(task)' not in patch:
+        raise AssertionError('Diagnostic task/scheduler acquisition must remain nonblocking')
+    if 'never archive fallbacks' not in (DEVICE / 'scripts/build-usb-debug.py').read_text():
+        raise AssertionError('Process provider must be pinned to the actual bsd_kern.o input')
+    print(json.dumps({'actual_8796_snapshot_fields_checked': True, 'host_layout_not_used_for_kernel': True,
+                      'full_core_compilation': 'required in the next macOS CI, not claimed from Windows',
+                      'runtime_verified': False}))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--framework', type=Path, required=True)
@@ -641,6 +727,7 @@ def main():
     if not report.get('source', {}).get('path'):
         raise AssertionError('Real immutable XNU source required for VM header linkage regression')
     page_geometry_linkage_controls(Path(report['source']['path']), refused)
+    process_snapshot_source_contract(Path(report['source']['path']))
     for name, mutate in controls:
         candidate, test_switches = copy.deepcopy(config), copy.deepcopy(switches)
         mutate(candidate, test_switches)
@@ -671,6 +758,7 @@ def main():
     matching_controls(audit, args.framework, refused)
     trust_startup_controls(audit, args.framework, refused)
     vm_geometry_controls(audit, args.framework, refused)
+    process_snapshot_binary_controls(audit, args.framework, refused)
     security_controls(audit, args.framework, args.donor, refused)
     image4_policy_controls(audit, args.framework, args.donor, config, refused)
     adt_policy_controls(args.framework, config, refused)

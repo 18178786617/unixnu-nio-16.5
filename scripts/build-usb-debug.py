@@ -273,6 +273,13 @@ for provider in providers:
     if provider == ufs_provider and '_native_verified_block_root_authorized' not in definitions:
         sys.exit('USB real UFS root binding provider missing from its actual archive')
     resolved.update(definitions)
+snapshot_objects = [row for row in kernel_report['objects']
+                    if Path(row['path']).name == 'bsd_kern.o']
+if len(snapshot_objects) != 1:
+    sys.exit('USB real process snapshot requires the unique actual bsd_kern.o link input')
+snapshot_data = (kernel_objects / snapshot_objects[0]['path']).read_bytes()
+if '_nio_process_thread_snapshot' not in kernel_definitions(snapshot_data, filetype=1):
+    sys.exit('USB real process snapshot must come from bsd_kern.o, never archive fallbacks')
 unresolved = sorted(undefined - resolved)
 (out / 'link-closure.json').write_text(json.dumps({
     'undefined_imports': len(undefined), 'unresolved': unresolved,

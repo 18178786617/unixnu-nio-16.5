@@ -600,6 +600,41 @@ def inspect_native_vm_geometry(data, image, np):
             'alignment_check_bypassed': False, 'runtime_verified': False}
 
 
+def inspect_process_snapshot_provider(data, image, np):
+    """Require the actual strong core code and USB consumer, not a weak report."""
+    table = next(offset for command, offset, _ in image['commands'] if command == 2)
+    symoff, count, stroff, strsize = struct.unpack_from('<4I', data, table + 8)
+    require(symoff + count * 16 <= len(data) and stroff + strsize <= len(data),
+            'Process snapshot symbol table outside candidate')
+    found, entries = [], []
+    for index in range(count):
+        strx, kind, section, desc, address = struct.unpack_from('<IBBHQ', data, symoff + index * 16)
+        if kind & 0xe0 or kind & 0x0e != 0x0e or not address:
+            continue
+        require(strx < strsize, 'Process snapshot symbol name outside image')
+        end = data.find(b'\0', stroff + strx, stroff + strsize)
+        require(end >= 0, 'Process snapshot symbol name is unterminated')
+        name = data[stroff + strx:end].decode()
+        entries.append((address, section))
+        if name == '_nio_process_thread_snapshot':
+            require(kind & 1 and not desc & 0x80, 'Process snapshot provider is not a strong external core definition')
+            found.append((address, section))
+    require(len(found) == 1, 'Real process snapshot provider missing/ambiguous')
+    start, section = found[0]
+    ends = [address for address, sect in entries if sect == section and address > start]
+    require(bool(ends), 'Process snapshot provider has no bounded body')
+    length = min(ends) - start
+    require(128 <= length <= 0x2000 and length % 4 == 0, 'Process snapshot provider is a stub or has invalid bounds')
+    require(any(s['name'] == '__TEXT_EXEC' and s['initprot'] & 4 and
+                s['va'] <= start and start + length <= s['va'] + s['filesize']
+                for s in image['segments']), 'Process snapshot provider is not source-kernel executable code')
+    np.backed_offset(image['segments'], start, length, len(data))
+    require(b'provider=real-xnu8796-readonly' in data and b'PROCESS: malformed-core-snapshot' in data,
+            'Actual USB snapshot consumer/check absent')
+    return {'mode': 'strong-core8796-readonly', 'address': hex(start), 'body_bytes': length,
+            'row_capacity': 8, 'row_words': 24, 'runtime_verified': False}
+
+
 def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
     data = path.read_bytes()
     require(struct.unpack_from('<4I', data) == (0xfeedfacf, 0x100000c, 0, 2), 'Candidate is not arm64 MH_EXECUTE')
@@ -616,7 +651,9 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
     marker = symbols['_kalloc_sparse_prelink_index_version']
     at = np.backed_offset(image['segments'], marker, 4, len(data))
     require(struct.unpack_from('<I', data, at)[0] == 1, 'Missing source sparse-prelink implementation')
+    process_report = None
     if require_usb:
+        process_report = inspect_process_snapshot_provider(data, image, np)
         for name in ('_native_usb_debug_probe', '_nio_usb_debug_startup', '_nio_usb_debug_register'):
             require(name in symbols, 'USB candidate missing linked symbol: ' + name)
         for marker in (b'NIOUSB InitIOKit hook', b'NIOUSB probe enable=', b'j716f-usb', b'J716FDBG01'):
@@ -654,7 +691,7 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             'ufs_linkage_checked': require_ufs, 'ufs_matching': matching_report,
             'storage_class_identity': storage_report, 'trust_cache_startup': trust_report,
             'security_registration': security_report, 'native_vm_geometry': vm_report,
-            'runtime_qualified': False}
+            'process_snapshot_provider': process_report, 'runtime_qualified': False}
 
 
 def main(argv=None):

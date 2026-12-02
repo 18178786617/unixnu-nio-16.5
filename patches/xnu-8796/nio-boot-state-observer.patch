@@ -7,6 +7,10 @@ scalars and bounded class names; they neither publish a fake CPU count nor
 skip a driver, subsystem, security callback or hardware operation.
 
 The USB boot.state command reads these real definitions, never weak stubs.
+R61 reached launchd but existing task reports were unavailable. Add a bounded
+read-only process snapshot in the real8796 core: reference the process/task,
+try task/scheduler locks, copy scalars and stable saved state only, then unlock.
+It never follows copied pointers or reads user VM, and never changes scheduling.
 A callback address is diagnostic data for offline symbolisation, not a pointer
 for the host to dereference. Class-name samples may race concurrent matching.
 ---
@@ -177,3 +181,116 @@ diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
  
  	if (recordTime) {
  		clock_get_uptime(&endTime);
+
+diff --git a/osfmk/kern/bsd_kern.c b/osfmk/kern/bsd_kern.c
+--- a/osfmk/kern/bsd_kern.c
++++ b/osfmk/kern/bsd_kern.c
+@@ -46,6 +46,9 @@
+ #include <sys/signal.h>
+ #include <sys/errno.h>
+ #include <sys/proc_require.h>
++#include <sys/proc.h>
++#include <arm/thread.h>
++#include <libkern/libkern.h>
+ 
+ #if MONOTONIC
+ #include <kern/monotonic.h>
+@@ -1115,6 +1118,98 @@
+ 	return err;
+ }
+ 
++int nio_process_thread_snapshot(unsigned int, uint64_t *, unsigned int);
++
++/* Fixed wire scalars only: eight header words, at most eight 24-word rows.
++ * No returned task/thread pointers, user reads, or blocking task/sched locks.
++ * A saved state is copied only from a waiting, non-runnable thread under lock.
++ */
++int
++nio_process_thread_snapshot(unsigned int pid, uint64_t *out, unsigned int count)
++{
++	enum { header_words = 8, row_words = 24, max_rows = 8 };
++	if (!out || count < header_words || count > header_words + row_words * max_rows ||
++	    pid == 0 || pid > 2048) {
++		return EINVAL;
++	}
++	bzero(out, count * sizeof(*out));
++	out[0] = 1;
++	out[7] = pid;
++	proc_t process = proc_find((int)pid);
++	if (!process) {
++		return ESRCH;
++	}
++	task_t task = proc_task(process);
++	if (!task) {
++		proc_rele(process);
++		return ESRCH;
++	}
++	task_reference(task);
++	proc_rele(process);
++	if (!task_lock_try(task)) {
++		task_deallocate(task);
++		return EBUSY;
++	}
++	int error = 0;
++	if (!task->active) {
++		error = ESRCH;
++		goto out;
++	}
++	out[2] = (uint64_t)task->thread_count;
++	out[4] = (uint64_t)task->suspend_count;
++	out[5] = (uint64_t)task->syscalls_unix;
++	out[6] = (uint64_t)task->syscalls_mach;
++	thread_t thread;
++	unsigned int visited = 0;
++	queue_iterate(&task->threads, thread, thread_t, task_threads) {
++		if (visited++ >= max_rows || out[1] >= (count - header_words) / row_words) {
++			break;
++		}
++		spl_t level = splsched();
++		if (!simple_lock_try(&thread->sched_lock, &thread_lck_grp)) {
++			splx(level);
++			++out[3];
++			continue;
++		}
++		uint64_t *row = out + header_words + (unsigned int)out[1] * row_words;
++		row[0] = thread->thread_id;
++		row[1] = thread->state;
++		row[2] = thread->block_hint;
++		row[3] = thread->wait_event;
++		row[4] = (uintptr_t)thread->continuation;
++		row[5] = thread->c_switch;
++		row[6] = thread->syscalls_unix;
++		row[7] = thread->syscalls_mach;
++		row[8] = (uint64_t)(int64_t)thread->sched_pri;
++		row[9] = (uint64_t)(int64_t)thread->suspend_count;
++		row[10] = (uint64_t)ESRCH;
++#if defined(__arm64__)
++		arm_saved_state_t *saved = thread->machine.upcb;
++		if ((thread->state & TH_WAIT) && !(thread->state & TH_RUN) &&
++		    saved && is_saved_state64(saved)) {
++			row[10] = 0;
++			row[11] = get_saved_state_pc(saved);
++			row[12] = get_saved_state_lr(saved);
++			row[13] = get_saved_state_sp(saved);
++			row[14] = get_saved_state_fp(saved);
++			row[15] = get_saved_state_reg(saved, 16);
++			for (unsigned int reg = 0; reg < 8; ++reg) {
++				row[16 + reg] = get_saved_state_reg(saved, reg);
++			}
++		} else {
++			row[10] = EBUSY;
++		}
++#endif
++		thread_unlock(thread);
++		splx(level);
++		++out[1];
++	}
++out:
++	task_unlock(task);
++	task_deallocate(task);
++	return error;
++}
++
+ int
+ fill_taskthreadlist(task_t task, void * buffer, int thcount, bool thuniqueid)
+ {
