@@ -130,6 +130,30 @@ def inspect_source(path):
             'master_version': (path / 'config/MasterVersion').read_text().splitlines()[0]}
 
 
+def inspect_aes_source(module, expected_path=None):
+    """Check the real resolved build module, not a separate preflight checkout.
+
+    R76 checked the new source during preflight but the assembled tree used
+    the pinned framework's old submodule. A lock entry does not override an
+    existing base directory in this framework; verify the actual resolver.
+    """
+    require(module is not None and module.path is not None, 'Resolved SoftwareAES source path absent')
+    path = Path(module.path).resolve()
+    if expected_path is not None:
+        require(path == Path(expected_path).resolve(), 'Resolved SoftwareAES differs from the checked checkout')
+    spec = importlib.util.spec_from_file_location('nio_aes_source_contract', DEVICE / 'scripts/build-nio-aes.py')
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    revision = subprocess.check_output(['git', '-C', str(path), 'rev-parse', 'HEAD'], text=True).strip()
+    require(revision == builder.SOURCE, 'Resolved SoftwareAES revision differs from fixed preflight source: ' + revision)
+    require(not subprocess.check_output(['git', '-C', str(path), 'status', '--porcelain', '--', '.'], text=True),
+            'Resolved SoftwareAES source is dirty')
+    for name, digest in (('NativeAES.cpp', builder.SOURCE_HASH), ('OriginalAESABI.h', builder.HEADER_HASH)):
+        builder.read_pinned_source(path, name, digest)
+    return {'path': str(path), 'revision': revision, 'origin': module.origin,
+            'actual_fixed_git_blobs_checked': 2, 'runtime_verified': False}
+
+
 def load_shared(framework, soc=None, source=None):
     sys.path.insert(0, str(framework / 'scripts'))
     from unixnu.cli import parser
@@ -146,8 +170,12 @@ def load_shared(framework, soc=None, source=None):
         require(subprocess.check_output(['git', '-C', armcpu, 'rev-parse', 'HEAD'], text=True).strip() ==
                 'a9c4585dbb1b75b8594dd0ae54962cc59969d98f', 'ArmCpu override commit mismatch')
         args += ['--local-module', 'driver:ArmCpu=' + armcpu]
+    aes = os.environ.get('NIO_AES_SOURCE')
+    if aes:
+        args += ['--local-module', 'driver:SoftwareAES=' + aes]
     ctx = Context(parser().parse_args(args))
     modules = feeds.resolve(ctx)
+    aes_source = inspect_aes_source(modules.get(('driver', 'SoftwareAES')), aes)
     ctx.component_specs = components.selected(ctx, modules)
     switches = {}
     for entry in ctx.board['kernel']['config_fragments']:
@@ -170,7 +198,7 @@ def load_shared(framework, soc=None, source=None):
         require(lock.get(name) == XNU, 'Stale committed source lock: ' + name)
     selected_source = source or getattr(modules.get(('refer', 'xnu')), 'path', None)
     report = {'profile': PROFILE, 'architecture': 'arm64', 'build_environment': env,
-              'patch_count': len(order), 'patches': [{'name': p.name, 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()} for p in order],
+              'resolved_aes_source': aes_source, 'patch_count': len(order), 'patches': [{'name': p.name, 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()} for p in order],
               'archives': [entry if kind == 'script' else entry['id'] for kind, entry in kernel.archive_plan(ctx)],
               'source_inspected': bool(selected_source), 'runtime_qualified': False}
     if selected_source:

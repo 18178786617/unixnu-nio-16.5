@@ -1111,7 +1111,7 @@ extern int _copyout_atomic32(uint32_t,const char *),_copyout_atomic64(uint64_t,c
                       'global_pan_disabled': False, 'runtime_verified': False}))
 
 
-def aes_provider_controls(audit, framework, donor, refused):
+def aes_provider_controls(audit, framework, donor, refused, soc=None, xnu_source=None):
     """Measure the real20F66 table and refuse mutated identities/old candidates."""
     builder = load('nio_aes_controls', DEVICE / 'scripts/build-nio-aes.py')
     sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
@@ -1141,6 +1141,45 @@ def aes_provider_controls(audit, framework, donor, refused):
             raise AssertionError('SoftwareAES local source revision differs')
         for name, digest in (('NativeAES.cpp', builder.SOURCE_HASH), ('OriginalAESABI.h', builder.HEADER_HASH)):
             builder.read_pinned_source(source, name, digest)
+    # Execute the real pinned resolver, not a handwritten module fixture.
+    from unixnu.cli import parser as source_parser
+    from unixnu.config import Context as SourceContext
+    from unixnu import feeds as source_feeds
+    argv = ['status', '--json', '-D', str(DEVICE), '--out',
+            os.environ.get('UNIXNU_OUT', str(DEVICE / 'out/qualification'))]
+    for name, variable in (('driver:ArmCpu', 'ARMCPU_SOURCE'),):
+        if os.environ.get(variable):
+            argv += ['--local-module', name + '=' + os.environ[variable]]
+    # Reuse only already-resolved SoC/XNU paths to stay offline.
+    for name, path in (('soc:sm8250', soc), ('refer:xnu', xnu_source)):
+        if path:
+            argv += ['--local-module', name + '=' + str(path)]
+    positive_config = source_parser().parse_args(argv + ['--local-module', 'driver:SoftwareAES=' + str(source)])
+    for_ref = SourceContext(positive_config)
+    actual = source_feeds.resolve(for_ref)
+    proof = audit.inspect_aes_source(actual.get(('driver', 'SoftwareAES')), source)
+    if Path(proof['path']) != source.resolve() or proof['revision'] != builder.SOURCE:
+        raise AssertionError('Real resolver did not retain the exact preflight AES checkout')
+    for label, module, expected_path in (
+            ('R76 actual resolver without checked AES override',
+             source_feeds.resolve(SourceContext(source_parser().parse_args(argv))).get(('driver', 'SoftwareAES')), source),
+            ('wrong expected AES path', actual.get(('driver', 'SoftwareAES')), source.parent / 'unselected-aes')):
+        try:
+            audit.inspect_aes_source(module, expected_path)
+        except ValueError:
+            refused.append(label)
+        else:
+            raise AssertionError('Actual AES source mismatch accepted: ' + label)
+    old_checkout = source.parent / 'ios16-aes-qualification'
+    if old_checkout.is_dir() and old_checkout.resolve() != source.resolve():
+        old = source_feeds.resolve(SourceContext(source_parser().parse_args(
+            argv + ['--local-module', 'driver:SoftwareAES=' + str(old_checkout)])))
+        try:
+            audit.inspect_aes_source(old.get(('driver', 'SoftwareAES')))
+        except ValueError:
+            refused.append('actual old4a45326 AES checkout rejected by resolved-source guard')
+        else:
+            raise AssertionError('Old actual SoftwareAES checkout accepted by R76 source fix')
     adapter = load('nio_aes_recipe_adapter', DEVICE / 'scripts/prepare-ios16-ci.py')
     catalog = (framework / 'components.toml').read_text()
     if 'build = ["build-nio-aes.py"]' not in catalog or 'build = ["build-arm-driver.py", "SoftwareAES"]' in catalog:
@@ -1217,7 +1256,7 @@ def main():
     process_snapshot_source_contract(Path(report['source']['path']))
     process_snapshot_boundary_controls(Path(report['source']['path']), refused)
     native_pan_source_controls(Path(report['source']['path']), args.framework, refused)
-    aes_provider_controls(audit, args.framework, args.donor, refused)
+    aes_provider_controls(audit, args.framework, args.donor, refused, args.soc, args.source)
     for name, mutate in controls:
         candidate, test_switches = copy.deepcopy(config), copy.deepcopy(switches)
         mutate(candidate, test_switches)

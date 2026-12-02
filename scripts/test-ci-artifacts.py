@@ -104,6 +104,22 @@ if ("runs-on: ${{ inputs.runner || 'macos-26' }}" not in seed_workflow or
         "if os.environ.get('RUNNER_ARCH') != 'ARM64':" not in seed_workflow or
         'options: [macos-26, macos-15]' not in seed_workflow):
     errors.append('explicit legacy Data seed must also reject Intel hosts')
+def aes_checkout_errors(workflow):
+    commands = [line.strip() for line in workflow.splitlines() if line.strip().startswith('./unixnu ')]
+    problems = []
+    if len(commands) != 5:
+        problems.append('expected defconfig/fetch/status/ipsw/build at five explicit source consumers')
+    for command in commands:
+        if '--local-module "driver:SoftwareAES=$NIO_AES_SOURCE"' not in command:
+            problems.append('actual build resolver lost the verified AES checkout: ' + command)
+    return problems
+
+
+errors.extend(aes_checkout_errors(text))
+for index, line in enumerate([line for line in text.splitlines() if line.strip().startswith('./unixnu ')]):
+    changed = text.replace(line, line.replace(' --local-module "driver:SoftwareAES=$NIO_AES_SOURCE"', ''), 1)
+    if not aes_checkout_errors(changed):
+        errors.append('AES source-binding regression accepted at actual command index ' + str(index))
 if 'Match the warning flags to this clang' not in text or '-Wno-unnecessary-virtual-specifier' not in text:
     errors.append('warning-flag compatibility step is missing')
 for forbidden in ('.dmg', 'fullimg', 'release:') :

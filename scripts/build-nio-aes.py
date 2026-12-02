@@ -205,7 +205,8 @@ def main():
     from kernel_target import TRIPLE, check_object
     source = TREE / 'drivers/SoftwareAES'
     revision = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
-    check(revision == SOURCE, 'software source revision')
+    check(revision == SOURCE, 'software source revision: actual=' + revision +
+          ' expected=' + SOURCE + ' path=' + str(source.resolve()))
     source_files = {name: read_pinned_source(source, name, digest)
                     for name, digest in (('NativeAES.cpp', SOURCE_HASH), ('OriginalAESABI.h', HEADER_HASH))}
     donor = Path(os.environ['UNIXNU_OUT']) / 'ipsw/20F66/kernelcache.decompressed'
