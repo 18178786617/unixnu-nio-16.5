@@ -1,0 +1,6 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: d46f6d18ed2bed823e3d03d795952960ec92358c
+Run: 46931849023 / 78
+Result: source/prelink verified
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
