@@ -1,0 +1,10 @@
+--- ci/usb-preflight.log ---
+10:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/scripts/test-usb-bringup.py", line 27, in run
+11:     raise RuntimeError(' '.join(map(str, command)) + '\n' + result.stdout + result.stderr)
+12: RuntimeError: xcrun c++ -O2 -ffreestanding -fno-stack-protector -fno-sanitize=all -std=c++17 -Werror -Wformat /var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/tmp6kapjqz4/actual-consumer.cpp -o /var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/tmp6kapjqz4/consumer
+13: Undefined symbols for architecture arm64:
+14:   "_main", referenced from:
+15:       <initial-undefines>
+16: ld: symbol(s) not found for architecture arm64
+17: c++: error: linker command failed with exit code 1 (use -v to see invocation)
+18:
