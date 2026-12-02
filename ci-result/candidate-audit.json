@@ -1,0 +1,596 @@
+{
+  "profile": "ios-16.5-20F66",
+  "architecture": "arm64",
+  "build_environment": {
+    "UNIXNU_XNU_TAG": "xnu-8796.101.5",
+    "UNIXNU_XNU_COMMIT": "aca3beaa3dfbd42498b42c5e5ce20a938e6554e5",
+    "UNIXNU_LIBPLATFORM_TAG": "libplatform-316.100.10",
+    "UNIXNU_LIBPLATFORM_COMMIT": "a00a4cc36da2110578bcf3b8eeeeb93dcc7f4e11",
+    "UNIXNU_LIBDISPATCH_TAG": "libdispatch-1477.100.9",
+    "UNIXNU_LIBDISPATCH_COMMIT": "30fe6a7d945340ce69cef121132f049e810089a5",
+    "UNIXNU_AVAILABILITYVERSIONS_TAG": "AvailabilityVersions-141.1",
+    "UNIXNU_AVAILABILITYVERSIONS_COMMIT": "933f9360f1b70dfbda5548386a3d65e0358b4f7d",
+    "UNIXNU_LIBPTHREAD_TAG": "libpthread-519.120.4",
+    "UNIXNU_LIBPTHREAD_COMMIT": "c0e60fb5ecfc54cf379c261d3f9572cc22ded891",
+    "UNIXNU_IOSTORAGEFAMILY_TAG": "main",
+    "UNIXNU_IOSTORAGEFAMILY_COMMIT": "e45fbe30a7879e0b16e26dddb78538f1b00e0bff",
+    "UNIXNU_XNU_DARWIN": "22.5.0",
+    "UNIXNU_XNU_VERSION": "8796.101.5",
+    "UNIXNU_DRIVERKIT_TAG": "xnu-8796.101.5",
+    "UNIXNU_TRUSTCACHE_TAG": "xnu-8796.101.5",
+    "UNIXNU_IOS_VERSION": "17.0",
+    "UNIXNU_IPSW_BUILD": "20F66",
+    "UNIXNU_XNU_ARCH": "arm64"
+  },
+  "resolved_aes_source": {
+    "path": "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/dependencies/SoftwareAES",
+    "revision": "e060206f9128b40569edf12b46991828fa4633d3",
+    "origin": "local (--local-module)",
+    "actual_fixed_git_blobs_checked": 2,
+    "runtime_verified": false
+  },
+  "patch_count": 75,
+  "patches": [
+    {
+      "name": "apple-only-cpu-tunables.patch",
+      "sha256": "a8b572445bad5ff671d3f20cf39cecc834a1f08186ea8e153c3a729bedf20b09"
+    },
+    {
+      "name": "architectural-timer-entry.patch",
+      "sha256": "bb58c5233f54d1a598804f931310df3c3019ace55fc2386cc2ad53a04aa0355f"
+    },
+    {
+      "name": "armvirt-platform-personality.patch",
+      "sha256": "c933d5fd9c623c98ee5d7e69ebddc73cb5e3afa17c80a825532d20c12bac58bc"
+    },
+    {
+      "name": "cxx-flag-dependencies.patch",
+      "sha256": "323a0342b78c327baf9a2c38616f994987eb2d0fa5292c7e3193509379a08ce8"
+    },
+    {
+      "name": "disabled-deferred-reclaim.patch",
+      "sha256": "82771938680aef242bcd22d41ddfb8853e10e2fa221e54b02830ea0d47c3a4a2"
+    },
+    {
+      "name": "external-archive-dependencies.patch",
+      "sha256": "9b7be8e42b15c932966e212a51e59697a594acb1694455b8a0e3157c1ed71f04"
+    },
+    {
+      "name": "kernel-sdk-root.patch",
+      "sha256": "35234919aaab53637e56838530f3a2ac3a46f7902734467c35d7b7e322d5d563"
+    },
+    {
+      "name": "xnu-8796-compile-records.patch",
+      "sha256": "0c806affe1e25aa38022c0c3065868bfe3fee579a053302c3ba90afb28f189db"
+    },
+    {
+      "name": "local-availability.patch",
+      "sha256": "0fd2c90be46717296edf9f09f6787d4a5411dade19320cbe29a2c437de7814d3"
+    },
+    {
+      "name": "mockfs-intermediate-lookup.patch",
+      "sha256": "dd114d6a250ce4900c605e8e7aac4e3af6aeef6cdd443be3c7f69d343cb5ff89"
+    },
+    {
+      "name": "mockfs-memory-device-width.patch",
+      "sha256": "506f4ba36e30a700f0d27370d07abbde6e2c689d13fbad3400a6b940569ae30a"
+    },
+    {
+      "name": "mockfs-statfs.patch",
+      "sha256": "cd1f265780103310e981c9b67e6f52ac8ab947b9b89ae4497796ac5ff55dc23f"
+    },
+    {
+      "name": "mockfs-test-file.patch",
+      "sha256": "ccaf9d0dc02b42231154f9848c655dc692edfbc71a67b64ce7935bab54f405df"
+    },
+    {
+      "name": "mockfs-typed-allocation.patch",
+      "sha256": "85ce1e6b2c6f488a890c32c4df847811eedc10df4eaf7c57f8aff02fbdc82f9b"
+    },
+    {
+      "name": "native-4k-bootstrap-capacity.patch",
+      "sha256": "5ef6095cd7e1713dba3f4777eab1756adf7c64dfe3b94c409594cc392e960ece"
+    },
+    {
+      "name": "native-4k-signature-hash-cache.patch",
+      "sha256": "5762d13c82f1073bad51c03edaf2de819be43332706a2f34866037df64289343"
+    },
+    {
+      "name": "native-4k-user-abi.patch",
+      "sha256": "f9089f2da79820fa8201a56e4862a41fc0f2795112d699f78bfc9246a634b308"
+    },
+    {
+      "name": "native-aes-personality.patch",
+      "sha256": "5c28b35957f087609630ec3b6d690db8a6243a352e3e0303d3e9f0dbe921b926"
+    },
+    {
+      "name": "native-arm-pan.patch",
+      "sha256": "238a122e7f6756dface066ba683021fd523b4cff7e62e1d112857edd909c007b"
+    },
+    {
+      "name": "native-dt-panic-region.patch",
+      "sha256": "0248cb3f06cf9e0c52bd8b52699a0069ec911eb7ce132c925bbdfa7261405228"
+    },
+    {
+      "name": "native-lookup-trace.patch",
+      "sha256": "19855b5423f85b2b744ea0bac14b109c4087f4c5e74994a31f8cde5bacd67824"
+    },
+    {
+      "name": "native-priv-work-interval.patch",
+      "sha256": "6250b487e67dd35e97da59cc79040aa5d73f11106fbe5bc07e81047c4c33e2ed"
+    },
+    {
+      "name": "native-quiet-managed-page-report.patch",
+      "sha256": "bfb69dbcbf25c409792cd5a36e9471ba07040e64bdd383b14b20519b965af988"
+    },
+    {
+      "name": "native-text-fixup.patch",
+      "sha256": "564902d773c1d4208004a69c027c1a9732902957413ad067728b52b32c07ba4d"
+    },
+    {
+      "name": "native-trust-cache-runtime.patch",
+      "sha256": "276abfafb721faaefe05aceb6f8ccaeb191875f2641d132055f286c6c3f8e1e3"
+    },
+    {
+      "name": "native-union-getattrlistbulk.patch",
+      "sha256": "b08bd4e61d2eaecf7a9ce3df5b893d9078c2445845ebf5737c94c37386d39be0"
+    },
+    {
+      "name": "native-union-lower-directory.patch",
+      "sha256": "5f8fe869056a24a49b81b58d040cff40fcd09949e72aaeb512dda9ccdbbd6e4b"
+    },
+    {
+      "name": "native-work-interval-soft-fail.patch",
+      "sha256": "466897048883df1392b468228b926d3c1efd2eef15a13b6c36361399235a72a0"
+    },
+    {
+      "name": "native-work-interval-trace.patch",
+      "sha256": "f2c11511c172929572c3b075b0b0f3b8ae2c63d6f229c489c0339acc4f39815c"
+    },
+    {
+      "name": "native-work-interval-instance.patch",
+      "sha256": "7d84ec4cf1b52e51039a99a07643ff051306e5ee4d0bde1a3b1c86761db9bc8c"
+    },
+    {
+      "name": "non-apple-cache-monitor.patch",
+      "sha256": "f0221d96ecd1e0e96361852d78128d2e42f8dcddf3e6acad616dd0e13768b6e9"
+    },
+    {
+      "name": "non-apple-iommu-bootstrap.patch",
+      "sha256": "c79f6cfb674ce568674d09c50183106d19f5ea340c810fe6f40e802e712ec03b"
+    },
+    {
+      "name": "non-apple-pmap-field.patch",
+      "sha256": "977d53cd96410bc2cbf206d4426e01b42ac25fab81f8cf499b7eee377636d516"
+    },
+    {
+      "name": "null-root-media.patch",
+      "sha256": "432f691e702002cacbe01d50145d46e777f3d627dd13c8e59f905b8bd8d0950f"
+    },
+    {
+      "name": "nio-iokit-registry-trace.patch",
+      "sha256": "428f525bea9392dc68f9b1898c90ab5d176cfcb35536e51a8e875c96562f3efc"
+    },
+    {
+      "name": "nio-cpu-interrupt-controller-attach.patch",
+      "sha256": "283f0aadff15532a54b415330c5f98942c3bc329a8280482a5ae04a49b28e9c7"
+    },
+    {
+      "name": "offline-component-load-probes.patch",
+      "sha256": "b4ca080431fcf6da3f13da99d682e7c41460bfa442d0fa4c8fdf48a2f32da11e"
+    },
+    {
+      "name": "offline-legacy-start.patch",
+      "sha256": "cf14fec709fb1665a12a4d67a0805ed39375bf3d66d4f5afee8a26081c3dd7d0"
+    },
+    {
+      "name": "gpu-probe-start.patch",
+      "sha256": "36dd672f7ae23b6a124c23726a60b68788d2532be6cde70d991b69c0a791e0d9"
+    },
+    {
+      "name": "offline-native-gpu-broker.patch",
+      "sha256": "1db8d808a519fb6c3120fda5174756302c728cca2655cd75dadc45ee31a8eb1f"
+    },
+    {
+      "name": "offline-owner-boot-manifest.patch",
+      "sha256": "246dea8c751f994ca1fc52c61054f5a54ded8571b6bc41f3ea1edc5ebd90f13f"
+    },
+    {
+      "name": "offline-owner-cache-carrier.patch",
+      "sha256": "8b6574b957d568c6dea03aa68c9be6cd72d93623b4ab6816d85572ad6d7b6d5b"
+    },
+    {
+      "name": "offline-owner-root-binding-audit.patch",
+      "sha256": "b621c9eb307fb9bf5311cd4d01210c1fe617917faab1cc2d22f3beb934bf7fac"
+    },
+    {
+      "name": "offline-owner-root-crypto-probe.patch",
+      "sha256": "934f76992cb6fb30f370ab223de77d5a3fa5a4b3a579b3800c062f005b2715eb"
+    },
+    {
+      "name": "offline-owner-systemos-mount.patch",
+      "sha256": "06ff074b16a26e5e4fc6fee1d2d268cb4d384f28cb91f91505fed645c0c7f265"
+    },
+    {
+      "name": "offline-owner-z-air-init.patch",
+      "sha256": "26c2e770cca3dc84449cfed79513ce68d39ceb667ebfd09ef5b7df78bb139305"
+    },
+    {
+      "name": "offline-pgz-alignment-probe.patch",
+      "sha256": "cae9a1335a1cfa3e632502cd347a5f42fa165e047c36e7dbe70208adb80cf94c"
+    },
+    {
+      "name": "public-entitlements-header.patch",
+      "sha256": "ff4ca93bf834f750f9f1442733cd94995b1b08d9a509d1a956e71a97ffa804c3"
+    },
+    {
+      "name": "source-corecrypto14-bootstrap.patch",
+      "sha256": "041f0d0627e83f5c276cfa87130cec04907cdd02682428d069af2a9af2a16ebd"
+    },
+    {
+      "name": "source-machine-layer.patch",
+      "sha256": "6528daad199f0181397a3732190d808ca030be80aa467af1e4e370ba67bcec34"
+    },
+    {
+      "name": "source-pthread-bootstrap.patch",
+      "sha256": "d271fb814ff7ff37cc644114c1e19efabadf8e84ee31162f3e525de8ffd8a0da"
+    },
+    {
+      "name": "nio-early-boot-landmarks.patch",
+      "sha256": "81265db6d52fa342f02716b0e9a9656b43f495dfb320ac5f36011eb0ca60d549"
+    },
+    {
+      "name": "zzw-native-adreno-sandbox-grant.patch",
+      "sha256": "e437c81f904b4b5637bd2fb1c03e3d49e6a0df0d848dafd491c8680b2e81d9b5"
+    },
+    {
+      "name": "zzwb-native-sandbox-grant-set-properties.patch",
+      "sha256": "e24e7c5aa9860e89832f5deff3cb81dc0fb02f69580848d202c344a0d9615d05"
+    },
+    {
+      "name": "zzx-pmap-sync-64bit-pa.patch",
+      "sha256": "b5445f2ed07c06d07df2c61c55f3bcc0221202164ec7409e663293e5b2a7d35f"
+    },
+    {
+      "name": "zzy-native-gpu-addon-mount.patch",
+      "sha256": "958dbc09e61fecbb71523a186fc5f2802749ad33ac225fc251b39af75e8ac53a"
+    },
+    {
+      "name": "zzy-staged-system-apps.patch",
+      "sha256": "ff129f02861e2a7db7eb69391e4c31f4f5b0c0d19596d55a2c24b9414cc6e992"
+    },
+    {
+      "name": "zzyb-native-cryptex-os-view.patch",
+      "sha256": "510fdf563f736aa358b8fd293d2fec3c2ee328b459570efc4fd5a52929e4162e"
+    },
+    {
+      "name": "zzyc-owner-skip-launch-constraints.patch",
+      "sha256": "97413fd0e15cf90f5646f3bd5e2b6e6535d30bcafe69e74c1d4cc4628c07cb1b"
+    },
+    {
+      "name": "native-smp-secondary.patch",
+      "sha256": "bce4970c314f82a2c7fea859afc3bb36d3612a26552c8ac3f3a51b5c8682db3b"
+    },
+    {
+      "name": "native-smp-type-clusters.patch",
+      "sha256": "7b3b57e1bba75fa9d8a3b826af4a30a143d012121019e6e025a31dc5c7a6ceae"
+    },
+    {
+      "name": "sheng-platform-power.patch",
+      "sha256": "d8320fc9c3bc123b821966857406d58803f84319c7b6ceefecc99076c857c45a"
+    },
+    {
+      "name": "zzz-boot-progress.patch",
+      "sha256": "a02c48a697db6bdf56699bb77398285f2c63e6d823520a3f3eeaadb168d01150"
+    },
+    {
+      "name": "xnu-8796.101.5-security-init.patch",
+      "sha256": "56cb9cb84e2699c2bf3a4bd20274a4081de1e93330139916adf62af303da5e8f"
+    },
+    {
+      "name": "xnu-8796.101.5-sparse-index.patch",
+      "sha256": "d7cdac723d5f289959a7a3c5819706118058aadee2a2091d36a2365ad5131447"
+    },
+    {
+      "name": "linux-clang-auto-var-init.patch",
+      "sha256": "0e4421b809c5736bc1c8bd04fdcbb2b61a54e2c1f32e6ed1d70b87017e9144ad"
+    },
+    {
+      "name": "linux-clang-uio-stackbuf-align.patch",
+      "sha256": "6a7a57f0d62967c3545a9adf331035a66ffced1d081f0413163ac3a404848bf2"
+    },
+    {
+      "name": "linux-clang-kalloc-pointee-type.patch",
+      "sha256": "a3c041cb5cf450a85e956b606d0242441b39dafecb374130633fe5f7565c23ea"
+    },
+    {
+      "name": "linux-clang-iorpc-kernel-content.patch",
+      "sha256": "ba44ad5c52715b4a24cbb227b6bbd2da40f99df059e022462f47e8bad5ebba27"
+    },
+    {
+      "name": "xnu-8796-arm64-kpc-backend.patch",
+      "sha256": "9a4f23e4553d03c42f756acb60d1f1a5303b2f0c04359a2e98532ac579189076"
+    },
+    {
+      "name": "nio-skip-security-extensions.patch",
+      "sha256": "7afee9163d064e0f806e7e79923a03e61593ba87572b5d2db4d167bb35816ebf"
+    },
+    {
+      "name": "nio-kext-data-const-stays-writable.patch",
+      "sha256": "5ef38714ed41bb5b9a5c7f016a94c14368db65627b740f62ab80b1cbfd660a18"
+    },
+    {
+      "name": "nio-kernel-data-const-stays-writable.patch",
+      "sha256": "6842e7d8d71f28333a8109a67cb69dd95508b6decf269f1143cb1b424ac24d8c"
+    },
+    {
+      "name": "nio-skip-incompatible-security-kexts.patch",
+      "sha256": "c5dd85c75560f08928fadbbbc1f9d3e09e5ed8e44316055586a864e4cb962966"
+    },
+    {
+      "name": "nio-boot-state-observer.patch",
+      "sha256": "6839907963869f16d3e60daf07ba4356fbffe982131b9a867bed7e76ceef6a6e"
+    }
+  ],
+  "archives": [
+    "build-corecrypto-14.py",
+    "build-corecrypto-14.py --namespace",
+    "ArmDTPlatform",
+    "ArmCpu",
+    "SoftwareAES",
+    "build-libpthread-kernel.py",
+    "build-nio-ufs.py",
+    "build-link-stubs.py",
+    "build-usb-debug.py"
+  ],
+  "source_inspected": true,
+  "runtime_qualified": false,
+  "source": {
+    "path": "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/feeds/xnu-01c28cc1",
+    "commit": "aca3beaa3dfbd42498b42c5e5ce20a938e6554e5",
+    "clean": true,
+    "master_version": "22.4.0"
+  },
+  "donor": {
+    "security_registration": {
+      "mode": "unchanged20F66-real-provider-registration",
+      "code_ranges": [
+        "0xfffffff0056f439c",
+        "0xfffffff005707320",
+        "0xfffffff005706c54",
+        "0xfffffff0057033f0",
+        "0xfffffff0056f3fd0",
+        "0xfffffff0056ec9e0"
+      ],
+      "image4_version": 18,
+      "amfi_trustcache_version": 3,
+      "ordinary_amfi_start_is_null": true,
+      "runtime_verified": false
+    },
+    "storage_class_identity": {
+      "class": "IOBlockStorageDevice",
+      "instance_size": 144,
+      "slots": 190,
+      "vtable_header": "0xfffffff006c73f50",
+      "metaclass_pointer": "0xfffffff006c73f40",
+      "protected_constructor": "0xfffffff0055e1d98",
+      "constructor_import": "IOService C2",
+      "base_destructor": "0xfffffff0055e1db8",
+      "class_identity_checked": true,
+      "linked_aliases_checked": false,
+      "runtime_qualified": false
+    },
+    "sha256": "e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5",
+    "architecture": "arm64",
+    "format": "MH_EXECUTE",
+    "bytes": 50888704,
+    "selected_roots": 31,
+    "libm_pool_verified": true,
+    "hid_event_driver": "codeless-personality-bundle",
+    "families": {
+      "com.apple.iokit.IOHIDFamily": "2.0.0",
+      "com.apple.iokit.IOStorageFamily": "2.1",
+      "com.apple.iokit.IOMobileGraphicsFamily": "343.0.0",
+      "com.apple.iokit.IOSurface": "336.50.1",
+      "com.apple.iokit.IOGPUFamily": "65.40.15"
+    }
+  },
+  "kernel": {
+    "sha256": "80a4cc495021b41cb41ee14c2cdce22ab01362db3316381f2b467aeadc577598",
+    "bytes": 56705024,
+    "version_symbol": "Darwin Kernel Version 22.4.0 (xnu-8796.101.5): Wed Dec  2 20:48:40 UTC 2026; runner:ios-obj/DEVELOPMENT_ARM64_BCM2837",
+    "sparse_prelink_marker": 1,
+    "usb_linkage_checked": true,
+    "ufs_linkage_checked": true,
+    "ufs_matching": {
+      "table_address": "0xfffffff007127af8",
+      "registered_class": "NativeUfs",
+      "personalities": [
+        {
+          "class": "NativeUfs",
+          "provider": "IOPlatformDevice",
+          "category": null
+        },
+        {
+          "class": "NativeUfs",
+          "provider": "IOPlatformExpertDevice",
+          "category": "NativeUfsRoot"
+        }
+      ],
+      "runtime_qualified": false
+    },
+    "storage_class_identity": {
+      "class": "IOBlockStorageDevice",
+      "instance_size": 144,
+      "slots": 190,
+      "vtable_header": "0xfffffff005c73f50",
+      "metaclass_pointer": "0xfffffff005c73f40",
+      "protected_constructor": "0xfffffff0045e1d98",
+      "constructor_import": "IOService C2",
+      "base_destructor": "0xfffffff0045e1db8",
+      "class_identity_checked": true,
+      "linked_aliases_checked": true,
+      "runtime_qualified": false
+    },
+    "trust_cache_startup": {
+      "mode": "actual-arm64-bootstrap-calls",
+      "bootstrap": "0xfffffff00797e100",
+      "body_bytes": 1256,
+      "calls": {
+        "_mac_policy_initmach": "0xfffffff00797e3c4",
+        "_trust_cache_runtime_init": "0xfffffff00797e460",
+        "_load_static_trust_cache": "0xfffffff00797e46c",
+        "_machine_lockdown": "0xfffffff00797e4d4"
+      },
+      "runtime_stage_symbol": "0xfffffff007a61480",
+      "runtime_verified": false
+    },
+    "security_registration": {
+      "mode": "unchanged20F66-real-provider-registration",
+      "code_ranges": [
+        "0xfffffff0046f439c",
+        "0xfffffff004707320",
+        "0xfffffff004706c54",
+        "0xfffffff0047033f0",
+        "0xfffffff0046f3fd0",
+        "0xfffffff0046ec9e0"
+      ],
+      "image4_version": 18,
+      "amfi_trustcache_version": 3,
+      "ordinary_amfi_start_is_null": true,
+      "runtime_verified": false
+    },
+    "native_vm_geometry": {
+      "mode": "actual-arm64-arm_init-stores",
+      "native_page_shift": 12,
+      "user32_page_shift": 12,
+      "stores": {
+        "_PAGE_SHIFT_CONST": "0xfffffff0079a6994",
+        "_page_shift_user32": "0xfffffff0079a699c"
+      },
+      "alignment_check_bypassed": false,
+      "runtime_verified": false
+    },
+    "native_pan_scopes": {
+      "mode": "actual-arm64-native-PAN-scopes",
+      "copy_scopes": {
+        "_copyin": {
+          "clear": "0xfffffff0073cdf40",
+          "copy": "0xfffffff0073cdf50",
+          "restore": "0xfffffff0073cdf54",
+          "target": "__bcopyin"
+        },
+        "_copyout": {
+          "clear": "0xfffffff0073ce470",
+          "copy": "0xfffffff0073ce480",
+          "restore": "0xfffffff0073ce484",
+          "target": "__bcopyout"
+        },
+        "_copyinstr": {
+          "clear": "0xfffffff0073ce3c8",
+          "copy": "0xfffffff0073ce3dc",
+          "restore": "0xfffffff0073ce3e0",
+          "target": "__bcopyinstr"
+        },
+        "_copyin_atomic32": {
+          "clear": "0xfffffff0073ce130",
+          "copy": "0xfffffff0073ce13c",
+          "restore": "0xfffffff0073ce140",
+          "target": "__copyin_atomic32"
+        },
+        "_copyin_atomic64": {
+          "clear": "0xfffffff0073ce220",
+          "copy": "0xfffffff0073ce22c",
+          "restore": "0xfffffff0073ce230",
+          "target": "__copyin_atomic64"
+        },
+        "_copyin_atomic32_wait_if_equals": {
+          "clear": "0xfffffff0073ce1c0",
+          "copy": "0xfffffff0073ce1cc",
+          "restore": "0xfffffff0073ce1d0",
+          "target": "__copyin_atomic32_wait_if_equals"
+        },
+        "_copyout_atomic32": {
+          "clear": "0xfffffff0073ce2b0",
+          "copy": "0xfffffff0073ce2bc",
+          "restore": "0xfffffff0073ce2c0",
+          "target": "__copyout_atomic32"
+        },
+        "_copyout_atomic64": {
+          "clear": "0xfffffff0073ce350",
+          "copy": "0xfffffff0073ce35c",
+          "restore": "0xfffffff0073ce360",
+          "target": "__copyout_atomic64"
+        }
+      },
+      "cpu_entries_pan_enabled": true,
+      "context_switch_check_retained": true,
+      "global_pan_disabled": false,
+      "runtime_verified": false
+    },
+    "aes_provider": {
+      "mode": "real-SoftwareAES-measured20F66",
+      "original_slots": 181,
+      "base_instance_size": 288,
+      "software_keys_only": true,
+      "fixed_software_source": "e060206f9128b40569edf12b46991828fa4633d3",
+      "local_selectors": [
+        "0x8a4",
+        "0x899"
+      ],
+      "key_scope": "public UID-derived local software keys, not Apple hardware keys or protected secrets",
+      "darwin26_abi_enabled": false,
+      "runtime_verified": false
+    },
+    "process_snapshot_provider": {
+      "mode": "strong-core8796-readonly",
+      "symbol": "_nio_process_thread_snapshot",
+      "address": "0xfffffff0072e7c60",
+      "body_bytes": 1492,
+      "row_capacity": 8,
+      "row_words": 40,
+      "runtime_verified": false
+    },
+    "execution_snapshot_provider": {
+      "mode": "strong-core8796-readonly",
+      "symbol": "_nio_execution_snapshot",
+      "address": "0xfffffff0073d8b2c",
+      "body_bytes": 552,
+      "row_capacity": 8,
+      "row_words": 16,
+      "runtime_verified": false,
+      "caller_sites": {
+        "_sleh_synchronous": "0xfffffff0079a7d70",
+        "_sleh_interrupt_handler_prologue": "0xfffffff0073d9ad0"
+      },
+      "latest_per_cpu": true,
+      "live_remote_read": false
+    },
+    "sysctl_snapshot_provider": {
+      "mode": "strong-core8796-readonly",
+      "symbol": "_nio_sysctl_snapshot",
+      "address": "0xfffffff0076d94f0",
+      "body_bytes": 384,
+      "row_capacity": 8,
+      "row_words": 32,
+      "runtime_verified": false
+    },
+    "abort_snapshot_provider": {
+      "mode": "strong-core8796-readonly",
+      "symbol": "_nio_abort_snapshot",
+      "address": "0xfffffff0076b9274",
+      "body_bytes": 240,
+      "row_capacity": 8,
+      "row_words": 208,
+      "runtime_verified": false
+    },
+    "runtime_qualified": false
+  },
+  "phone_changed": false,
+  "runtime_blockers": [
+    "20F66 UFS archive linked; runtime controller/DMA/block-read/root-mount evidence still pending",
+    "display/HID/AES ABI migration pending",
+    "20F66 permanent Data and safe 128GB deployment range not yet qualified",
+    "No current iOS16 USB/CRC-screen runtime evidence"
+  ]
+}
