@@ -124,6 +124,15 @@ try:
                              sdk_error + '\n', encoding='utf-8')
         if sdk_error not in collector.failure_digest([(preflight, 'ci/usb-preflight.log')]):
             errors.append('R55 strict SDK mismatch diagnostic disappeared from small failure text')
+        preflight.write_text('RuntimeError: xcrun c++ -ffreestanding actual-consumer.cpp\n'
+                             'Undefined symbols for architecture arm64:\n'
+                             '  "_main", referenced from:\n'
+                             '      <initial-undefines>\n'
+                             'ld: symbol(s) not found for architecture arm64\n'
+                             'c++: error: linker command failed with exit code 1\n', encoding='utf-8')
+        digest = collector.failure_digest([(preflight, 'ci/usb-preflight.log')])
+        if '"_main"' not in digest or 'ci/usb-preflight.log' not in digest:
+            errors.append('R62 actual host executable entry failure disappeared from small diagnostic')
 except Exception as exc:
     errors.append('diagnostic regression failed: ' + str(exc))
 

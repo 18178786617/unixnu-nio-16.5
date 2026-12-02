@@ -589,9 +589,54 @@ static int consumer_controls(void) {
         else:
             path.write_text(consumer + '\nint main(void) { return consumer_controls(); }\n')
             exe = Path(td) / 'consumer'
-            run([*cxx, *cxx_flags, path, '-o', exe])
+            # R62: freestanding C++ mangles main as __Z4mainv. Only the host
+            # executable needs hosted entry semantics; kernel/DLL checks above
+            # keep their freestanding flags and explicit exported test entry.
+            run([*cxx, *cxx_flags, '-fhosted', path, '-o', exe])
             run([exe])
+        # Compile this exact generated consumer for Darwin on every host. A
+        # Windows DLL test alone cannot catch Darwin's required _main symbol.
+        path.write_text(consumer + '\nint main(void) { return consumer_controls(); }\n')
+        darwin_driver = [str(zig), 'clang'] if zig else ['xcrun', '--sdk', 'macosx', 'clang++']
+        if zig:
+            # The direct clang entry does not locate Zig's relocated resource
+            # headers. Use the real installed builtin headers, no host SDK or
+            # handwritten standard-type declarations in this Darwin check.
+            builtin_headers = Path(zig).resolve().parent / 'lib/include'
+            if not all((builtin_headers / name).is_file() for name in ('stdint.h', 'stddef.h')):
+                raise AssertionError('Actual Zig builtin headers missing for Darwin entry test')
+            darwin_driver += ['-nostdinc', '-isystem', str(builtin_headers)]
+        else:
+            macos_sdk = run(['xcrun', '--sdk', 'macosx', '--show-sdk-path'])
+            darwin_driver += ['-isysroot', macos_sdk]
+        for hosted in (False, True):
+            obj = Path(td) / ('darwin-hosted.o' if hosted else 'darwin-r62.o')
+            mode = ['-fhosted'] if hosted else []
+            run([*darwin_driver, '-target', 'arm64-apple-macosx12.0', *cxx_flags,
+                 *mode, '-c', path, '-o', obj])
+            check_arm64(obj)
+            data = obj.read_bytes()
+            offset, table = 32, None
+            for _ in range(struct.unpack_from('<I', data, 16)[0]):
+                kind, length = struct.unpack_from('<II', data, offset)
+                if kind == 2:
+                    table = struct.unpack_from('<4I', data, offset + 8)
+                offset += length
+            if table is None:
+                raise AssertionError('Actual Darwin consumer object has no symbol table')
+            start, count, strings, size = table
+            definitions = set()
+            for index in range(count):
+                key, kind, section, _, value = struct.unpack_from('<IBBHQ', data, start + index * 16)
+                end = data.find(b'\0', strings + key, strings + size)
+                if kind & 1 and kind & 0x0e == 0x0e:
+                    definitions.add(data[strings + key:end].decode())
+            expected, absent = ('_main', '__Z4mainv') if hosted else ('__Z4mainv', '_main')
+            if expected not in definitions or absent in definitions:
+                raise AssertionError('R62 Darwin host entry regression: ' + repr(sorted(definitions)))
     return {'production_core_function_tested': True, 'actual_usb_command_tested': True,
+            'r62_actual_darwin_freestanding_main_mangling_reproduced': True,
+            'actual_darwin_hosted_main_definition_checked': True,
             'consumer_modes': 6, 'consumer_invalid_pid_refusals': 6, 'api_test_double_modes': 11,
             'invalid_argument_refusals': 5, 'bounded_rows': 8, 'lock_and_reference_balanced': True,
             'arm64_object': True, 'kernel_abi_qualified': False, 'runtime_verified': False}
