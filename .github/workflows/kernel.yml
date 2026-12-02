@@ -47,6 +47,8 @@ jobs:
   kernel:
     # Owner restored macos-26 on 2026-12-02: Intel hosts are too slow.
     # A capacity failure must not silently switch the host pool to Intel.
+    # R70 ended before any step: hosted runner unacquired / arm64 capacity.
+    # Requeue only after that terminal result; do not change kernel code for it.
     # Keep one serial job and the fixed arm64/iOS16.5 kernel target.
     runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 180
