@@ -1,0 +1,4 @@
+--- ci/aes-preflight.log ---
+5:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/scripts/test-nio-aes.py", line 115, in main
+6:     raise ValueError('SoftwareAES test source changed: ' + name)
+7: ValueError: SoftwareAES test source changed: NativeAES.cpp
