@@ -111,8 +111,17 @@ def main():
     if run(['git', '-C', source, 'rev-parse', 'HEAD']).strip() != builder.SOURCE:
         raise ValueError('SoftwareAES test source is not pinned')
     for name, digest in (('NativeAES.cpp', builder.SOURCE_HASH), ('OriginalAESABI.h', builder.HEADER_HASH)):
-        if hashlib.sha256((source / name).read_bytes()).hexdigest() != digest:
-            raise ValueError('SoftwareAES test source changed: ' + name)
+        canonical = builder.read_pinned_source(source, name, digest)
+        for checkout in (canonical, canonical.replace(b'\n', b'\r\n')):
+            if builder.canonical_source(checkout, digest) != canonical:
+                raise AssertionError('LF/CRLF checkout canonicalization changed source')
+        for changed in (canonical + b' ', canonical.replace(b'\n', b'\r', 1)):
+            try:
+                builder.canonical_source(changed, digest)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError('Actual source change accepted as checkout newline')
     # Include stripping is only for explicit host API doubles. All method bodies,
     # algorithms, callbacks, key refusals, KAT values and registration are exact.
     strip = lambda text: '\n'.join(line for line in text.splitlines() if not line.startswith(('#include ', '#pragma ')))
@@ -181,6 +190,8 @@ def main():
                       'actual_descriptor_raw_callbacks_and_hardware_selector_refusal': True,
                       'wrong_ciphertext_crypto_failure_missing_provider_block_register': True,
                       'balanced_host_descriptor_doubles': True, 'backend_calls_by_mode': counts,
+                      'actual_fixed_git_blobs_checked': 2, 'LF_CRLF_checkout_modes': 4,
+                      'real_source_changes_refused': 4,
                       'kernel_abi_qualified': False, 'runtime_verified': False}, indent=2))
 
 

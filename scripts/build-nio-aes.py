@@ -17,8 +17,8 @@ DEVICE = Path(os.environ.get('UNIXNU_DEVICE', Path(__file__).resolve().parents[1
 TREE = Path(__file__).resolve().parents[1]
 DONOR = 'e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5'
 SOURCE = '4a45326da5c2cd6fe6813d79ee43db20805628af'
-SOURCE_HASH = '55e58969bc440cf69452eef163a77053ba5bb58c96038a8381352f3f807c5987'
-HEADER_HASH = '8ee4cc3051999b0c6dd1a6d45b05c873ac58fc70b93f4b7c68b507ae76fd7733'
+SOURCE_HASH = 'e05761b7c7a5077f695a108b522cc5b4b77ffc65be7c1ddf731fa37168499f22'
+HEADER_HASH = '14eda5b77c81054673198cb028bd0008cc39210b4fd47b5f609e177d1d090a19'
 TABLE = 0xfffffff006ca88f8
 TEXT = 0xfffffff0056dc000
 TEXT_BYTES = 10852
@@ -79,6 +79,21 @@ def check(value, message):
         raise ValueError('20F66 AES refused: ' + message)
 
 
+def canonical_source(data, digest):
+    """Allow checkout CRLF only; every other source byte must match the Git blob."""
+    normalized = data.replace(b'\r\n', b'\n')
+    check(hashlib.sha256(normalized).hexdigest() == digest, 'canonical source bytes changed')
+    return normalized
+
+
+def read_pinned_source(source, name, digest):
+    canonical = canonical_source((source / name).read_bytes(), digest)
+    original = subprocess.check_output(['git', '-C', str(source), 'show', SOURCE + ':' + name])
+    check(hashlib.sha256(original).hexdigest() == digest and original == canonical,
+          'source differs from the fixed Git blob: ' + name)
+    return canonical
+
+
 def measure(data, np, *, linked=False):
     """Derive class identity from this donor's code/data, not nearby symbols."""
     image = np.macho(data)
@@ -122,8 +137,8 @@ def main():
     source = TREE / 'drivers/SoftwareAES'
     revision = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
     check(revision == SOURCE, 'software source revision')
-    for name, digest in (('NativeAES.cpp', SOURCE_HASH), ('OriginalAESABI.h', HEADER_HASH)):
-        check(hashlib.sha256((source / name).read_bytes()).hexdigest() == digest, 'source changed: ' + name)
+    source_files = {name: read_pinned_source(source, name, digest)
+                    for name, digest in (('NativeAES.cpp', SOURCE_HASH), ('OriginalAESABI.h', HEADER_HASH))}
     donor = Path(os.environ['UNIXNU_OUT']) / 'ipsw/20F66/kernelcache.decompressed'
     original = donor.read_bytes()
     image, slots = measure(original, np)
@@ -131,6 +146,8 @@ def main():
     record = json.loads(recipe.read_text().strip().rstrip(','))
     out = TREE / 'build/software-aes'
     out.mkdir(parents=True, exist_ok=True)
+    for name, data in source_files.items():
+        (out / name).write_bytes(data)
     helper = load('nio_aes_storage_compile_helpers', TREE / 'scripts/build-nio-ufs.py')
     sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
     probe = helper.probe_warning_flags([record['arguments'][0], '-isysroot', sdk], TRIPLE,
@@ -151,7 +168,7 @@ def main():
             elif value not in ('-MD', '-MMD', '-MP') and not value.startswith('-W'):
                 command.append(value)
             index += 1
-        command += ['-I', str(source), '-I', str(TREE / '.cache/xnu-work/osfmk'),
+        command += ['-I', str(out), '-I', str(TREE / '.cache/xnu-work/osfmk'),
                     '-Wall', '-Wextra', '-Werror', *probe['supported'], '-mgeneral-regs-only']
         (out / (src.stem + '.command.json')).write_text(json.dumps(command, indent=2) + '\n')
         result = subprocess.run(command, cwd=record['directory'], capture_output=True, text=True)
@@ -160,7 +177,7 @@ def main():
         check_object(dest.read_bytes(), src.name)
     obj, reference = out / 'NativeAES.o', out / 'IOAESAccelerator.reference.cpp'
     reference.write_text(REFERENCE)
-    compile_one(source / 'NativeAES.cpp', obj)
+    compile_one(out / 'NativeAES.cpp', obj)
     compile_one(reference, out / 'IOAESAccelerator.reference.o')
     # These globals affect the reference name decoder only, never storage code.
     helper.VTABLE, helper.SLOTS = '__ZTV16IOAESAccelerator', 181

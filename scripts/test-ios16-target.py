@@ -1139,10 +1139,8 @@ def aes_provider_controls(audit, framework, donor, refused):
     if source.is_dir():
         if subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip() != builder.SOURCE:
             raise AssertionError('SoftwareAES local source revision differs')
-        import hashlib
         for name, digest in (('NativeAES.cpp', builder.SOURCE_HASH), ('OriginalAESABI.h', builder.HEADER_HASH)):
-            if hashlib.sha256((source / name).read_bytes()).hexdigest() != digest:
-                raise AssertionError('Pinned SoftwareAES source bytes changed: ' + name)
+            builder.read_pinned_source(source, name, digest)
     adapter = load('nio_aes_recipe_adapter', DEVICE / 'scripts/prepare-ios16-ci.py')
     catalog = (framework / 'components.toml').read_text()
     if 'build = ["build-nio-aes.py"]' not in catalog or 'build = ["build-arm-driver.py", "SoftwareAES"]' in catalog:
