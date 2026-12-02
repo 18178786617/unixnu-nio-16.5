@@ -16,9 +16,9 @@ import sys
 DEVICE = Path(os.environ.get('UNIXNU_DEVICE', Path(__file__).resolve().parents[1]))
 TREE = Path(__file__).resolve().parents[1]
 DONOR = 'e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5'
-SOURCE = '4a45326da5c2cd6fe6813d79ee43db20805628af'
-SOURCE_HASH = 'e05761b7c7a5077f695a108b522cc5b4b77ffc65be7c1ddf731fa37168499f22'
-HEADER_HASH = '14eda5b77c81054673198cb028bd0008cc39210b4fd47b5f609e177d1d090a19'
+SOURCE = 'e060206f9128b40569edf12b46991828fa4633d3'
+SOURCE_HASH = '84ff85ab76455324126b7c1e2016c2f9e843a6130426abaecb58de0dbb808a5c'
+HEADER_HASH = '2b3f65a6244a20b23429725d16cdff87e36331602b893e863ebc44578a74dcf7'
 TABLE = 0xfffffff006ca88f8
 TEXT = 0xfffffff0056dc000
 TEXT_BYTES = 10852
@@ -238,7 +238,8 @@ def main():
                 command.append(value)
             index += 1
         command += ['-I', str(out), '-I', str(TREE / '.cache/xnu-work/osfmk'),
-                    '-Wall', '-Wextra', '-Werror', *probe['supported'], '-mgeneral-regs-only']
+                    '-Wall', '-Wextra', '-Werror', *probe['supported'], '-mgeneral-regs-only',
+                    '-DNATIVE_AES_DARWIN26=0']
         (out / (src.stem + '.command.json')).write_text(json.dumps(command, indent=2) + '\n')
         result = subprocess.run(command, cwd=record['directory'], capture_output=True, text=True)
         (out / (src.stem + '.compile.log')).write_text(result.stdout + result.stderr)
@@ -288,6 +289,9 @@ def main():
               'bindings': {name: hex(value) for name, value in bindings.items()},
               'reference_is_not_archived': True, 'archive': archive_report, 'software_keys_only': True,
               'kat_and_interface_required_before_register': True,
+              'darwin26_abi_enabled': False,
+              'local_software_selectors': ['0x8a4', '0x899'],
+              'key_scope': 'official domain-separated UID-derived local software keys; not Apple UID/GID keys or a hardware security guarantee',
               'runtime_verified': False, 'phone_changed': False}
     (out / 'build-report.json').write_text(json.dumps(report, indent=2) + '\n')
     print('PASS measured20F66 AES181slots/162ancestors/19owned, original base aliases, real provider compiled with-Werror')

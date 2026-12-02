@@ -77,7 +77,7 @@ def inspect_config(config, switches):
             'R48 needs local pinned-content mounted-media binding, not an unused boot argument')
     require(switches.get('XNU_NATIVE_AES') is True, 'R68 Image4 requires the measured20F66 real AES provider')
     lock = tomllib.loads((DEVICE / 'unixnu.lock').read_text())
-    require(lock['source']['SoftwareAES']['commit'] == '4a45326da5c2cd6fe6813d79ee43db20805628af',
+    require(lock['source']['SoftwareAES']['commit'] == 'e060206f9128b40569edf12b46991828fa4633d3',
             'SoftwareAES source must be pinned to the audited implementation')
     for name in ('NATIVE_IOSTORAGE', 'NATIVE_LEGACY_DISPLAY', 'NATIVE_MOBILE_DISPLAY',
                  'NATIVE_ADRENO', 'NATIVE_VIRTIO_BLOCK', 'NATIVE_RAM_BLOCK',
@@ -761,16 +761,29 @@ def inspect_aes_provider(data, image, np):
         require(exports.get(name) == value, 'Actual20F66 AES base alias missing/wrong: ' + name)
     for name in ('__ZN9NativeAES5startEP9IOService', '__ZTV9NativeAES',
                  '_native_aes_kat_status', '_native_aes_interface_status', '_native_aes_registered',
-                 '_native_aes_completed', '_native_aes_unsupported_key'):
+                 '_native_aes_completed', '_native_aes_unsupported_key',
+                 '_native_aes_last_unsupported_selector', '_native_aes_nonce_key_uses',
+                 '_native_aes_fairplay_key_uses', '_native_aes_bytes', '_native_aes_ticks'):
         require(name in exports, 'Actual SoftwareAES provider absent: ' + name)
-    for marker in (b'NativeAESSoftwareKeysOnly', b'provider=real-SoftwareAES20F66'):
+    for marker in (b'NativeAESSoftwareKeysOnly', b'provider=real-SoftwareAES20F66',
+                   b'UniXNU software AES key 0x8a4\0', b'UniXNU software AES key 0x899\0',
+                   b'/chosen\0', b'unique-chip-id\0', b'nonce_uses=', b'last_selector=',
+                   b'apple-hardware-key=0'):
         require(marker in data, 'AES provider/consumer not connected')
     table = exports['__ZTV9NativeAES']
     start = np.backed_offset(image['segments'], table + 16, 181 * 8, len(data))
     slots = struct.unpack_from('<181Q', data, start)
     require(slots[86] == exports['__ZN9NativeAES5startEP9IOService'], 'Actual AES start vtable dispatch differs')
+    for index, name in ((169, '__ZN9NativeAES10performAESEPvS0_P4taskyP7IOAESIV14IOAESOperationP12IOAESKeyDataPFvS0_iES0_'),
+                        (170, '__ZN9NativeAES10performAESEP18IOMemoryDescriptorS1_yP7IOAESIV14IOAESOperationP12IOAESKeyDatayyPFvPviES7_')):
+        require(name in exports and slots[index] == exports[name], 'Actual20F66 AES request dispatch differs')
+    for name in ('_SHA256_Init', '_SHA256_Update', '_SHA256_Final'):
+        require(name in exports, 'Real SHA256 provider missing for local AES KDF: ' + name)
     return {'mode': 'real-SoftwareAES-measured20F66', 'original_slots': 181,
-            'base_instance_size': 0x120, 'software_keys_only': True, 'runtime_verified': False}
+            'base_instance_size': 0x120, 'software_keys_only': True,
+            'fixed_software_source': builder.SOURCE, 'local_selectors': ['0x8a4', '0x899'],
+            'key_scope': 'public UID-derived local software keys, not Apple hardware keys or protected secrets',
+            'darwin26_abi_enabled': False, 'runtime_verified': False}
 
 
 def inspect_kernel(path, framework, require_usb=False, require_ufs=False):

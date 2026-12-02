@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: macOS host image (blank uses macos-26-intel per owner request on 2026-12-02 22:28. Only the build host is Intel; the kernel target remains arm64/iOS16.5.)
+        description: ARM64 macOS host only (blank uses macos-26; macos-15 is allowed. Owner restored ARM64 immediately on 2026-12-02 23:37; Intel is forbidden.)
         type: string
         required: false
         default: ''
@@ -45,10 +45,10 @@ env:
 
 jobs:
   kernel:
-    # Owner explicitly switched to Intel on 2026-12-02 22:28 after arm64 capacity queues.
+    # Owner restored ARM64 immediately on 2026-12-02 23:37; no Intel fallback.
     # The user-cancelled old run must not be rearmed or rerun.
-    # Only the host changes: one serial job, fixed arm64/iOS16.5 kernel target.
-    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    # One serial job; macos-15 is an explicit ARM64 alternative, not a matrix.
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 180
     env:
       UNIXNU_DEVICE: ${{ github.workspace }}/device
@@ -56,6 +56,7 @@ jobs:
       DEFCONFIG: nio_defconfig
       ARMCPU_SOURCE: ${{ github.workspace }}/dependencies/ArmCpu
       NIO_AES_SOURCE: ${{ github.workspace }}/dependencies/SoftwareAES
+      NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-26' }}
     steps:
       - name: Check out the exact device source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -80,7 +81,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: UniXNU/SoftwareAES
-          ref: 4a45326da5c2cd6fe6813d79ee43db20805628af
+          ref: e060206f9128b40569edf12b46991828fa4633d3
           path: dependencies/SoftwareAES
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
@@ -103,8 +104,10 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a') as stream:
               stream.write('DEVELOPER_DIR=' + str(app) + '\n')
           record = {key: os.environ[key] for key in ('GITHUB_REPOSITORY', 'GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_NUMBER', 'GITHUB_RUN_ATTEMPT')}
-          if os.environ.get('RUNNER_ARCH') != 'X64':
-              raise SystemExit('Owner requires an Intel X64 build host; do not fall back to arm64 runners')
+          if os.environ.get('NIO_REQUESTED_RUNNER') not in ('macos-26', 'macos-15'):
+              raise SystemExit('Only macos-26 or macos-15 ARM64 hosts are authorized; no Intel fallback')
+          if os.environ.get('RUNNER_ARCH') != 'ARM64':
+              raise SystemExit('Owner requires measured RUNNER_ARCH=ARM64; reject Intel/X64 hosts')
           record.update(runtime_qualified=False, phone_changed=False,
                         runner_arch=os.environ['RUNNER_ARCH'])
           Path('out/ci/source.json').write_text(json.dumps(record, indent=2) + '\n')

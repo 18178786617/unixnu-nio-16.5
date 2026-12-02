@@ -1148,6 +1148,15 @@ def aes_provider_controls(audit, framework, donor, refused):
     print(json.dumps({'actual20F66AESslots': 181, 'owned': 19, 'ancestors': 162,
                       'size': 0x120, 'actual_recipe_selected': True, 'source_checked': source.is_dir(),
                       'runtime_verified': False}))
+    previous = DEVICE.parents[1] / 'out/cand75-local-d9f6038c/kernel.macho'
+    if previous.is_file():
+        old_data = previous.read_bytes()
+        try:
+            audit.inspect_aes_provider(old_data, np.macho(old_data), np)
+        except ValueError:
+            refused.append('actual R75 software-only provider lacks nonce KDF and consumer counters')
+        else:
+            raise AssertionError('Actual failing R75 AES provider accepted for the nonce fix')
 
 
 def main():

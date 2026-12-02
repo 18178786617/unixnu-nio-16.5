@@ -40,6 +40,8 @@ extern volatile unsigned int nio_security_stage, nio_security_img4_version, nio_
 extern volatile unsigned int nio_security_owner_mode;
 extern volatile uint32_t native_aes_kat_status, native_aes_interface_status, native_aes_registered;
 extern volatile uint32_t native_aes_completed, native_aes_unsupported_key;
+extern volatile uint32_t native_aes_last_unsupported_selector, native_aes_nonce_key_uses, native_aes_fairplay_key_uses;
+extern volatile uint64_t native_aes_bytes, native_aes_ticks;
 extern unsigned int page_shift_user32;
 extern volatile unsigned long long nio_boot_startup_function;
 extern volatile unsigned int nio_match_probe_enter, nio_match_probe_return;
@@ -869,9 +871,11 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         s.reply.writeStr(buf);
         s.reply.writeStr("[usb] STAGEMAP: 10/11=iokit 20/21=early_boot 30/31=interrupts 40/41=commpage 50/51=mac_policy 60/61=iokit_lockdown 70/71=kperf 80/81=bsd_init\r\n");
     } else if (strEq(raw, "aes.state")) {
-        snprintf(buf, sizeof(buf), "[usb] AES: provider=real-SoftwareAES20F66 kat=%u interface=%u registered=%u completed=%u unsupported_key=%u software-keys-only=1\r\n",
+        snprintf(buf, sizeof(buf), "[usb] AES: provider=real-SoftwareAES20F66 kat=%u interface=%u registered=%u completed=%u unsupported_key=%u last_selector=%x nonce_uses=%u fairplay_uses=%u bytes=%llu ticks=%llu software-keys-only=1 apple-hardware-key=0\r\n",
                  native_aes_kat_status, native_aes_interface_status, native_aes_registered,
-                 native_aes_completed, native_aes_unsupported_key);
+                 native_aes_completed, native_aes_unsupported_key, native_aes_last_unsupported_selector,
+                 native_aes_nonce_key_uses, native_aes_fairplay_key_uses,
+                 (unsigned long long)native_aes_bytes, (unsigned long long)native_aes_ticks);
         s.reply.writeStr(buf);
     } else if (strEq(raw, "services")) {
         if (&nio_hid_stage) {

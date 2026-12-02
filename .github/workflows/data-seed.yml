@@ -5,13 +5,8 @@ name: Build NIO iOS16.5 Data seed
 # each run publishes only its own immutable ci-data-seed branch for SSH retrieval.
 # This is a RAM-only candidate until root/Data deployment ranges are audited.
 
+# Data seed is explicit-only: normal pushes must start only the bare-kernel CI.
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/data-seed.yml'
-      - '.github/scripts/build-data-seed.py'
-      - 'os-profiles/ios-16.5-20F66/**'
   workflow_dispatch:
     inputs:
       size_mib:
@@ -23,10 +18,10 @@ on:
         type: string
         default: 04573c510c5fd4892ca6948739389141cc9e05f5
       runner:
-        description: macOS image
+        description: ARM64 macOS host only; no Intel fallback
         type: choice
-        options: [macos-15-intel, macos-26]
-        default: macos-15-intel
+        options: [macos-26, macos-15]
+        default: macos-26
 
 permissions:
   contents: write
@@ -50,10 +45,11 @@ env:
   LAUNCHD_SHA256: 4c61512d19b9a55a6ddad27e23b88fc5008fbf77d0c0b5e6bdd7c7d90cef3e06
   UNIXNU_REF: ${{ inputs.unixnu_ref || '04573c510c5fd4892ca6948739389141cc9e05f5' }}
   SIZE_MIB: ${{ inputs.size_mib || 2048 }}
+  NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-26' }}
 
 jobs:
   seed:
-    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 180
     steps:
       - name: Check out exact device source
@@ -78,6 +74,10 @@ jobs:
           python3 - <<'PY'
           import os, plistlib, tomllib
           from pathlib import Path
+          if os.environ.get('NIO_REQUESTED_RUNNER') not in ('macos-26', 'macos-15'):
+              raise SystemExit('Only explicit ARM64 macos-26 or macos-15 hosts are authorized')
+          if os.environ.get('RUNNER_ARCH') != 'ARM64':
+              raise SystemExit('Measured RUNNER_ARCH must be ARM64; reject Intel/X64')
           size = int(os.environ['SIZE_MIB'])
           if not 32 <= size <= 2048:
               raise SystemExit('Data size must be 32..2048 MiB')
