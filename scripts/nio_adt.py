@@ -293,8 +293,25 @@ def apply_platform(tree, platform):
         else:
             tree.children.append(node)
     chosen = tree.at("/chosen")
-    for key, raw in typed_properties(platform.get("chosen", {})):
+    chosen_config = platform.get("chosen", {})
+    for key, raw in typed_properties({kind: value for kind, value in chosen_config.items()
+                                     if kind in PROPERTY_TYPES}):
         chosen.properties[key] = raw
+    # Preserve the loader-owned memory-map and merge only explicit configured
+    # children. Re-applying an identical profile must be idempotent; silently
+    # overwriting an existing firmware child with different bytes is forbidden.
+    for name, table in chosen_config.items():
+        if name in PROPERTY_TYPES:
+            continue
+        if name in ("memory-map", "manifest-properties") or not isinstance(table, dict):
+            raise ValueError("refuse configured reserved/invalid chosen child: " + name)
+        node = platform_node(name, table)
+        existing = next((child for child in chosen.children if child.name == name), None)
+        if existing is not None:
+            if existing.encode() != node.encode():
+                raise ValueError("conflicting existing chosen child: " + name)
+        else:
+            chosen.children.append(node)
     configured = dict(typed_properties(platform.get("root", {})))
     compatible = configured.pop("compatible", b"") + tree.properties["compatible"]
     tree.properties["compatible"] = compatible

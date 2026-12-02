@@ -232,11 +232,18 @@ def security_provider_controls(cxx, target, zig=None):
         raise AssertionError('Genuine Image4/AMFI start must not be skipped')
     prefix = '''#include <stddef.h>
 static int mode, calls, panics, order_errors;
-struct image4 { unsigned i4if_version; } img4 = {18};
+static unsigned owner_chip, wrong_chip;
+static const void *select_effective() { return mode == 5 ? &wrong_chip : &owner_chip; }
+struct image4 {
+ unsigned i4if_version;
+ struct { const void *(*chip_select_effective_ap)(); } i4if_v7;
+ struct { const void *chip_ap_permissive; } i4if_v8;
+} img4 = {18, {select_effective}, {&owner_chip}};
 struct integrity { struct { unsigned version; } TrustCache; } integrity = {{3}};
 static image4 *img4if;
 static struct integrity *amfi;
 volatile unsigned int nio_security_stage, nio_security_img4_version, nio_security_amfi_version;
+volatile unsigned int nio_security_owner_mode;
 static const int kOSReturnSuccess = 0;
 static int printf(const char *, ...) { return 0; }
 struct OSKext {
@@ -244,6 +251,9 @@ struct OSKext {
   if (defer || !name) { ++order_errors; return 5; }
   if (++calls == 1) {
    if (nio_security_stage != 1) { ++order_errors; return 5; }
+   img4.i4if_version = mode == 8 ? 7 : 18;
+   img4.i4if_v7.chip_select_effective_ap = mode == 6 ? NULL : select_effective;
+   img4.i4if_v8.chip_ap_permissive = mode == 7 ? NULL : &owner_chip;
    if (mode != 1) img4if = &img4;
    return mode == 4 ? 5 : 0;
   }
@@ -260,16 +270,16 @@ static void actual_security_startup() {
     suffix = '''
 }
 static int controls() {
- for (mode = 0; mode < 5; ++mode) {
+ for (mode = 0; mode < 9; ++mode) {
   calls = panics = order_errors = 0; img4if = NULL; amfi = NULL;
-  nio_security_stage = nio_security_img4_version = nio_security_amfi_version = 0;
+  nio_security_stage = nio_security_img4_version = nio_security_amfi_version = nio_security_owner_mode = 0;
   actual_security_startup();
   if (order_errors) return 30 + mode;
   if (mode == 0) {
    if (panics || calls != 2 || nio_security_stage != 4 ||
-       nio_security_img4_version != 18 || nio_security_amfi_version != 3) return 10;
+       nio_security_img4_version != 18 || nio_security_amfi_version != 3 || nio_security_owner_mode != 1) return 10;
   } else if (panics != 1 || nio_security_stage == 4 ||
-             ((mode == 1 || mode == 4) ? calls != 1 : calls != 2)) return 20 + mode;
+             ((mode == 2 || mode == 3) ? calls != 2 : calls != 1)) return 20 + mode;
  }
  return 0;
 }
@@ -301,7 +311,9 @@ static int controls() {
     return {'original_provider_order': 'Image4->AMFI', 'actual_arm64_compiled': True,
             'missing_image4_refused': True, 'missing_amfi_refused': True,
             'stale_interface_refused': True, 'load_failure_refused': True,
-            'runtime_verified': False}
+            'wrong_selected_owner_mode_refused': True, 'null_mode_selector_refused': True,
+            'null_permissive_environment_refused': True, 'stale_image4_mode_api_refused': True,
+            'executed_modes': 9, 'runtime_verified': False}
 
 
 def main():
@@ -358,7 +370,8 @@ def main():
     if ('nio_trust_cache_stage' not in trust_patch or 'nio_trust_cache_stage' not in usb or
             'nio_trust_cache_stage' in stubs or 'TRUSTCACHE: stage=' not in usb):
         raise AssertionError('Trust-cache execution stage must come from real XNU startup, not a stub')
-    for symbol in ('nio_security_stage', 'nio_security_img4_version', 'nio_security_amfi_version'):
+    for symbol in ('nio_security_stage', 'nio_security_img4_version', 'nio_security_amfi_version',
+                   'nio_security_owner_mode'):
         if symbol not in trust_patch or symbol not in usb or symbol in stubs:
             raise AssertionError('Security stage/version must have a real XNU provider: ' + symbol)
     for symbol in ('nio_boot_stage', 'nio_boot_startup_phase', 'nio_boot_startup_function',

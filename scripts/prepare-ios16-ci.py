@@ -34,6 +34,31 @@ def adapt_ufs_root_gates(text):
     return text
 
 
+def adapt_chosen_children(text):
+    """Preserve explicit typed /chosen children in the pinned shared ADT writer."""
+    old_properties = "    chosen += typed_properties(platform.get('chosen', {}))"
+    new_properties = """    # NIO explicit chosen-child handoff (R58 original Image4 policy input).
+    chosen_config = platform.get('chosen', {})
+    chosen += typed_properties({kind: value for kind, value in chosen_config.items() if kind in PROPERTY_TYPES})"""
+    old_children = "    children = [node('chosen', chosen, [node('memory-map', mappings), node('manifest-properties')])]"
+    new_children = """    chosen_children = [node('memory-map', mappings), node('manifest-properties')]
+    for name, table in chosen_config.items():
+        if name in PROPERTY_TYPES:
+            continue
+        if name in ('memory-map', 'manifest-properties') or not isinstance(table, dict):
+            raise Error('Refuse configured reserved/invalid chosen child: ' + name)
+        chosen_children.append(platform_node(name, table))
+    children = [node('chosen', chosen, chosen_children)]"""
+    for old, new in ((old_properties, new_properties), (old_children, new_children)):
+        if text.count(new) == 1 and old not in text:
+            continue
+        if text.count(old) != 1:
+            raise ValueError('Pinned chosen-child adapter anchor mismatch')
+        text = text.replace(old, new, 1)
+    ast.parse(text)
+    return text
+
+
 def prepare(framework):
     framework = framework.resolve()
     revision = subprocess.check_output(['git', '-C', str(framework), 'rev-parse', 'HEAD'], text=True).strip()
@@ -73,9 +98,15 @@ if identifier == 'ArmCpu':
     if adapted != original:
         subprocess.run(['bash', '-n'], input=adapted.encode('utf-8'), check=True)
         gate.write_text(adapted, encoding='utf-8', newline='\n')
+    adt = framework / 'scripts/unixnu/devicetree.py'
+    original_adt = adt.read_text(encoding='utf-8')
+    adapted_adt = adapt_chosen_children(original_adt)
+    if adapted_adt != original_adt:
+        adt.write_text(adapted_adt, encoding='utf-8', newline='\n')
     # No source reset, old binary cache, DriverKit23 substitution, fake probe
     # provider, old symbol-name fixture or CI retry is installed here.
     return {'framework_commit': revision, 'adapter': marker,
+            'chosen_children_adapter_sha256': hashlib.sha256(adapted_adt.encode()).hexdigest(),
             'ufs_mounted_media_gate_sha256': hashlib.sha256(adapted.encode()).hexdigest(),
             'build_arm_driver_sha256': hashlib.sha256(script.read_bytes()).hexdigest(),
             'proprietary_inputs_committed': False, 'runtime_qualified': False}

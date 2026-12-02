@@ -11,7 +11,7 @@ The historical nio_skip_security_extensions boot argument no longer skips.
 diff --git a/libsa/bootstrap.cpp b/libsa/bootstrap.cpp
 --- a/libsa/bootstrap.cpp
 +++ b/libsa/bootstrap.cpp
-@@ -30,6 +30,10 @@
+@@ -30,6 +30,11 @@
  #include <libkern/kernel_mach_header.h>
  #include <libkern/prelink.h>
  #include <libkern/crypto/sha2.h>
@@ -19,10 +19,11 @@ diff --git a/libsa/bootstrap.cpp b/libsa/bootstrap.cpp
 +#include <libkern/amfi/amfi.h>
 +extern volatile unsigned int nio_security_stage;
 +extern volatile unsigned int nio_security_img4_version, nio_security_amfi_version;
++extern volatile unsigned int nio_security_owner_mode;
  }
  
  #define IOKIT_ENABLE_SHARED_PTR
-@@ -514,6 +518,29 @@
+@@ -514,6 +519,39 @@
  	    kOSKextLogLoadFlag,
  	    "Loading security extensions.");
  
@@ -33,6 +34,16 @@ diff --git a/libsa/bootstrap.cpp b/libsa/bootstrap.cpp
 +	    kOSReturnSuccess || img4if == NULL) {
 +		panic("NIOSEC: original AppleImage4 did not register its interface");
 +	}
++	/* Observe the original selector after its real initialization, not
++	 * merely the presence of an ASMB input in the loader tree. */
++	if (img4if->i4if_version < 8 ||
++	    img4if->i4if_v7.chip_select_effective_ap == NULL ||
++	    img4if->i4if_v8.chip_ap_permissive == NULL ||
++	    img4if->i4if_v7.chip_select_effective_ap() != img4if->i4if_v8.chip_ap_permissive) {
++		panic("NIOSEC: original Image4 did not select explicit local-owner policy");
++	}
++	nio_security_owner_mode = 1;
++	printf("NIOSEC: original effective AP is local-owner permissive\n");
 +	nio_security_img4_version = img4if->i4if_version;
 +	nio_security_stage = 2;
 +	printf("NIOSEC: Image4 registered version=%u\n", img4if->i4if_version);

@@ -65,6 +65,8 @@ def inspect_config(config, switches):
     require(chosen.get('mix-n-match-prevention-status') == 0 and
             chosen.get('effective-security-mode-ap') == chosen.get('certificate-security-mode') == 1,
             'Missing or conflicting measured20F66 Image4 /chosen inputs')
+    require(config['adt']['chosen'].get('asmb') == {'u32': {'lp-smb0': 1, 'lp-smb1': 1}},
+            'R58 requires explicit local-owner Image4 policy, not the default Apple-personalized chain')
     require(config['adt']['root']['string']['model'] == 'iPhone10,3' and
             config['adt']['product']['string']['artwork-device-idiom'] == 'phone', 'Wrong phone ADT identity')
     require(switches.get('XNU_NATIVE_UFS') is True, 'Board UFS transport not enabled for this stage')
@@ -401,6 +403,10 @@ def inspect_security_registration(data, image, np, *, donor=False):
          '79e9dbebcd90581887257a9e6ac72fcf1a9a0bc239a748a0e2f423733e67c1d5'),
         ('com.apple.driver.AppleMobileFileIntegrity', 0xfffffff0057033f0, 0x98,
          '5ce7447420a89ec9268c9c45fa42892ba54e4d1b277a659938f5724a0c6000ee'),
+        ('com.apple.security.AppleImage4', 0xfffffff0056f3fd0, 0x29c,
+         'd6f2783bfee9fef1403e43f6cf5ae0c02990ea3ab0ba84d5a34826827da0132a'),
+        ('com.apple.security.AppleImage4', 0xfffffff0056ec9e0, 0xdc,
+         '44e71a1e43fcdcff74dfdb3f417f313b8ce8c2c041fde41599737e14c4420a63'),
     )
     modules, checked = {}, []
     for identifier, original, length, digest in measured:
@@ -533,7 +539,8 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
         storage_report = inspect_storage_class(data, image, symbols, np, pin, linked=True)
         for name in ('_native_ufs_probe_calls', '_native_ufs_root_step', '_native_ufs_store_read',
                      '_native_ufs_progress_text', '__ZN9NativeUfs5startEP9IOService',
-                     '_nio_security_stage', '_nio_security_img4_version', '_nio_security_amfi_version'):
+                     '_nio_security_stage', '_nio_security_img4_version', '_nio_security_amfi_version',
+                     '_nio_security_owner_mode'):
             require(name in symbols, 'UFS candidate missing linked symbol: ' + name)
         for marker in (b'NATIVE_UFS', b'NativeUfs: published',
                        UFS_OS_UUID.encode(), UFS_SYSTEMOS_UUID.encode(), b'native-ufs-root'):

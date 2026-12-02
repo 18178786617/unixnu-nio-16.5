@@ -171,7 +171,7 @@ def security_controls(audit, framework, donor, refused):
     good = donor.read_bytes()
     image = np.macho(good)
     report = audit.inspect_security_registration(good, image, np, donor=True)
-    if report['amfi_trustcache_version'] != 3 or len(report['code_ranges']) != 4:
+    if report['amfi_trustcache_version'] != 3 or len(report['code_ranges']) != 6:
         raise AssertionError('Actual20F66 registration evidence incomplete')
     for label, address in (
         ('altered original AMFI wrapper', 0xfffffff005707320),
@@ -181,6 +181,8 @@ def security_controls(audit, framework, donor, refused):
         ('wrong real Image4 registration import', 0xfffffff0056fcea8),
         ('wrong real AMFI registration import', 0xfffffff00571b008),
         ('wrong original AMFI TrustCache version', 0xfffffff006cb64b8),
+        ('altered original Image4 local-policy selector', 0xfffffff0056f3fd0),
+        ('altered original Image4 nonce failure guard', 0xfffffff0056ec9e0),
     ):
         bad = bytearray(good)
         offset = np.backed_offset(image['segments'], address, 4, len(bad))
@@ -191,6 +193,243 @@ def security_controls(audit, framework, donor, refused):
             refused.append(label)
         else:
             raise AssertionError('Invalid original security input accepted: ' + label)
+
+
+def image4_policy_controls(audit, framework, donor, config, refused):
+    """Replay the hash-pinned original ARM64 branch block; only registry I/O is modeled.
+
+    This is a bounded, strict decoder for the measured selector, NOT a kernel
+    emulator. Unknown instructions/branches fail. It never changes donor code,
+    creates a nonce, supplies signature success or claims on-device execution.
+    """
+    sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
+    import native_prelink as np
+    import hashlib
+    data = donor.read_bytes()
+    image = np.macho(data)
+    begin, end = 0xfffffff0056f4104, 0xfffffff0056f41d8
+    offset = np.backed_offset(image['segments'], begin, end - begin, len(data))
+    code = data[offset:offset + end - begin]
+    if hashlib.sha256(code).hexdigest() != '6c5af5ece005ce942e593c81edc6a24d59b8c786cadf8d3c1d9378421cc47eb2':
+        raise AssertionError('Not the measured20F66 original ASMB selector')
+
+    def original(address, size):
+        at = np.backed_offset(image['segments'], address, size, len(data))
+        return data[at:at + size]
+
+    def signed(value, bits):
+        return value - (1 << bits) if value & (1 << (bits - 1)) else value
+
+    def replay(properties, node=True, error=None):
+        mask = (1 << 64) - 1
+        registers = [0] * 32
+        registers[19] = 0xfffffff006cae060  # original sha2-384 AP default
+        sp = 0x100000
+        memory = {0xfffffff006cab408: 0x200000, 0x200000: 0x300000,
+                  0x400000: 0x500000, 0x500028: 0x600000}
+        reads, equals, pc = [], False, begin
+        def reg(index, stack=False):
+            return sp if stack and index == 31 else (registers[index] if index != 31 else 0)
+        def load(address, size):
+            if address in memory:
+                return memory[address] & ((1 << (size * 8)) - 1)
+            return int.from_bytes(original(address, size), 'little')
+        for _ in range(128):
+            if pc == end:
+                selected = registers[19]
+                return load(selected + 8, 8), reads
+            if not begin <= pc < end or pc % 4:
+                raise ValueError('Original selector left its measured block: ' + hex(pc))
+            word = struct.unpack_from('<I', code, pc - begin)[0]
+            next_pc = pc + 4
+            rd, rn = word & 31, (word >> 5) & 31
+            if word & 0xff800000 == 0x52800000:  # MOVZ Wd
+                registers[rd] = ((word >> 5) & 0xffff) << (((word >> 21) & 3) * 16)
+            elif word & 0xff800000 == 0xd2800000:  # MOVZ Xd
+                registers[rd] = ((word >> 5) & 0xffff) << (((word >> 21) & 3) * 16)
+            elif word & 0x9f000000 == 0x90000000:  # ADRP
+                imm = ((word >> 29) & 3) | (((word >> 5) & 0x7ffff) << 2)
+                registers[rd] = ((pc & ~4095) + (signed(imm, 21) << 12)) & mask
+            elif word & 0xffc00000 == 0x91000000:  # ADD Xd, Xn/SP, #imm
+                registers[rd] = (reg(rn, True) + ((word >> 10) & 0xfff)) & mask
+            elif word & 0xffe0ffe0 == 0xaa0003e0:  # MOV Xd, Xm
+                registers[rd] = reg((word >> 16) & 31)
+            elif word & 0xffc00000 == 0xf9400000:  # LDR Xt
+                registers[rd] = load(reg(rn, True) + ((word >> 10) & 0xfff) * 8, 8)
+            elif word & 0xffc00000 == 0xb9400000:  # LDR Wt
+                registers[rd] = load(reg(rn, True) + ((word >> 10) & 0xfff) * 4, 4)
+            elif word & 0xffc00000 == 0xb9000000:  # STR Wt
+                memory[reg(rn, True) + ((word >> 10) & 0xfff) * 4] = reg(rd) & 0xffffffff
+            elif word & 0xffc00000 == 0x29000000:  # STP Wt, Wt2
+                address = reg(rn, True) + signed((word >> 15) & 0x7f, 7) * 4
+                memory[address] = reg(rd) & 0xffffffff
+                memory[address + 4] = reg((word >> 10) & 31) & 0xffffffff
+            elif word & 0x7f00001f == 0x7100001f:  # CMP Wn, #imm
+                equals = (reg(rn) & 0xffffffff) == ((word >> 10) & 0xfff)
+            elif word & 0xffe0fc00 == 0x2b000000:  # ADDS Wd, Wn, Wm
+                registers[rd] = (reg(rn) + reg((word >> 16) & 31)) & 0xffffffff
+                equals = registers[rd] == 0
+            elif word & 0xff000010 == 0x54000000:  # B.EQ/B.NE
+                condition = word & 15
+                if condition not in (0, 1):
+                    raise ValueError('Unreviewed selector condition')
+                if equals == (condition == 0):
+                    next_pc = pc + signed((word >> 5) & 0x7ffff, 19) * 4
+            elif word & 0x7e000000 == 0x34000000:  # CBZ/CBNZ
+                value = reg(rd) & (mask if word >> 31 else 0xffffffff)
+                if (value != 0) == bool(word & 0x01000000):
+                    next_pc = pc + signed((word >> 5) & 0x7ffff, 19) * 4
+            elif word & 0xfc000000 == 0x14000000:  # B
+                next_pc = pc + signed(word & 0x03ffffff, 26) * 4
+            elif word & 0xfc000000 == 0x94000000:  # original registry calls only
+                target = pc + signed(word & 0x03ffffff, 26) * 4
+                if target == 0xfffffff0056fccf8:
+                    if original(registers[0], 13) != b'/chosen/asmb\0':
+                        raise ValueError('Wrong original registry path')
+                    registers[0] = 0x400000 if node else 0
+                elif target == 0xfffffff0056f37e8:
+                    key = original(registers[1], 8).split(b'\0', 1)[0].decode()
+                    if key not in ('lp-smb0', 'lp-smb1'):
+                        raise ValueError('Unknown original local-policy key')
+                    reads.append(key)
+                    value = properties.get(key)
+                    if error == key:
+                        registers[0] = 0x60
+                    elif value is None:
+                        registers[0] = 2  # original helper ENOENT
+                    elif len(value) > load(registers[3], 4):
+                        registers[0] = 0x54
+                    else:
+                        memory[registers[2]] = int.from_bytes(value, 'little')
+                        memory[registers[3]] = len(value)
+                        registers[0] = 0
+                else:
+                    raise ValueError('Unreviewed selector call')
+            elif word == 0xd63f0100:  # original OSObject release
+                if registers[8] != 0x600000:
+                    raise ValueError('Unreviewed selector indirect call')
+            else:
+                raise ValueError('Unreviewed original selector instruction: ' + hex(word))
+            pc = next_pc
+        raise ValueError('Original selector did not terminate')
+
+    cases = (({}, False, 0), ({}, True, 0), ({'lp-smb0': bytes(4)}, True, 1),
+             ({'lp-smb1': bytes(4)}, True, 1),
+             ({'lp-smb0': bytes(4), 'lp-smb1': bytes(4)}, True, 2),
+             ({'lp-smb0': bytes.fromhex('01000000'), 'lp-smb1': bytes.fromhex('01000000')}, True, 2))
+    for properties, node, expected in cases:
+        actual, _ = replay(properties, node)
+        if actual != expected:
+            raise AssertionError('Original Image4 local-policy selector result mismatch')
+    for properties, error in (({'lp-smb0': bytes(8)}, None),
+                              ({'lp-smb1': bytes(8)}, None), ({}, 'lp-smb0')):
+        try:
+            replay(properties, error=error)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Original selector accepted malformed/error input')
+    # Pin the unchanged missing-nonce guard and read the selected mode's name.
+    level, _ = replay({key: struct.pack('<I', value) for key, value in
+                       config['adt']['chosen']['asmb']['u32'].items()})
+    if level != 2 or original(0xfffffff004e2809c, 18) != b'permissive arm ap\0':
+        raise AssertionError('Explicit board policy did not select the genuine owner AP environment')
+    print(json.dumps({'original_arm64_selector_replay_cases': len(cases),
+                      'original_error_paths_refused': 3, 'local_mode': 'permissive arm ap',
+                      'level': level, 'zero_value_is_present_not_false': True,
+                      'nonce_generated': False, 'on_device_verified': False}))
+
+
+def adt_policy_controls(framework, config, refused):
+    """Exercise actual local and pinned shared ADT encoders, including child handoff."""
+    sys.path.insert(0, str(DEVICE / 'scripts'))
+    from nio_adt import (apply_platform, build_tree, decode, load_hardware, platform_node)
+    adapter = load('r59adtcli', DEVICE / 'scripts/make-nio-adt.py')
+    prepare = load('r59prepare', DEVICE / 'scripts/prepare-ios16-ci.py')
+    hardware = load_hardware()
+    def base():
+        return build_tree(hardware, dram_size=sum(b['size'] for b in hardware['memory_banks']),
+                          cpu_regs=tuple(c['affinity'] for c in hardware['cpus']),
+                          owned_memory_size=0xc0000000, unique_chip_id=0x1ffa9334,
+                          chip_id=hardware['platform_chip_id'],
+                          root_match_volume_uuid='97A3EB1A-5218-4936-BC85-9574EC2C8CC9',
+                          packed_data_ramdisk=True, trust_cache=True)
+    platform, _ = adapter.load_platform(None)
+    tree = base()
+    handoff = tree.at('/chosen/memory-map').encode()
+    apply_platform(tree, platform)
+    raw = tree.encode()
+    chosen_before = tree.at('/chosen').encode()
+    apply_platform(tree, platform)
+    back = decode(raw)
+    if (tree.at('/chosen').encode() != chosen_before or back.encode() != raw or
+            back.at('/chosen/memory-map').encode() != handoff or
+            back.at('/chosen/asmb').properties != {'lp-smb0': bytes.fromhex('01000000'),
+                                                  'lp-smb1': bytes.fromhex('01000000')} or
+            back.at('/chosen').properties['unique-chip-id'] != bytes.fromhex('3493fa1f00000000')):
+        raise AssertionError('Actual local RAM packing path lost chosen policy/identity/handoff')
+    for label, mutate in (
+        ('conflicting firmware chosen policy child',
+         lambda t, p: t.at('/chosen').children.append(platform_node('asmb', {'u32': {'lp-smb0': 0}}))),
+        ('configured loader memory-map overwrite',
+         lambda t, p: p['chosen'].update({'memory-map': {'bytes': {'TrustCache': '00'}}})),
+    ):
+        t, p = base(), copy.deepcopy(platform)
+        mutate(t, p)
+        try:
+            apply_platform(t, p)
+        except ValueError:
+            refused.append(label)
+        else:
+            raise AssertionError('Unsafe chosen child accepted: ' + label)
+    text = (framework / 'scripts/unixnu/devicetree.py').read_text()
+    adapted = prepare.adapt_chosen_children(text)
+    if prepare.adapt_chosen_children(adapted) != adapted:
+        raise AssertionError('Pinned shared chosen-child adapter is not idempotent')
+    # The real shared writer lives in a package; import the exact prepared module.
+    from unixnu import devicetree as shared
+    parts = [shared.platform_node('asmb', platform['chosen']['asmb'])]
+    if decode(shared.node('device-tree', children=[shared.node('chosen', children=parts)])).at('/chosen/asmb').encode() != back.at('/chosen/asmb').encode():
+        raise AssertionError('Local/shared typed-child encoding differs')
+    # Execute generate(), not merely platform_node(): this caught the old writer
+    # accepting chosen properties but never handing off configured child nodes.
+    class Fdt:
+        def __init__(self, name, properties=None, children=()):
+            self.name, self.properties, self.children = name, properties or {}, list(children)
+        def strings(self, key):
+            raw = self.properties.get(key, b'')
+            return [v.decode() for v in raw.rstrip(b'\0').split(b'\0')] if raw else []
+        def cells(self, key):
+            raw = self.properties[key]
+            return list(struct.unpack('>' + str(len(raw) // 4) + 'I', raw))
+        def scalar(self, key):
+            return self.cells(key)[0]
+        def enabled(self):
+            return True
+        def walk(self):
+            yield self
+            for child in self.children:
+                yield from child.walk()
+    memory = Fdt('memory', {'device_type': b'memory\0', 'reg': bytes(16)})
+    cpu = Fdt('cpu@0', {'reg': bytes(8), 'compatible': b'arm,armv8\0'})
+    cpus = Fdt('cpus', {'timebase-frequency': struct.pack('>I', 19200000)}, [cpu])
+    fdt = Fdt('device-tree', {'model': b'nio\0', 'compatible': b'motorola,nio\0'}, [memory, cpus])
+    from unittest import mock
+    def registers(entry):
+        return [(0x80000000, 0x180000000)] if entry is memory else [(0, 0)]
+    with tempfile.TemporaryDirectory() as directory:
+        dtb = Path(directory) / 'fixture.dtb'
+        dtb.write_bytes(b'controlled-FDT-reader-input')
+        opts = copy.deepcopy(config)
+        opts['payload']['adt']['owned_memory_size'] = '0xc0000000'
+        with mock.patch.object(shared, 'read_fdt', return_value=fdt), mock.patch.object(shared, 'registers', side_effect=registers):
+            encoded = shared.generate(dtb, opts, unique_chip_id='1ffa9334', data=True, trust=True)
+        result = decode(encoded)
+        if result.at('/chosen/asmb').encode() != back.at('/chosen/asmb').encode():
+            raise AssertionError('Actual shared generate() lost the explicit owner policy child')
+    print(json.dumps({'local_ram_adt_roundtrip': True, 'shared_generate_child_handoff': True,
+                      'handoff_and_uid_preserved': True, 'adapter_idempotent': True,
+                      'runtime_verified': False}))
 
 
 def storage_controls(audit, framework, donor, refused):
@@ -270,6 +509,9 @@ def main():
         ('old21H461 AMFI initializer', lambda c, s: c['kernel']['prelink'].update(early_security_init='com.apple.driver.AppleMobileFileIntegrity=0xfffffff005ab4ae0')),
         ('Image4 actual chosen policy missing', lambda c, s: c['adt']['chosen']['u32'].pop('mix-n-match-prevention-status')),
         ('Image4 AP security mode mismatch', lambda c, s: c['adt']['chosen']['u32'].update({'effective-security-mode-ap': 0})),
+        ('R58 missing local-owner policy node', lambda c, s: c['adt']['chosen'].pop('asmb')),
+        ('incomplete local-owner policy', lambda c, s: c['adt']['chosen']['asmb']['u32'].pop('lp-smb1')),
+        ('local policy encoded with wrong width', lambda c, s: c['adt']['chosen']['asmb'].update(u64=c['adt']['chosen']['asmb'].pop('u32'))),
         ('root binding audit switched off', lambda c, s: s.update(XNU_OWNER_ROOT_AUDIT=False)),
         ('root mounted-media acceptance switched off', lambda c, s: s.update(XNU_OWNER_ROOT_TRUST=False)),
         ('unqualified second transport', lambda c, s: s.update(XNU_NATIVE_AES=True)),
@@ -308,6 +550,8 @@ def main():
     matching_controls(audit, args.framework, refused)
     trust_startup_controls(audit, args.framework, refused)
     security_controls(audit, args.framework, args.donor, refused)
+    image4_policy_controls(audit, args.framework, args.donor, config, refused)
+    adt_policy_controls(args.framework, config, refused)
     storage_controls(audit, args.framework, args.donor, refused)
     if args.armcpu:
         adapter = load('armcpu_adapter', DEVICE / 'scripts/build-nio-armcpu.py')
@@ -322,7 +566,8 @@ def main():
         else:
             raise AssertionError('Unknown ArmCpu source accepted')
     print(json.dumps({'positive': 'shared target + actual donor', 'patches': report['patch_count'],
-                      'refusal_controls': refused, 'passed': True, 'runtime_qualified': False}, indent=2))
+                      'refusal_controls': refused, 'refusal_count': len(refused),
+                      'passed': True, 'runtime_qualified': False}, indent=2))
 
 
 if __name__ == '__main__':

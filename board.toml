@@ -121,6 +121,17 @@ kernel-ctrr-to-be-enabled = 0
 display-rotation = 0
 display-scale = 2
 
+# R58 actually executed Image4 but failed reading an Apple iBoot nonce hash.
+# NIO has no Apple-personalized boot chain. Select the original20F66 local
+# owner-authority mode explicitly, rather than fabricate BNCH/nonce or patch
+# its verifier. The original selector treats each four-byte property's
+# presence as one bit (even a zero value is present); both select the genuine
+# permissive AP environment. This is local policy, NOT signed Apple LocalPolicy
+# or a claim about Qualcomm fuses, SEP, secure boot or an Apple seal.
+[adt.chosen.asmb.u32]
+lp-smb0 = 1
+lp-smb1 = 1
+
 [adt.defaults.u32]
 sleep-disabled = 1
 vmm-present = 1
