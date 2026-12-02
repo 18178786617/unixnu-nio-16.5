@@ -15,7 +15,7 @@ description = "Motorola Edge S: iPhone X iOS16.5 arm64 migration, independent of
 [components]
 # Keep all NIO hardware implementations in the repository, but do not compile
 # the 21H461 storage/display/HID absolute bindings into a 20F66 kernel.
-include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink"]
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "RamBlock", "XnuPrelink"]
 
 [kernel]
 defconfig = "nio_defconfig"
@@ -35,6 +35,8 @@ archives = [
   # 20F66-era Apple IOStorageFamily headers. The archive is only linked when
   # CONFIG_XNU_NATIVE_UFS is enabled and a candidate passes the UFS audit.
   "build-nio-ufs.py",
+  # Only the already-delivered pinned2GiB seed, with no persistent callbacks.
+  "component:RamBlock",
   # Live USB CDC-ACM diagnostic console (j716f-usb=1). Built from the same
   # SM8250/kona DWC3 source the 892 baseline used; link stubs cover optional
   # diagnostic providers absent in this target. Both archives are linked by

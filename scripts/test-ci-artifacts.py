@@ -112,6 +112,8 @@ def aes_checkout_errors(workflow):
     for command in commands:
         if '--local-module "driver:SoftwareAES=$NIO_AES_SOURCE"' not in command:
             problems.append('actual build resolver lost the verified AES checkout: ' + command)
+        if '--local-module "driver:RamBlock=$NIO_RAM_SOURCE"' not in command:
+            problems.append('actual build resolver lost the verified volatile RAM checkout: ' + command)
     return problems
 
 
@@ -120,6 +122,9 @@ for index, line in enumerate([line for line in text.splitlines() if line.strip()
     changed = text.replace(line, line.replace(' --local-module "driver:SoftwareAES=$NIO_AES_SOURCE"', ''), 1)
     if not aes_checkout_errors(changed):
         errors.append('AES source-binding regression accepted at actual command index ' + str(index))
+for line in [line for line in text.splitlines() if line.strip().startswith('./unixnu ')]:
+    changed=text.replace(line,line.replace(' --local-module "driver:RamBlock=$NIO_RAM_SOURCE"',''),1)
+    if not aes_checkout_errors(changed):errors.append('RAM source binding regression accepted')
 if 'Match the warning flags to this clang' not in text or '-Wno-unnecessary-virtual-specifier' not in text:
     errors.append('warning-flag compatibility step is missing')
 for forbidden in ('.dmg', 'fullimg', 'release:') :

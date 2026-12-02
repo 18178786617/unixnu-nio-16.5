@@ -262,7 +262,7 @@ stubs = ROOT / 'build/link-stubs/libLinkStubs.a'
 ufs_provider = ROOT / 'build/sheng-ufs/libShengUfs.a'
 providers = (stubs, ROOT / 'build/armcpu/libArmCpu.a',
              ROOT / 'build/armdt-platform/libArmDTPlatform.a', ufs_provider,
-             ROOT / 'build/software-aes/libSoftwareAES.a')
+             ROOT / 'build/software-aes/libSoftwareAES.a', ROOT / 'build/ram-block/libRamBlock.a')
 resolved = set(defined) | kernel_symbols
 for provider in providers:
     if not provider.is_file():
@@ -304,8 +304,9 @@ cache_objects = [row for row in kernel_report['objects'] if Path(row['path']).na
 if len(cache_objects) != 1:
     sys.exit('USB cache snapshot requires the unique actual kern_exec.o link input')
 cache_data = (kernel_objects / cache_objects[0]['path']).read_bytes()
-if '_nio_cache_snapshot' not in kernel_definitions(cache_data, filetype=1):
-    sys.exit('USB cache snapshot must come from kern_exec.o, never archive fallbacks')
+for symbol in ('_nio_cache_snapshot','_nio_data_snapshot'):
+    if symbol not in kernel_definitions(cache_data, filetype=1):
+        sys.exit('USB cache/Data snapshot must come from kern_exec.o, never archive fallbacks: '+symbol)
 unresolved = sorted(undefined - resolved)
 (out / 'link-closure.json').write_text(json.dumps({
     'undefined_imports': len(undefined), 'unresolved': unresolved,

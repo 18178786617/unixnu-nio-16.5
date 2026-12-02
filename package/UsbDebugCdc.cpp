@@ -38,6 +38,9 @@ int nio_sysctl_snapshot(uint64_t *, unsigned int);
 int nio_abort_snapshot(uint64_t *, unsigned int);
 int nio_exit_snapshot(uint64_t *, unsigned int);
 int nio_cache_snapshot(uint64_t *, unsigned int);
+int nio_data_snapshot(uint64_t *, unsigned int);
+extern volatile uint32_t native_ram_block_ready, native_ram_block_sparse, native_ram_volatile_only;
+extern volatile uint64_t native_ram_block_reads, native_ram_block_writes, native_ram_block_failures, native_ram_block_resident_bytes;
 extern volatile unsigned int nio_trust_cache_stage;
 extern volatile unsigned int nio_security_stage, nio_security_img4_version, nio_security_amfi_version;
 extern volatile unsigned int nio_security_owner_mode;
@@ -884,6 +887,14 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                      row[9], row[10], row[11], row[12], (long long)row[13], row[14]);
         }
         s.reply.writeStr(buf);
+    } else if (strEq(raw, "ramdata.state")) {
+        uint64_t row[16] = {};
+        const int rc=nio_data_snapshot(row,16);
+        if(rc || row[0]!=1) snprintf(buf,sizeof(buf),"[usb] RAMDATA: rc=%d unavailable\r\n",rc);
+        else snprintf(buf,sizeof(buf),"[usb] RAMDATA: provider=real20F66-volatile-only stage=%llu status=%lld readonly=%lld device=%llx seed_base=%llx bytes=%llu ready=%u sparse=%u volatile_only=%u reads=%llu writes=%llu failures=%llu resident=%llu sample=racy\r\n",
+                      row[1],(long long)row[2],(long long)row[3],row[4],row[5],row[6],native_ram_block_ready,native_ram_block_sparse,native_ram_volatile_only,
+                      native_ram_block_reads,native_ram_block_writes,native_ram_block_failures,native_ram_block_resident_bytes);
+        s.reply.writeStr(buf);
     } else if (strEq(raw, "aes.state")) {
         snprintf(buf, sizeof(buf), "[usb] AES: provider=real-SoftwareAES20F66 kat=%u interface=%u registered=%u completed=%u unsupported_key=%u last_selector=%x nonce_uses=%u fairplay_uses=%u bytes=%llu ticks=%llu software-keys-only=1 apple-hardware-key=0\r\n",
                  native_aes_kat_status, native_aes_interface_status, native_aes_registered,
@@ -1519,7 +1530,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if (strEq(raw, "ping")) {
         s.reply.writeStr("[usb] PONG TB-J716F\r\n");
     } else if (strEq(raw, "features")) {
-        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state abort.state sysctl.state cache.state aes.state exitlog display2 diag vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "help")) {
         s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "info") || strEq(raw, "uptime") || strEq(raw, "status")) {

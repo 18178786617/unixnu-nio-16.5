@@ -1434,6 +1434,103 @@ static int controls(void){
                       'kernel_ABI_qualification':'next macOS CI required','runtime_verified':False}))
 
 
+def volatile_data_controls(framework):
+    """Execute original Data mount body with bounded API fault injection, not APFS."""
+    import ctypes
+    import shutil
+    import re
+    prepare=load('volatile_gate_tests',DEVICE/'scripts/prepare-ios16-ci.py')
+    original=subprocess.check_output(['git','-C',str(framework),'show',prepare.FRAMEWORK_COMMIT+':scripts/build-xnu-4k-baseline.sh'],text=True)
+    changed=prepare.adapt_volatile_data_gate(original)
+    if prepare.adapt_volatile_data_gate(changed)!=changed:raise AssertionError('Volatile gate not idempotent')
+    a=changed.index('if [ "${XNU_NIO_VOLATILE_DATA:-0}" = 1 ] &&');b=changed.index('OWNER_DATA_HEADER=',a)
+    gate=changed[a:b]
+    cases=((1,1,1,1,1,0,True),(1,0,1,1,1,0,False),(1,1,0,1,1,0,False),
+           (1,1,1,0,1,0,False),(1,1,1,1,0,0,False),(1,1,1,1,1,1,False),(0,1,1,1,1,0,False))
+    for local,ram,data,trust,cache,manifest,good in cases:
+        prefix=f'XNU_NIO_VOLATILE_DATA={local}; NATIVE_RAM_BLOCK={ram}; OWNER_DATA_MOUNT={data}; OWNER_ROOT_TRUST={trust}; OWNER_CACHE_MOUNT={cache}; OWNER_BOOT_MANIFEST={manifest};\n'
+        r=subprocess.run([shutil.which('bash') or 'bash','-s'],input=prefix+gate,capture_output=True,text=True)
+        if (r.returncode==0)!=good:raise AssertionError('Actual volatile Data dependency verdict wrong')
+    p=(DEVICE/'patches/xnu-8796/offline-owner-systemos-mount.patch').read_text()
+    a=p.index('+#if defined(XNU_OWNER_DATA_MOUNT)');b=p.index('+static int\n+load_init_program_at_path',a)
+    actual='\n'.join(line[1:] for line in p[a:b].splitlines() if line.startswith('+'))
+    actual=actual.replace('native_owner_data_prepare(proc_t p, user_addr_t scratch)','static int native_owner_data_prepare(proc_t p, user_addr_t scratch)',1)
+    # The old static-int context line is part of the original declaration. The
+    # extracted added-only text explicitly restores it for this host test.
+    pre=r'''#include <stdint.h>
+#include <stddef.h>
+#define XNU_OWNER_DATA_MOUNT 1
+#define XNU_NIO_VOLATILE_DATA 1
+#define XNU_NATIVE_RAM_BLOCK 1
+#define XNU_OWNER_BOOT_MANIFEST 0
+#define XNU_OWNER_DATA_VOLUME_UUID "860461EF-E192-4C51-990E-05A1507853D1"
+#define NODEV (-1)
+#define NULLVP ((vnode_t)0)
+#define MNT_RDONLY 1
+#define EINVAL 22
+#define ENOENT 2
+#define EAUTH 80
+/* UINT64_C is supplied by stdint.h. */
+static int mode,mounts,puts;static uint64_t expected_dev=42;
+typedef int dev_t;typedef void*proc_t;typedef uintptr_t user64_addr_t,user_addr_t;
+struct fs{const char*f_fstypename;};struct m{int dev;unsigned flags;struct fs fs;};
+typedef struct m*mount_t;typedef struct m*vnode_t;
+static struct m object={42,0,{"apfs"}};
+struct mount_args{uintptr_t type,path;int flags;uintptr_t data;};
+static int native_owner_cache_stage=6,native_owner_cache_status=0,native_owner_cache_readonly=1,native_owner_cache_authorized=1,native_owner_cache_root_recheck=1,native_owner_cache_path_bound=1;
+static void*memcpy(void*d,const void*s,size_t n){for(size_t i=0;i<n;++i)((volatile char*)d)[i]=((const char*)s)[i];return d;}
+static int memcmp(const void*a,const void*b,size_t n){for(size_t i=0;i<n;++i)if(((const unsigned char*)a)[i]!=((const unsigned char*)b)[i])return 1;return 0;}
+static size_t strlen(const char*s){size_t n=0;while(s[n])++n;return n;}
+static int strcmp(const char*a,const char*b){while(*a && *a==*b){++a;++b;}return (unsigned char)*a-(unsigned char)*b;}
+static size_t strlcpy(char*d,const char*s,size_t n){size_t z=strlen(s);if(n){size_t c=z<n-1?z:n-1;memcpy(d,s,c);d[c]=0;}return z;}
+int native_ram_block_volume_seed(const char*u,dev_t*d,char*p,size_t n,uint64_t*base,uint64_t*bytes,uint8_t*h){
+ if(mode==1 || strcmp(u,XNU_OWNER_DATA_VOLUME_UUID))return 0;*d=42;strlcpy(p,"/dev/disk3s1",n);*base=mode==2?4096:0;*bytes=mode==3?4096:0x80000000ULL;
+ const uint8_t hash[32]={0xc0,0x6e,0x16,0xf2,0x3b,0xe5,0x54,0x0f,0x8a,0xa6,0xd2,0xd0,0xe0,0xac,0xe8,0xb9,0x76,0xae,0x59,0x97,0x81,0x44,0x91,0x36,0xd2,0xe1,0xe2,0x91,0xce,0x04,0x91,0x10};memcpy(h,hash,32);if(mode==4)h[0]^=1;return 1;}
+static int copyout(const void*p,uintptr_t at,size_t n){(void)p;(void)at;(void)n;return mode==8?14:0;}
+static int mount(proc_t p,struct mount_args*a,int32_t*r){(void)p;(void)r;++mounts;if(a->flags)return 99;return mode==9?13:0;}
+static void*vfs_context_current(void){return 0;}static int vnode_lookup(const char*p,int f,vnode_t*v,void*c){(void)p;(void)f;(void)c;*v=&object;return mode==10?2:0;}
+static mount_t vnode_mount(vnode_t v){return v;}static vnode_t vfs_devvp(mount_t m){return m;}static dev_t vnode_specrdev(vnode_t v){return v->dev;}
+static void vnode_put(vnode_t v){(void)v;++puts;}static unsigned vfs_flags(mount_t m){return m->flags;}static struct fs*vfs_statfs(mount_t m){return &m->fs;}
+'''
+    end=r'''
+static int controls(void){
+ for(mode=0;mode<14;++mode){
+  mounts=puts=0;native_owner_cache_stage=6;native_owner_cache_status=0;native_owner_cache_readonly=1;native_owner_cache_authorized=1;native_owner_cache_root_recheck=1;native_owner_cache_path_bound=1;
+  native_owner_data_stage=0;native_owner_data_status=-1;object.dev=42;object.flags=0;object.fs.f_fstypename="apfs";
+  if(mode==5)native_owner_cache_stage=5;if(mode==6)native_owner_cache_authorized=0;if(mode==7)native_owner_cache_path_bound=0;
+  if(mode==11)object.dev=43;if(mode==12)object.flags=1;if(mode==13)object.fs.f_fstypename="hfs";
+  int rc=native_owner_data_prepare(0,0x1000);
+  if(mode==0){if(rc || native_owner_data_stage!=4 || native_owner_data_readonly || native_owner_data_device!=42 || mounts!=1)return 1;}
+  else if(!rc)return 20+mode;
+  if(mode>=1 && mode<=8 && mounts)return 40+mode;
+  uint64_t row[18];for(unsigned i=0;i<18;++i)row[i]=0xface;
+  if(nio_data_snapshot(row+1,16) || row[0]!=0xface || row[17]!=0xface || row[1]!=1 || row[2]!=(uint64_t)native_owner_data_stage)return 60+mode;
+  if(nio_data_snapshot(0,16)!=22 || nio_data_snapshot(row+1,15)!=22 || nio_data_snapshot(row+1,17)!=22)return 80+mode;
+ }
+ return 0;
+}
+'''
+    flags=['-O1','-std=gnu11','-ffreestanding','-fno-stack-protector','-fno-sanitize=all','-Werror']
+    if sys.platform=='win32':zig=DEVICE.parents[1]/'toolchain/bin/zig.exe';cc=[str(zig),'cc'];target=['-target','aarch64-ios']
+    else:zig=None;cc=['xcrun','clang'];target=['-target','arm64-apple-ios17.0','-isysroot',subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-path'],text=True).strip()]
+    with tempfile.TemporaryDirectory() as td:
+        p=Path(td);src=p/'data.c';obj=p/'data.o';text=pre+actual+end
+        src.write_text(text+'\n__attribute__((used)) int test(void){return controls();}\n')
+        r=subprocess.run([*cc,*target,*flags,'-c',str(src),'-o',str(obj)],capture_output=True,text=True)
+        if r.returncode:raise AssertionError('Actual volatile mount ARM64 compile: '+r.stderr)
+        if obj.read_bytes()[:8]!=bytes.fromhex('cffaedfe0c000001'):raise AssertionError('Data mount notARM64')
+        if sys.platform=='win32':
+            dll=p/'data.dll';src.write_text(text+'\n__declspec(dllexport) int test(void){return controls();}\n')
+            subprocess.run([*cc,'-target','x86_64-windows-gnu',*flags,'-c',str(src),'-o',str(obj)],check=True)
+            subprocess.run([str(zig),'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),str(obj)],check=True)
+            lib=ctypes.CDLL(str(dll));v=lib.test();ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+            if v:raise AssertionError('Actual volatile mount control failed: '+str(v))
+        else:
+            exe=p/'test';src.write_text(text+'\nint main(void){return controls();}\n');subprocess.run([*cc,*flags,'-fhosted',str(src),'-o',str(exe)],check=True);subprocess.run([str(exe)],check=True)
+    print(json.dumps({'actual_Data_mount_arm64_compiled_and_host_executed':True,'original_mount_fault_controls':14,'actual_shell_dependency_cases':len(cases),
+                      'no_replacement_manifest':True,'seed_hash_uuid_device_enforced':True,'runtime_verified':False}))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--framework', type=Path, required=True)
@@ -1482,6 +1579,10 @@ def main():
         ('R68 required AES provider disabled', lambda c, s: s.update(XNU_NATIVE_AES=False)),
         ('R78 SystemOS mount disabled', lambda c, s: s.update(XNU_OWNER_CACHE_MOUNT=False)),
         ('R78 native cache union disabled', lambda c, s: s.update(XNU_OWNER_UNION_SYSTEMOS=False)),
+        ('R80 volatile Data driver disabled', lambda c, s: s.update(XNU_NATIVE_RAM_BLOCK=False)),
+        ('R80 writable RAM mount disabled', lambda c, s: s.update(XNU_OWNER_DATA_MOUNT=False)),
+        ('RAM volatile-only policy disabled', lambda c, s: s.update(XNU_NIO_VOLATILE_DATA=False)),
+        ('replacement boot manifest enabled', lambda c, s: s.update(XNU_OWNER_BOOT_MANIFEST=True)),
         ('wrong actual SystemOS cache UUID', lambda c, s: s.update(XNU_OWNER_CACHE_VOLUME_UUID='8846FE78-2910-4297-AF97-D59BB6F8FC16')),
         ('unrelated volume override', lambda c, s: s.update(XNU_OWNER_DATA_VOLUME_UUID='0'*36)),
         ('unjustified no-ignition flag', lambda c, s: s.update(XNU_OWNER_CACHE_STARTUP=True)),
@@ -1500,6 +1601,7 @@ def main():
     process_snapshot_boundary_controls(Path(report['source']['path']), refused)
     native_pan_source_controls(Path(report['source']['path']), args.framework, refused)
     readonly_systemos_controls(Path(report['source']['path']), args.framework)
+    volatile_data_controls(args.framework)
     aes_provider_controls(audit, args.framework, args.donor, refused, args.soc, args.source)
     for name, mutate in controls:
         candidate, test_switches = copy.deepcopy(config), copy.deepcopy(switches)

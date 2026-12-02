@@ -52,6 +52,23 @@ def adapt_readonly_systemos_gate(text):
     return text.replace(old, new, 1)
 
 
+def adapt_volatile_data_gate(text):
+    """Explicit NIO volatile-only gate; do not enable or replace boot manifests."""
+    old = 'if [ "$OWNER_DATA_MOUNT" = 1 ] && [ "$OWNER_BOOT_MANIFEST" != 1 ]; then'
+    new = ('if [ "${XNU_NIO_VOLATILE_DATA:-0}" = 1 ] && { [ "$NATIVE_RAM_BLOCK" != 1 ] || [ "$OWNER_DATA_MOUNT" != 1 ] || '
+           '[ "$OWNER_ROOT_TRUST" != 1 ] || [ "$OWNER_CACHE_MOUNT" != 1 ] || [ "$OWNER_BOOT_MANIFEST" != 0 ]; }; then\n'
+           "  echo 'NIO volatile Data requires original pinned root/cache and RAM-only provider, no replacement manifest' >&2\n"
+           '  exit 1\nfi\n'
+           'if [ "$OWNER_DATA_MOUNT" = 1 ] && [ "$OWNER_BOOT_MANIFEST" != 1 ] && [ "${XNU_NIO_VOLATILE_DATA:-0}" != 1 ]; then')
+    if text.count(new)==1 and old not in text:return text
+    if text.count(old)!=1:raise ValueError('Pinned volatile Data gate anchor mismatch')
+    text=text.replace(old,new,1)
+    oldflag='-DXNU_OWNER_DATA_MOUNT=$OWNER_DATA_MOUNT -DXNU_NATIVE_RAM_BLOCK=$NATIVE_RAM_BLOCK'
+    newflag=oldflag+' -DXNU_NIO_VOLATILE_DATA=${XNU_NIO_VOLATILE_DATA:-0}'
+    if text.count(oldflag)!=1:raise ValueError('Pinned volatile Data compiler flag anchor mismatch')
+    return text.replace(oldflag,newflag,1)
+
+
 def adapt_chosen_children(text):
     """Preserve explicit typed /chosen children in the pinned shared ADT writer."""
     old_properties = "    chosen += typed_properties(platform.get('chosen', {}))"
@@ -130,7 +147,7 @@ if identifier == 'ArmCpu':
         script.write_text(text, encoding='utf-8', newline='\n')
     gate = framework / 'scripts/build-xnu-4k-baseline.sh'
     original = gate.read_text(encoding='utf-8')
-    adapted = adapt_readonly_systemos_gate(adapt_native_pan_flags(adapt_ufs_root_gates(original)))
+    adapted = adapt_volatile_data_gate(adapt_readonly_systemos_gate(adapt_native_pan_flags(adapt_ufs_root_gates(original))))
     if adapted != original:
         subprocess.run([shutil.which('bash') or 'bash', '-n'], input=adapted.encode('utf-8'), check=True)
         gate.write_text(adapted, encoding='utf-8', newline='\n')
@@ -152,6 +169,13 @@ if identifier == 'ArmCpu':
         catalog.write_text(catalog_text, encoding='utf-8', newline='\n')
     elif catalog_text.count(board_build) != 1:
         raise ValueError('Pinned SoftwareAES component recipe anchor mismatch')
+    ram_source = 'build = ["build-arm-driver.py", "RamBlock"]'
+    ram_board = 'build = ["build-nio-ram-block.py"]'
+    catalog_text = catalog.read_text(encoding='utf-8')
+    if ram_source in catalog_text:
+        if catalog_text.count(ram_source)!=1:raise ValueError('Pinned RamBlock recipe ambiguous')
+        catalog.write_text(catalog_text.replace(ram_source,ram_board,1),encoding='utf-8',newline='\n')
+    elif catalog_text.count(ram_board)!=1:raise ValueError('Pinned RamBlock recipe anchor mismatch')
     # No source reset, old binary cache, DriverKit23 substitution, fake probe
     # provider, old symbol-name fixture or CI retry is installed here.
     return {'framework_commit': revision, 'adapter': marker,

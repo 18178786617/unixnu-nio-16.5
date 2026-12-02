@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index 1d71c66..40e0c13 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -6766,8 +6766,296 @@ create_unix_stack(vm_map_t map, load_result_t* load_result,
+@@ -6766,8 +6766,319 @@ create_unix_stack(vm_map_t map, load_result_t* load_result,
   *		word width of the kernel. Once the self-exec completes, the
   *		initproc might be different.
   */
@@ -210,8 +210,8 @@ index 1d71c66..40e0c13 100644
 +#endif
 +
 +#if defined(XNU_OWNER_DATA_MOUNT) && XNU_OWNER_DATA_MOUNT
-+#if !defined(XNU_OWNER_BOOT_MANIFEST) || !XNU_OWNER_BOOT_MANIFEST
-+#error Scratch Data mounting requires the authenticated original OS startup path
++#if (!defined(XNU_OWNER_BOOT_MANIFEST) || !XNU_OWNER_BOOT_MANIFEST) && (!defined(XNU_NIO_VOLATILE_DATA) || !XNU_NIO_VOLATILE_DATA)
++#error Scratch Data requires the original authenticated startup or explicit pinned NIO volatile path
 +#endif
 +#if defined(XNU_NATIVE_RAM_BLOCK) && XNU_NATIVE_RAM_BLOCK
 +#ifndef XNU_OWNER_DATA_VOLUME_UUID
@@ -222,7 +222,23 @@ index 1d71c66..40e0c13 100644
 +extern dev_t mdevlookup(int);
 +extern int mdevgetrange(int, uint64_t *, uint64_t *);
 +volatile int native_owner_data_status = -1;
++int nio_data_snapshot(uint64_t *, unsigned int);
 +volatile int native_owner_data_stage = 0;
++extern volatile int native_owner_data_readonly;
++extern volatile dev_t native_owner_data_device;
++extern uint64_t native_owner_data_seed_base, native_owner_data_seed_size;
++extern uint8_t native_owner_data_seed_sha256[32];
++int
++nio_data_snapshot(uint64_t *out, unsigned int count)
++{
++	if (!out || count != 16) return EINVAL;
++	for (unsigned int i=0; i<count; ++i) out[i]=0;
++	out[0]=1; out[1]=native_owner_data_stage; out[2]=(uint64_t)(int64_t)native_owner_data_status;
++	out[3]=(uint64_t)(int64_t)native_owner_data_readonly; out[4]=(uint64_t)(int64_t)native_owner_data_device;
++	out[5]=native_owner_data_seed_base; out[6]=native_owner_data_seed_size;
++	memcpy(out+8,native_owner_data_seed_sha256,32);
++	return 0;
++}
 +volatile int native_owner_data_readonly = -1;
 +volatile dev_t native_owner_data_device = NODEV;
 +uint64_t native_owner_data_seed_base, native_owner_data_seed_size;
@@ -243,8 +259,15 @@ index 1d71c66..40e0c13 100644
 +	 * sparse media. A sparse disk has no contiguous logical-byte address. */
 +	if (!native_ram_block_volume_seed(XNU_OWNER_DATA_VOLUME_UUID, &device, device_path,
 +	    sizeof(device_path), &base, &size, native_owner_data_seed_sha256)) { error = ENOENT; goto done; }
-+	/* The typed provider's disk may be far larger than 2 GiB (a persistent Data disk keeps only its seed's nonzero pages). */
++#if defined(XNU_NIO_VOLATILE_DATA) && XNU_NIO_VOLATILE_DATA
++	static const uint8_t expected[32] = {0xc0,0x6e,0x16,0xf2,0x3b,0xe5,0x54,0x0f,0x8a,0xa6,0xd2,0xd0,0xe0,0xac,0xe8,0xb9,0x76,0xae,0x59,0x97,0x81,0x44,0x91,0x36,0xd2,0xe1,0xe2,0x91,0xce,0x04,0x91,0x10};
++	if (size != UINT64_C(0x80000000) || base || memcmp(native_owner_data_seed_sha256,expected,32) ||
++	    native_owner_cache_stage != 6 || native_owner_cache_status || !native_owner_cache_readonly ||
++	    !native_owner_cache_authorized || !native_owner_cache_root_recheck || !native_owner_cache_path_bound) { error=EAUTH; goto done; }
++#else
++	/* Larger disk support belongs to the original separately configured path. */
 +	if (!size || size > UINT64_C(0x10000000000) || (size & 4095)) goto done;
++#endif
 +#else
 +	device = mdevlookup(0);
 +	if (device == NODEV || mdevgetrange(0, &base, &size) || base < VM_MIN_KERNEL_ADDRESS ||

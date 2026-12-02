@@ -45,7 +45,7 @@ def inspect_config(config, switches):
     require(config['kernel']['prelink']['tool'] == 'scripts/emit-prelink-nio.py', 'Wrong prelink entry')
     require(config['kernel']['prelink']['kernel'].endswith('.unstripped'), '8796 has no .unstripped.noctf output')
     require(config['kernel']['patch_series'] == ['device:patches/xnu-8796/series'], 'Darwin23 patch leakage')
-    require(set(config['components']['include']) == {'ArmDTPlatform', 'ArmCpu', 'SoftwareAES', 'XnuPrelink'},
+    require(set(config['components']['include']) == {'ArmDTPlatform', 'ArmCpu', 'SoftwareAES', 'RamBlock', 'XnuPrelink'},
             'Unqualified original-driver wrapper selected in source stage')
     # The USB CDC diagnostic console is a user-authorized bring-up transport:
     # j716f-usb=1 hands live kernel logs to a CDC-ACM port so boots are read
@@ -55,7 +55,10 @@ def inspect_config(config, switches):
     # by CONFIG_XNU_EXTRA_LD_ARCHIVES. They add no storage/display/HID ABI.
     require(config['kernel']['archives'] == ['build-corecrypto-14.py', 'build-corecrypto-14.py --namespace',
             'component:ArmDTPlatform', 'component:ArmCpu', 'component:SoftwareAES', 'build-libpthread-kernel.py',
-            'build-nio-ufs.py', 'build-link-stubs.py', 'build-usb-debug.py'], 'Unexpected archive plan')
+            'build-nio-ufs.py', 'component:RamBlock', 'build-link-stubs.py', 'build-usb-debug.py'], 'Unexpected archive plan')
+    require(bool(os.environ.get('NIO_RAM_SOURCE')) and switches.get('XNU_NATIVE_RAM_BLOCK') is True,
+            'RAM source/driver must be explicit')
+    require('component:RamBlock' in config['kernel']['archives'], 'RAM archive must have an actual build step')
     require(not config.get('root') and
             config['payload']['adt'].get('root_match_volume_uuid') == UFS_OS_UUID, 'Old root UUID leaked')
     require(config['kernel']['prelink'].get('early_security_init') ==
@@ -80,16 +83,20 @@ def inspect_config(config, switches):
     require(lock['source']['SoftwareAES']['commit'] == 'e060206f9128b40569edf12b46991828fa4633d3',
             'SoftwareAES source must be pinned to the audited implementation')
     for name in ('NATIVE_IOSTORAGE', 'NATIVE_LEGACY_DISPLAY', 'NATIVE_MOBILE_DISPLAY',
-                 'NATIVE_ADRENO', 'NATIVE_VIRTIO_BLOCK', 'NATIVE_RAM_BLOCK',
-                 'OWNER_DATA_MOUNT', 'OWNER_BOOT_MANIFEST', 'OWNER_CACHE_STARTUP',
+                 'NATIVE_ADRENO', 'NATIVE_VIRTIO_BLOCK',
+                 'OWNER_BOOT_MANIFEST', 'OWNER_CACHE_STARTUP',
                  'OWNER_CACHE_CARRIER', 'OWNER_CRYPTEX_FILES'):
         require(switches.get('XNU_' + name) is False, 'Unqualified source-stage switch: ' + name)
     require(switches.get('XNU_OWNER_CACHE_MOUNT') is True and
             switches.get('XNU_OWNER_UNION_SYSTEMOS') is True,
             'R78 needs the original read-only SystemOS cache union before launchd')
+    require(all(switches.get(key) is True for key in ('XNU_NATIVE_RAM_BLOCK','XNU_OWNER_DATA_MOUNT','XNU_NIO_VOLATILE_DATA')),
+            'R80 EROFS requires the pinned volatile-only RAM Data consumer')
+    require(lock['source']['RamBlock']['commit'] == '4be2d7eb05ef5a98126c91e0302c149140c0e3e1', 'RamBlock source not fixed')
     require(switches.get('XNU_OWNER_CACHE_VOLUME_UUID') == UFS_SYSTEMOS_UUID and
-            {key for key in switches if 'VOLUME_UUID' in key} == {'XNU_OWNER_CACHE_VOLUME_UUID'},
-            'Cache selection must name only the measured20F66 SystemOS UUID')
+            switches.get('XNU_OWNER_DATA_VOLUME_UUID') == '860461EF-E192-4C51-990E-05A1507853D1' and
+            {key for key in switches if 'VOLUME_UUID' in key} == {'XNU_OWNER_CACHE_VOLUME_UUID','XNU_OWNER_DATA_VOLUME_UUID'},
+            'Cache/Data must name only the measured20F66 identities')
     for arg in ('sheng-data-persist=0', 'native-ufs-root=1', 'nio-root-lba=%d' % UFS_ROOT_LBA,
                 'j716f-usb=1'):
         require(arg in config['payload']['kernel_args'], 'Required bring-up argument missing: ' + arg)
@@ -179,8 +186,17 @@ def load_shared(framework, soc=None, source=None):
     aes = os.environ.get('NIO_AES_SOURCE')
     if aes:
         args += ['--local-module', 'driver:SoftwareAES=' + aes]
+    ram = os.environ.get('NIO_RAM_SOURCE')
+    if ram:
+        args += ['--local-module', 'driver:RamBlock=' + ram]
     ctx = Context(parser().parse_args(args))
     modules = feeds.resolve(ctx)
+    ram_module = modules.get(('driver','RamBlock'))
+    require(ram_module is not None and ram_module.path is not None, 'Actual resolved RAM source missing')
+    if ram:require(Path(ram_module.path).resolve()==Path(ram).resolve(), 'RAM build source differs from verified checkout')
+    ram_spec=importlib.util.spec_from_file_location('ram_source_contract',DEVICE/'scripts/build-nio-ram-block.py')
+    ram_builder=importlib.util.module_from_spec(ram_spec);ram_spec.loader.exec_module(ram_builder)
+    ram_builder.read_source(Path(ram_module.path))
     aes_source = inspect_aes_source(modules.get(('driver', 'SoftwareAES')), aes)
     ctx.component_specs = components.selected(ctx, modules)
     switches = {}
@@ -204,6 +220,7 @@ def load_shared(framework, soc=None, source=None):
         require(lock.get(name) == XNU, 'Stale committed source lock: ' + name)
     selected_source = source or getattr(modules.get(('refer', 'xnu')), 'path', None)
     report = {'profile': PROFILE, 'architecture': 'arm64', 'build_environment': env,
+              'resolved_ram_source': {'path':str(Path(ram_module.path).resolve()),'revision':ram_builder.SOURCE,'fixed_git_blobs':len(ram_builder.HASHES)},
               'resolved_aes_source': aes_source, 'patch_count': len(order), 'patches': [{'name': p.name, 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()} for p in order],
               'archives': [entry if kind == 'script' else entry['id'] for kind, entry in kernel.archive_plan(ctx)],
               'source_inspected': bool(selected_source), 'runtime_qualified': False}
@@ -846,7 +863,9 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             markers=(b'provider=real-xnu8796-original-kcdata', b'ABORT_DESC:', b'ABORT_PAYLOAD:'), row_words=208)
         exit_report = inspect_process_snapshot_provider(data, image, np, symbol='_nio_exit_snapshot',
             markers=(b'provider=real-xnu8796-original-exit', b'EXITROW:', b'EXITMAP:'), row_words=24)
-        for name in ('_nio_cache_snapshot',
+        for name in ('_nio_data_snapshot', '_native_ram_block_volume_seed', '_native_ram_volatile_only',
+                     '_native_owner_data_stage', '_native_owner_data_status',
+                     '__ZTV14NativeRamBlock', '_nio_cache_snapshot',
                      '_native_owner_cache_stage', '_native_owner_cache_status',
                      '_native_owner_cache_authorized', '_native_owner_cache_path_bound',
                      '_native_verified_block_volume_authorized'):
@@ -855,6 +874,10 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
                        b'/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64',
                        b'offline owner SystemOS mount failed: %d'):
             require(marker in data, 'R78 actual SystemOS mount/path consumer absent')
+        require(b'provider=real20F66-volatile-only' in data and b'860461EF-E192-4C51-990E-05A1507853D1' in data,
+                'Actual volatile Data provider and consumer missing')
+        v=np.backed_offset(image['segments'],symbols['_native_ram_volatile_only'],4,len(data))
+        require(struct.unpack_from('<I',data,v)[0]==1,'RAM persistence boundary compiled out')
         require('_native_owner_cache_dyld_flags' not in symbols and
                 '_native_owner_cache_carrier_accepts' not in symbols,
                 'SystemOS mounting must not introduce no-ignition/carrier experiments')
