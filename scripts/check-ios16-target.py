@@ -1094,13 +1094,16 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
         for name in ('__ZTV13AppleKeyStore','_native_keyevents_allocate','_native_keystore_probe',
                      '_nio_keyevents_event','_nio_keyevents_interests','_nio_keyevents_general_interests',
                      '_native_hid_input_probe','_nio_hid_stage','_nio_hid_family_status','_nio_hid_event_status',
-                     '_nio_chinese_preference_blob','_nio_locale_stage','_nio_locale_status'):
-            require(name in symbols,'Actual event-only service/lifecycle absent: '+name)
-        require('__ZTV23AppleKeyStoreUserClient' not in symbols and
-                '_native_aks_encode_state' not in symbols and '_native_aks_device_id' not in symbols,
-                'Notification-only build must not include unsupported key/state client')
-        require(b'provider=official42ff83e-event-only' in data and b'StateQueriesAvailable' in data,
-                'Actual notification-only consumer/properties missing')
+                     '_nio_chinese_preference_blob','_nio_locale_stage','_nio_locale_status',
+                     '__ZTV22NioVolatileStateClient','_nio_volatile_no_passcode_environment',
+                     '_nio_volatile_state_event','_nio_state_opens','_nio_state_calls','_nio_state_queries',
+                     '_nio_state_refusals','_nio_state_last_selector','_nio_state_last_status','_nio_state_environment_status'):
+            require(name in symbols,'Actual bounded volatile-state/notification lifecycle absent: '+name)
+        require('__ZTV23AppleKeyStoreUserClient' not in symbols and '_native_aks_device_id' not in symbols,
+                'Unrestricted historical key/bag client must not be linked')
+        require('_native_aks_encode_state' in symbols and b'provider=official42ff83e-notify-volatile-state' in data and
+                b'StateQueriesAvailable' in data and b'VOLATILESTATE:' in data,
+                'Actual verified-volatile state consumer/properties missing')
         gop_report={'mode':'measured20F66CPU-GOP','virtual_entries':338,'instance_bytes':0x1660,
                     'frame_info_slot212':frame_info,'console_handoff_state':console_state,
                     'original_family_instructions_unchanged':True,'original_IOSurface_instructions_unchanged':True,

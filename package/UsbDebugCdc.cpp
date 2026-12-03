@@ -43,6 +43,9 @@ int nio_data_snapshot(uint64_t *, unsigned int);
 int nio_ioclient_snapshot(unsigned int, uint64_t *, unsigned int);
 extern volatile uint32_t nio_console_state[16];
 extern volatile uint32_t nio_keyevents_interests, nio_keyevents_general_interests, nio_keyevents_refused_opens;
+extern volatile uint32_t nio_state_opens, nio_state_calls, nio_state_queries, nio_state_refusals, nio_state_last_selector;
+extern volatile int nio_state_last_status, nio_state_environment_status;
+extern volatile uint32_t nio_state_selector_calls[128];
 extern volatile int nio_keyevents_interest_status;
 extern volatile uint32_t native_ram_block_ready, native_ram_block_sparse, native_ram_volatile_only;
 extern volatile uint64_t native_ram_block_reads, native_ram_block_writes, native_ram_block_failures, native_ram_block_resident_bytes;
@@ -1225,10 +1228,16 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                  &native_legacy_video_base ? (unsigned long long)native_legacy_video_base : 0ULL);
         s.reply.writeStr(buf);
     } else if (strEq(raw, "keyevents.state")) {
-        snprintf(buf,sizeof(buf),"[usb] KEYEVENTS: provider=official42ff83e-event-only stage=%u status=%d subscriptions=%u general=%u last_interest_status=%d refused_opens=%u keys=unavailable state_queries=unavailable SEP=unavailable\r\n",
+        snprintf(buf,sizeof(buf),"[usb] KEYEVENTS: provider=official42ff83e-notify-volatile-state stage=%u status=%d subscriptions=%u general=%u last_interest_status=%d refused_opens=%u keys=unavailable state_queries=blank-volatile-only SEP=unavailable\r\n",
                  &nio_keyevents_stage?nio_keyevents_stage:0u,&nio_keyevents_status?nio_keyevents_status:-1,
                  nio_keyevents_interests,nio_keyevents_general_interests,nio_keyevents_interest_status,nio_keyevents_refused_opens);
         s.reply.writeStr(buf);
+        snprintf(buf,sizeof(buf),"[usb] VOLATILESTATE: opens=%u calls=%u queries=%u refused=%u last_selector=%u last_status=%d environment_status=%d keys=unavailable SEP=unavailable sample=racy\r\n",
+                 nio_state_opens,nio_state_calls,nio_state_queries,nio_state_refusals,nio_state_last_selector,nio_state_last_status,nio_state_environment_status);
+        s.reply.writeStr(buf);
+        for(unsigned i=0;i<128;++i)if(nio_state_selector_calls[i]){
+            snprintf(buf,sizeof(buf),"[usb] STATECALL: selector=%u calls=%u\r\n",i,nio_state_selector_calls[i]);s.reply.writeStr(buf);
+        }
     } else if (strEq(raw, "ioclient.state")) {
         s.reply.writeStr("[usb] IOCLIENT: provider=real-xnu8796-call-lifecycle fixed32x24 historical-ordered-by-ticket\r\n");
         s.reply.writeStr("[usb] IOCMAP: 1=external-enter 2=external-return 3=connect-release 4=last-release-before-free\r\n");
@@ -1249,6 +1258,9 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         snprintf(buf,sizeof(buf),"[usb] CONSOLE: abi=%x gate=%u x=%u y=%u bytes=%u lines=%u scrolls=%u busy_drops=%u handoffs=%u rows=%u source=actual-cons_ops-putc sample=racy\r\n",
                  nio_console_state[0],nio_console_state[1],nio_console_state[2],nio_console_state[3],
                  nio_console_state[4],nio_console_state[5],nio_console_state[6],nio_console_state[7],nio_console_state[8],nio_console_state[9]);
+        s.reply.writeStr(buf);
+        snprintf(buf,sizeof(buf),"[usb] CONSOLEFLOW: disabled_batches=%u allowed_text_batches=%u last_original_disabled=%u source=real8796-cnputs\r\n",
+                 nio_console_state[10],nio_console_state[11],nio_console_state[12]);
         s.reply.writeStr(buf);
     } else if (strEq(raw, "diag")) {
         snprintf(buf, sizeof(buf),

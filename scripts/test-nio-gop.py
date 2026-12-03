@@ -33,42 +33,86 @@ def keyevents_controls(text, compiler, target, flags, zig):
     actual='\n'.join(line for line in text.splitlines() if not line.startswith('#include'))
     prefix=r'''#include <stdint.h>
 #include <stddef.h>
-alignas(16) static unsigned char allocation[512];
-void *operator new(size_t){return allocation;}
+extern "C" void *memcpy(void*d,const void*s,size_t n){for(size_t i=0;i<n;++i)((volatile uint8_t*)d)[i]=((const uint8_t*)s)[i];return d;}
+alignas(16) static unsigned char allocation[8192];static size_t allocated;
+void *operator new(size_t n){void*p=allocation+allocated;allocated+=(n+15)&~size_t(15);return p;}
 using UInt32=uint32_t;using task_t=void*;using IOReturn=int;
-constexpr int kIOReturnSuccess=0,kIOReturnUnsupported=-7,kIOReturnNoMemory=-8;
-struct OSDictionary{};struct IOUserClient{};struct IONotifier{};
+constexpr int kIOReturnSuccess=0,kIOReturnUnsupported=-7,kIOReturnNoMemory=-8,kIOReturnBadArgument=-9,
+ kIOReturnNotReady=-10,kIOReturnNotFound=-11,kIOReturnNoSpace=-12,kIOReturnIOError=-13,kIOReturnError=-14;
+struct OSDictionary{};struct IOUserClient;struct IONotifier{};struct OSObject{};struct IOExternalMethodDispatch{};
 template<class T>using OSPtr=T*;
-static unsigned registered,stops,props,failProperty,interests,refused,published;
+static unsigned registered,stops,props,failProperty,interests,published,stateOpens,stateCalls,refused,queries,releases,detaches;
+static unsigned clientMode;static int environment=1;
 static bool baseOK=true,interestOK=true;static int interestStatus=99;
-static void nio_keyevents_event(unsigned s,unsigned g,int r){if(s==2)++published;if(s==3)++refused;if(s==4){++interests;interestStatus=r;if(!g)interestStatus=98;}}
+extern "C" int nio_volatile_no_passcode_environment(){return environment;}
+extern "C" void nio_volatile_state_event(unsigned selector,int status,unsigned query){if(selector==0xffffffffu){++stateOpens;return;}++stateCalls;if(status)++refused;else if(query)++queries;}
+extern "C" void nio_keyevents_event(unsigned s,unsigned g,int r){if(s==2)++published;if(s==4){++interests;interestStatus=r;if(!g)interestStatus=98;}}
 struct OSSymbol{bool isEqualTo(const char*)const{return true;}};
 using IOServiceInterestHandler=void*;
 struct IOService{
- virtual bool start(IOService*){return baseOK;}
+ virtual bool start(IOService*){return baseOK && clientMode!=3;}
  void stop(IOService*){++stops;}
  void setName(const char*){}
  bool setProperty(const char*,bool){return ++props!=failProperty;}
  void registerService(){++registered;}
+ bool attach(IOService*){return clientMode!=2;}void detach(IOService*){++detaches;}
+ void release(){++releases;}void terminate(){}
  virtual IOReturn newUserClient(task_t,void*,UInt32,OSDictionary*,IOUserClient**){return 0;}
  virtual IOReturn newUserClient(task_t,void*,UInt32,IOUserClient**){return 0;}
  virtual OSPtr<IONotifier> registerInterest(const OSSymbol*,IOServiceInterestHandler,void*,void*){static IONotifier n;return interestOK?&n:nullptr;}
 };
+struct IOMemoryDescriptor{uint8_t bytes[164];size_t capacity=160;bool shortWrite=false;size_t getLength(){return capacity;}size_t writeBytes(size_t off,const void*p,size_t n){if(shortWrite)return n-1;memcpy(bytes+off,p,n);return n;}};
+struct IOExternalMethodArguments{const uint64_t*scalarInput=nullptr;unsigned scalarInputCount=0;const void*structureInput=nullptr;unsigned structureInputSize=0;IOMemoryDescriptor*structureInputDescriptor=nullptr;uint64_t*scalarOutput=nullptr;unsigned scalarOutputCount=0;void*structureOutput=nullptr;unsigned structureOutputSize=0;IOMemoryDescriptor*structureOutputDescriptor=nullptr;unsigned structureOutputDescriptorSize=0;};
+struct IOUserClient:IOService{bool initWithTask(task_t,void*,UInt32,OSDictionary*){return clientMode!=1;}virtual IOReturn clientClose(){return 0;}virtual IOReturn externalMethod(uint32_t,IOExternalMethodArguments*,IOExternalMethodDispatch*,OSObject*,void*){return kIOReturnUnsupported;}};
 #define OSDeclareDefaultStructors(n)
 #define OSDefineMetaClassAndStructors(n,b)
 '''
     suffix=r'''
+static bool derState(const uint8_t*p,unsigned n){
+ const char*keys[]={"ss","sls","sb","sfa","sgs","sas","sgpe","srcd","sms","bh"};
+ if(n<2 || p[0]!=0x31 || p[1]!=n-2)return false;unsigned at=2;
+ for(unsigned k=0;k<10;++k){unsigned len=0;while(keys[k][len])++len;
+  if(at+len+7>n || p[at++]!=0x30 || p[at++]!=len+5 || p[at++]!=0x0c || p[at++]!=len)return false;
+  for(unsigned i=0;i<len;++i)if(p[at++]!=(uint8_t)keys[k][i])return false;
+  if(p[at++]!=2 || p[at++]!=1 || p[at++]!=(k==0?4:k==1?3:0))return false;
+ }return at==n;
+}
 static int controls(){
  AppleKeyStore s;IOService provider;IOUserClient*out=(IOUserClient*)1;
- if(s.newUserClient(nullptr,nullptr,0,&out)!=kIOReturnUnsupported || out || refused!=1)return 1;
- out=(IOUserClient*)1;if(s.newUserClient(nullptr,nullptr,0,nullptr,&out)!=kIOReturnUnsupported || out || refused!=2)return 2;
- if(s.newUserClient(nullptr,nullptr,0,(IOUserClient**)nullptr)!=kIOReturnUnsupported)return 3;
- if(s.newUserClient(nullptr,nullptr,0,nullptr,(IOUserClient**)nullptr)!=kIOReturnUnsupported)return 4;
- baseOK=false;if(s.start(&provider) || registered || published)return 5;baseOK=true;
- for(unsigned i=1;i<=4;++i){props=registered=stops=published=0;failProperty=i;if(s.start(&provider) || registered || stops!=1 || published)return 6;}
- props=registered=stops=published=failProperty=0;if(!s.start(&provider) || registered!=1 || published!=1)return 7;
- OSSymbol symbol;interestOK=true;if(!s.registerInterest(&symbol,nullptr,nullptr,nullptr) || interests!=1 || interestStatus)return 8;
- interestOK=false;if(s.registerInterest(&symbol,nullptr,nullptr,nullptr) || interests!=2 || interestStatus!=kIOReturnNoMemory)return 9;
+ if(s.newUserClient(nullptr,nullptr,0,&out)!=kIOReturnNotReady || out || stateOpens)return 1;
+ environment=0;out=(IOUserClient*)1;if(s.newUserClient(nullptr,nullptr,1,&out)!=kIOReturnNotReady || out)return 2;
+ if(s.newUserClient(nullptr,nullptr,0,(IOUserClient**)nullptr)!=kIOReturnBadArgument)return 3;
+ for(clientMode=1;clientMode<4;++clientMode){releases=detaches=0;out=(IOUserClient*)1;if(s.newUserClient(nullptr,nullptr,0,&out)!=kIOReturnError || out || releases!=1 || detaches!=(clientMode==3?1u:0u))return 4;}clientMode=0;
+ if(s.newUserClient(nullptr,nullptr,0,nullptr,&out) || !out || stateOpens!=1)return 5;
+ NioVolatileStateClient c;IOExternalMethodArguments a;
+ if(c.externalMethod(0,nullptr,nullptr,nullptr,nullptr)!=kIOReturnBadArgument)return 6;
+ environment=1;if(c.externalMethod(0,&a,nullptr,nullptr,nullptr)!=kIOReturnNotReady)return 7;environment=0;
+ if(c.externalMethod(0,&a,nullptr,nullptr,nullptr))return 8;
+ uint64_t in=0,value=99;a.scalarOutput=&value;a.scalarOutputCount=1;
+ if(c.externalMethod(14,&a,nullptr,nullptr,nullptr) || value || a.scalarOutputCount!=1)return 9;
+ a.scalarInput=&in;a.scalarInputCount=1;value=99;
+ if(c.externalMethod(7,&a,nullptr,nullptr,nullptr) || value!=4)return 10;
+ in=1;if(c.externalMethod(7,&a,nullptr,nullptr,nullptr)!=kIOReturnNotFound)return 11;in=0;
+ a.scalarOutputCount=0;uint8_t buf[164];for(auto&v:buf)v=0x55;a.structureOutput=buf+2;a.structureOutputSize=160;
+ if(c.externalMethod(17,&a,nullptr,nullptr,nullptr) || !derState(buf+2,a.structureOutputSize) || buf[0]!=0x55 || buf[1]!=0x55 || buf[162]!=0x55 || buf[163]!=0x55)return 12;
+ for(auto&v:buf)v=0x55;a.structureOutputSize=1;
+ if(c.externalMethod(35,&a,nullptr,nullptr,nullptr)!=kIOReturnNoSpace)return 13;
+ for(auto v:buf)if(v!=0x55)return 14;
+ a.structureOutput=nullptr;a.structureOutputSize=0;IOMemoryDescriptor md;a.structureOutputDescriptor=&md;
+ if(c.externalMethod(35,&a,nullptr,nullptr,nullptr) || !derState(md.bytes,a.structureOutputDescriptorSize))return 15;
+ md.shortWrite=true;if(c.externalMethod(35,&a,nullptr,nullptr,nullptr)!=kIOReturnIOError)return 16;md.shortWrite=false;
+ md.capacity=1;if(c.externalMethod(17,&a,nullptr,nullptr,nullptr)!=kIOReturnNoSpace)return 17;
+ a.structureOutputDescriptor=nullptr;a.scalarInputCount=0;
+ for(unsigned selector=0;selector<128;++selector){if(selector==0 || selector==7 || selector==14 || selector==17 || selector==35)continue;if(c.externalMethod(selector,&a,nullptr,nullptr,nullptr)!=kIOReturnUnsupported)return 18;}
+ a.scalarInputCount=1;a.scalarInput=nullptr;if(c.externalMethod(7,&a,nullptr,nullptr,nullptr)!=kIOReturnBadArgument)return 19;
+ a.scalarInput=&in;a.structureInputSize=1;if(c.externalMethod(17,&a,nullptr,nullptr,nullptr)!=kIOReturnBadArgument)return 20;
+ a.structureInputSize=0;a.structureInputDescriptor=&md;if(c.externalMethod(17,&a,nullptr,nullptr,nullptr)!=kIOReturnBadArgument)return 21;
+ baseOK=false;if(s.start(&provider) || registered || published)return 22;baseOK=true;
+ for(unsigned i=1;i<=4;++i){props=registered=stops=published=0;failProperty=i;if(s.start(&provider) || registered || stops!=1 || published)return 23;}
+ props=registered=stops=published=failProperty=0;if(!s.start(&provider) || registered!=1 || published!=1)return 24;
+ OSSymbol symbol;interestOK=true;if(!s.registerInterest(&symbol,nullptr,nullptr,nullptr) || interests!=1 || interestStatus)return 25;
+ interestOK=false;if(s.registerInterest(&symbol,nullptr,nullptr,nullptr) || interests!=2 || interestStatus!=kIOReturnNoMemory)return 26;
+ if(c.clientClose())return 27;
  return 0;
 }
 '''
@@ -87,9 +131,58 @@ static int controls(){
             cpp.write_text(source+'\nextern "C" int keyevents_test(){return controls();}\n')
             dll=p/'keyevents.dylib';sdk=run(['xcrun','--sdk','macosx','--show-sdk-path']).strip()
             run(['xcrun','--sdk','macosx','clang++','-isysroot',sdk,*flags,'-dynamiclib',cpp,'-o',dll]);lib=ctypes.CDLL(str(dll));rc=lib.keyevents_test()
-        if rc:raise AssertionError('Actual notification-only lifecycle control failed: '+str(rc))
-    return {'actual_source_ARM64_and_host':True,'controls':9,'real_interest_passthrough':True,
-            'all_key_state_clients_removed':True,'runtime_verified':False}
+        if rc:raise AssertionError('Actual bounded-state/notification control failed: '+str(rc))
+    return {'actual_source_ARM64_and_host':True,'controls':27,'real_interest_passthrough':True,
+            'original20F66_no_passcode_DER':True,'all_key_mutations_unsupported':True,'runtime_verified':False}
+
+
+def volatile_environment_controls(compiler,target,flags,zig):
+    text=(DEVICE/'package/NioKeyStoreProbe.cpp').read_text().split('#else',1)[0]
+    lo=text.index('int nio_volatile_no_passcode_environment(void) {')
+    body=text[lo:text.index('void nio_volatile_state_event',lo)]
+    prefix=r'''#include <stdint.h>
+#include <stddef.h>
+static int memcmp(const void*a,const void*b,size_t n){for(size_t i=0;i<n;++i)if(((const uint8_t*)a)[i]!=((const uint8_t*)b)[i])return 1;return 0;}
+static unsigned mode,lookups,contexts,puts;static int faultIndex=1;
+volatile uint32_t native_ram_block_ready=1,native_ram_block_sparse=1,native_ram_volatile_only=1;
+volatile int nio_state_environment_status=-1;
+constexpr int ENOENT=2,kIOReturnNotReady=-10,kIOReturnNoMemory=-8,kIOReturnNotPermitted=-15;
+using vfs_context_t=void*;using vnode_t=void*;
+static void*vfs_context_create(void*){if(mode==11)return nullptr;++contexts;return (void*)1;}
+static void vfs_context_rele(void*){--contexts;}
+static int vnode_lookup(const char*,int,void**vp,void*){++lookups;*vp=nullptr;if(lookups==(unsigned)faultIndex){if(mode==12){*vp=(void*)2;return 0;}if(mode==13)return 13;if(mode==14)return 5;}return ENOENT;}
+static void vnode_put(void*){++puts;}
+static int nio_data_snapshot(uint64_t*r,unsigned n){if(n!=16)return 1;const uint8_t hash[32]={0xc0,0x6e,0x16,0xf2,0x3b,0xe5,0x54,0x0f,0x8a,0xa6,0xd2,0xd0,0xe0,0xac,0xe8,0xb9,0x76,0xae,0x59,0x97,0x81,0x44,0x91,0x36,0xd2,0xe1,0xe2,0x91,0xce,0x04,0x91,0x10};for(unsigned i=0;i<n;++i)r[i]=0;r[0]=1;r[1]=4;r[4]=0x1000002;r[6]=0x80000000ULL;for(unsigned i=0;i<32;++i)((uint8_t*)(r+8))[i]=hash[i];if(mode==1)return 1;if(mode==2)r[0]=2;if(mode==3)r[1]=3;if(mode==4)r[2]=5;if(mode==5)r[3]=1;if(mode==6)r[4]=0xffffffffULL;if(mode==7)r[5]=0x1000;if(mode==8)r[6]-=4096;if(mode==9)r[8]^=1;if(mode==10)native_ram_volatile_only=0;return 0;}
+'''
+    suffix=r'''
+static int controls(){
+ for(mode=0;mode<=14;++mode){lookups=contexts=puts=0;native_ram_block_ready=native_ram_block_sparse=native_ram_volatile_only=1;
+  int rc=nio_volatile_no_passcode_environment();if(contexts)return 1;
+  if(!mode && (rc || lookups!=3 || nio_state_environment_status))return 2;
+  if(mode && !rc)return 3;
+  if(mode>0 && mode<=11 && lookups)return 4;
+  if(mode==12 && (rc!=kIOReturnNotPermitted || puts!=1))return 5;
+  if(mode==13 && rc!=13)return 6;if(mode==14 && rc!=5)return 7;
+ }
+ mode=0;native_ram_volatile_only=1;
+ native_ram_block_ready=0;lookups=0;if(!nio_volatile_no_passcode_environment() || lookups)return 8;native_ram_block_ready=1;
+ native_ram_block_sparse=0;lookups=0;if(!nio_volatile_no_passcode_environment() || lookups)return 9;native_ram_block_sparse=1;
+ for(faultIndex=1;faultIndex<=3;++faultIndex){mode=0;lookups=0;if(nio_volatile_no_passcode_environment())return 10;mode=12;lookups=puts=0;if(nio_volatile_no_passcode_environment()!=kIOReturnNotPermitted || puts!=1)return 11;}
+ return 0;
+}
+'''
+    source=prefix+body+suffix
+    with tempfile.TemporaryDirectory() as td:
+        p=Path(td);cpp=p/'volatile-environment.cpp';obj=p/'environment.o';cpp.write_text(source+'\n__attribute__((used)) int test(){return controls();}\n')
+        run([*compiler,*target,*flags,'-c',cpp,'-o',obj])
+        if obj.read_bytes()[:8]!=bytes.fromhex('cffaedfe0c000001'):raise AssertionError('Volatile environment notARM64')
+        if zig:
+            cpp.write_text(source+'\nextern "C" __declspec(dllexport) int test(){return controls();}\n');dll=p/'environment.dll'
+            run([*compiler,'-target','x86_64-windows-gnu',*flags,'-c',cpp,'-o',obj]);run([str(zig),'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),obj]);lib=ctypes.CDLL(str(dll));rc=lib.test();ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+        else:
+            cpp.write_text(source+'\nextern "C" int test(){return controls();}\n');dll=p/'environment.dylib';sdk=run(['xcrun','--sdk','macosx','--show-sdk-path']).strip();run(['xcrun','--sdk','macosx','clang++','-isysroot',sdk,*flags,'-dynamiclib',cpp,'-o',dll]);rc=ctypes.CDLL(str(dll)).test()
+        if rc:raise AssertionError('Actual volatile environment control:'+str(rc))
+    return {'actual_ARM64_and_host':True,'mount_seed_and_vnode_modes':20,'no_absence_cache':True,'errors_preserved':True,'runtime_verified':False}
 
 
 def hid_load_controls(compiler,target,flags,zig):
@@ -166,6 +259,40 @@ static int controls(){
     return {'actual_ARM64_and_host':True,'controls':7,'nonblocking_writer_drain_before_scanout':True,'runtime_verified':False}
 
 
+def console_flow_controls(compiler,target,flags,zig):
+    patch=(DEVICE/'patches/xnu-8796/zzz-boot-progress.patch').read_text()
+    lo=patch.index('@@ -271,7 +273,16 @@ _cnputs')
+    hi=patch.index('diff --git ',lo)
+    block='\n'.join(line[1:] for line in patch[lo:hi].splitlines()[1:] if line.startswith((' ','+')))
+    source='''#include <stdint.h>
+static int disableConsoleOutput;volatile uint32_t nio_console_state[16];static unsigned calls;
+static void assert(bool){}
+static void _cnputc(char,bool){++calls;}
+static void output(char*c,int size,bool poll)
+'''+block+'''assert(c!=nullptr);while(size-- >0)_cnputc(*c++,poll);}
+static int controls(){
+ char bytes[3]={'a','b','c'};
+ nio_console_state[0]=0x4e434f31;disableConsoleOutput=1;
+ output(bytes,3,false);if(calls!=3 || nio_console_state[10]!=1 || nio_console_state[11]!=1 || nio_console_state[12]!=1)return 1;
+ for(unsigned gate=1;gate<4;++gate){calls=0;nio_console_state[1]=gate;output(bytes,3,false);if(calls!=(gate<2?3u:0u))return 2;}
+ calls=0;nio_console_state[0]=0;nio_console_state[1]=0;output(bytes,3,false);if(calls)return 3;
+ disableConsoleOutput=0;calls=0;output(bytes,3,false);if(calls!=3 || nio_console_state[12])return 4;
+ return 0;}
+'''
+    # The compiled feature-off path must preserve original disabled-console behavior.
+    with tempfile.TemporaryDirectory() as td:
+        p=Path(td);cpp=p/'flow.cpp';obj=p/'flow.o';cpp.write_text(source+'\n__attribute__((used)) int test(){return controls();}\n')
+        run([*compiler,*target,*flags,'-DXNU_NIO_VOLATILE_DATA=1','-c',cpp,'-o',obj])
+        if obj.read_bytes()[:8]!=bytes.fromhex('cffaedfe0c000001'):raise AssertionError('Console flow notARM64')
+        if zig:
+            cpp.write_text(source+'\nextern "C" __declspec(dllexport) int test(){return controls();}\n');dll=p/'flow.dll'
+            run([*compiler,'-target','x86_64-windows-gnu',*flags,'-DXNU_NIO_VOLATILE_DATA=1','-c',cpp,'-o',obj]);run([str(zig),'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),obj]);lib=ctypes.CDLL(str(dll));rc=lib.test();ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+        else:
+            cpp.write_text(source+'\nextern "C" int test(){return controls();}\n');dll=p/'flow.dylib';sdk=run(['xcrun','--sdk','macosx','--show-sdk-path']).strip();run(['xcrun','--sdk','macosx','clang++','-isysroot',sdk,*flags,'-DXNU_NIO_VOLATILE_DATA=1','-dynamiclib',cpp,'-o',dll]);rc=ctypes.CDLL(str(dll)).test()
+        if rc:raise AssertionError('Original cnputs flow control failed:'+str(rc))
+    return {'actual8796_cnputs_ARM64_host':True,'disabled_text_only_gate_controls':4,'UI_handoff_and_unrelated_paths_preserved':True,'runtime_verified':False}
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--source',type=Path,required=True)
@@ -179,8 +306,10 @@ def main():
     adapted=b.adapt(sources['NativeLegacyDisplay.cpp'])
     keyevents_original=b.read_keyevents_source(args.keyevents_source)
     keyevents=b.adapt_keyevents(keyevents_original)
-    if any(token in keyevents for token in ('encode_state','kUnlockedSinceBoot','kSystemHandle','AppleKeyStoreUserClient','kSelLockState')):
-        raise AssertionError('Notification service must compile no key/state-query client')
+    if any(token in keyevents for token in ('case 4:','case 5:','case 9:','case 12:','case 13:','case 26:','case 27:','case 55:','case 101:','case 102:','class AppleKeyStoreUserClient')):
+        raise AssertionError('Unmeasured key/bag/assertion mutation must not be compiled')
+    if 'nio_volatile_no_passcode_environment()' not in keyevents or 'native_aks_encode_state(der,sizeof(der),3u)' not in keyevents:
+        raise AssertionError('Verified empty volatile environment must gate original no-passcode state')
     if 'IOService::registerInterest(kind,handler,target,ref)' not in keyevents:
         raise AssertionError('Real inherited interest registration missing')
     refused=[]
@@ -249,9 +378,11 @@ def main():
     if not args.zig:
         compiler=['xcrun','--sdk','iphoneos','clang++']
         target += ['-isysroot',run(['xcrun','--sdk','iphoneos','--show-sdk-path']).strip()]
+    console_flow_report=console_flow_controls(compiler,target,flags,args.zig)
     console_report=console_gate_controls(compiler,target,flags,args.zig)
     hid_report=hid_load_controls(compiler,target,flags,args.zig)
     keyevent_report=keyevents_controls(keyevents,compiler,target,flags,args.zig)
+    environment_report=volatile_environment_controls(compiler,target,flags,args.zig)
     header=b.abi_header()
     begin=header.index(' void installBootDimensions(')
     end=header.index('\n void free() override;',begin)
@@ -356,8 +487,8 @@ static int controls(){
     print(json.dumps({'fixed_official_source':b.SOURCE,'fixed_git_blobs':len(sources),
                       'measured338_and1660':bool(args.donor),'actual_generated_queue_and_pixel_ARM64':True,
                       'host_queue_geometry_pixels_controls':15,'frame_info_ABI_controls':9,
-                      'keyevent_notification_controls':keyevent_report,'HID_load_controls':hid_report,
-                      'console_handoff_controls':console_report,
+                      'volatile_state_and_notification_controls':keyevent_report,'volatile_environment_controls':environment_report,'HID_load_controls':hid_report,
+                      'console_handoff_controls':console_report,'actual_cnputs_flow_controls':console_flow_report,
                       'actual_R90_low32_vptr_corruption_reproduced':True,
                       'source_and_donor_refusals':refused,
                       'foreign_DPU_execution_removed':True,'original_start_completion_preserved':True,

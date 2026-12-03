@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #if defined(NIO_KEYEVENTS_NOTIFY_ONLY) && NIO_KEYEVENTS_NOTIFY_ONLY
-// 20F66 volatile-Data event transport. No key client or security-state answers.
+// 20F66 notifications and measured blank-volatile-Data state only; no key operations.
 #include <IOKit/IOService.h>
 #include <IOKit/IODeviceTreeSupport.h>
 #include <IOKit/IOLib.h>
@@ -8,6 +8,8 @@
 #include <libkern/c++/OSSymbol.h>
 #include <libkern/c++/OSKext.h>
 #include <mach/kmod.h>
+#include <sys/vnode.h>
+#include <sys/errno.h>
 extern "C" kmod_info_t g_kernel_kmod_info;
 extern "C" void nio_keyevents_static_init(void) __asm__("__GLOBAL__sub_I_NativeKeyStoreEvents.cpp");
 extern "C" IOService *native_keyevents_allocate(void);
@@ -17,6 +19,40 @@ volatile uint32_t nio_keyevents_refused_opens;
 volatile int nio_keyevents_status = -1;
 volatile int nio_keyevents_interest_status = -1;
 volatile uint64_t nio_keyevents_service;
+volatile uint32_t nio_state_opens, nio_state_calls, nio_state_queries, nio_state_refusals;
+volatile uint32_t nio_state_last_selector;
+volatile uint32_t nio_state_selector_calls[128];
+volatile int nio_state_last_status = -1, nio_state_environment_status = -1;
+extern int nio_data_snapshot(uint64_t *,unsigned);
+extern volatile uint32_t native_ram_block_ready,native_ram_block_sparse,native_ram_volatile_only;
+int nio_volatile_no_passcode_environment(void) {
+    // Only this measured blank volatile seed. A real/persistent keybag is never
+    // answered as unlocked, and no secret/unwrap/unlock operation is implemented.
+    uint64_t row[16]={};
+    static const uint8_t logical_seed[32]={0xc0,0x6e,0x16,0xf2,0x3b,0xe5,0x54,0x0f,0x8a,0xa6,0xd2,0xd0,0xe0,0xac,0xe8,0xb9,0x76,0xae,0x59,0x97,0x81,0x44,0x91,0x36,0xd2,0xe1,0xe2,0x91,0xce,0x04,0x91,0x10};
+    if(nio_data_snapshot(row,16) || row[0]!=1 || row[1]!=4 || row[2] || row[3] || row[4]>=0xffffffffULL || row[5] || row[6]!=0x80000000ULL ||
+       memcmp(row+8,logical_seed,32) || !native_ram_block_ready || !native_ram_block_sparse || !native_ram_volatile_only)
+        return nio_state_environment_status=kIOReturnNotReady;
+    // Recheck actual bag paths on every request; writes by system processes
+    // must never leave a cached "no password" answer after a bag appears.
+    vfs_context_t ctx=vfs_context_create(nullptr);if(!ctx)return nio_state_environment_status=kIOReturnNoMemory;
+    const char*paths[]={"/private/var/keybags/systembag.kb","/private/var/keybags/systembag.kb.bak","/private/var/keybags/userbag.kb"};
+    int status=0;
+    for(unsigned i=0;i<sizeof(paths)/sizeof(paths[0]);++i){
+        vnode_t vp=nullptr;int rc=vnode_lookup(paths[i],0,&vp,ctx);if(vp)vnode_put(vp);
+        if(rc!=ENOENT){status=rc?rc:kIOReturnNotPermitted;break;}
+    }
+    vfs_context_rele(ctx);nio_state_environment_status=status;
+    return status;
+}
+void nio_volatile_state_event(unsigned selector,int status,unsigned query) {
+    if(selector==0xffffffffu){__atomic_add_fetch(&nio_state_opens,1u,__ATOMIC_RELAXED);return;}
+    nio_state_last_selector=selector;nio_state_last_status=status;
+    if(selector<128)__atomic_add_fetch(&nio_state_selector_calls[selector],1u,__ATOMIC_RELAXED);
+    __atomic_add_fetch(&nio_state_calls,1u,__ATOMIC_RELAXED);
+    if(!status && query)__atomic_add_fetch(&nio_state_queries,1u,__ATOMIC_RELAXED);
+    if(status)__atomic_add_fetch(&nio_state_refusals,1u,__ATOMIC_RELAXED);
+}
 // Load only the same20F66 original families. A loaded family is not a device.
 volatile uint32_t nio_hid_stage;
 volatile int nio_hid_family_status = -1, nio_hid_event_status = -1;

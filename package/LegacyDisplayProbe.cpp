@@ -100,6 +100,7 @@ volatile uint64_t native_legacy_prepare_wait_us;
 // Local RAM console ABI1. Writable board DATA, never pixel-backed cursor state.
 // [0]magic [1]gate(0=text,1=writer,2=drain-request,3=graphics)
 // [2,3]cursor [4]bytes [5]lines [6]scrolls [7]busy-drops [8]handoffs [9]rows.
+// [10]originally-disabled batches [11]allowed text batches [12]last disable flag.
 // The local putc renderer is installed only by the SHA-verified RAM packer.
 volatile uint32_t nio_console_state[16] = {0x4e434f31u};
 static bool nio_console_claim_scanout(void) {

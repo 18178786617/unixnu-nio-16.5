@@ -238,6 +238,24 @@ index e5b23f2..8334edc 100644
  	bool in_debugger = (kernel_debugger_entry_count > 0);
  	const uint32_t idx = get_cons_ops_index();
  
+@@ -271,7 +273,16 @@ _cnputs(char *c, int size, bool poll)
+ {
+ 	extern int disableConsoleOutput;
++	int nio_text_console = 0;
++#if defined(XNU_NIO_VOLATILE_DATA) && XNU_NIO_VOLATILE_DATA
++	extern volatile uint32_t nio_console_state[16];
++	nio_console_state[12] = disableConsoleOutput != 0;
++	nio_text_console = nio_console_state[0] == 0x4e434f31u &&
++	    __atomic_load_n(&nio_console_state[1], __ATOMIC_ACQUIRE) < 2u;
++	if (disableConsoleOutput) __atomic_fetch_add(&nio_console_state[10], 1u, __ATOMIC_RELAXED);
++	if (disableConsoleOutput && nio_text_console) __atomic_fetch_add(&nio_console_state[11], 1u, __ATOMIC_RELAXED);
++#endif
+ 
+-	if (disableConsoleOutput) {
++	if (disableConsoleOutput && !nio_text_console) {
+ 		return;
+ 	}
+ 
 diff --git a/osfmk/console/video_console.c b/osfmk/console/video_console.c
 index 384118e..a396efd 100644
 --- a/osfmk/console/video_console.c

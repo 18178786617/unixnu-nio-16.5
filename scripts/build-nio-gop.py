@@ -181,8 +181,64 @@ def read_keyevents_source(path):
 
 
 def adapt_keyevents(text):
-    """Retain the official event-only service; compile out unavailable key state."""
+    """Official notification service plus bounded state for verified blank volatile Data."""
     need(hashlib.sha256(text.encode()).hexdigest() == KEYEVENTS_SHA, 'unknown key-events adaptation input')
+    # DER shape/keys come from the measured20F66 original consumer. Values are
+    # meaningful only after the board proves its pinned blank volatile mount.
+    der = text[text.index('struct DerWriter {'):text.index('class AppleKeyStoreUserClient final')]
+    der = der.replace('kStateFlags', '4u')
+    client = r'''
+class NioVolatileStateClient final : public IOUserClient {
+ OSDeclareDefaultStructors(NioVolatileStateClient)
+public:
+ IOReturn clientClose() override {terminate();return kIOReturnSuccess;}
+ IOReturn externalMethod(uint32_t selector,IOExternalMethodArguments*a,IOExternalMethodDispatch*,OSObject*,void*) override {
+  IOReturn rc=kIOReturnUnsupported;unsigned query=0;
+  if(!a)rc=kIOReturnBadArgument;
+  else if(nio_volatile_no_passcode_environment())rc=kIOReturnNotReady;
+  else if(a->scalarInputCount && !a->scalarInput)rc=kIOReturnBadArgument;
+  else if(a->structureInputSize || a->structureInputDescriptor)rc=kIOReturnBadArgument;
+  else switch(selector){
+   case 0: // Measured original open handshake: zero inputs/outputs, no bag mutation.
+    rc=!a->scalarInputCount && !a->scalarOutputCount && !a->structureOutputSize && !a->structureOutputDescriptor ? kIOReturnSuccess:kIOReturnBadArgument;break;
+   case 14: // Original get-system handle. Handle0 is this volatile stateless environment.
+    if(a->scalarInputCount || a->scalarOutputCount!=1 || !a->scalarOutput || a->structureOutputSize || a->structureOutputDescriptor)rc=kIOReturnBadArgument;
+    else{a->scalarOutput[0]=0;a->scalarOutputCount=1;query=1;rc=0;}break;
+   case 7: // Original reads bit2: unlocked-since-boot, since no password/keybag exists.
+    if(a->scalarInputCount!=1 || a->scalarOutputCount!=1 || !a->scalarOutput || a->structureOutputSize || a->structureOutputDescriptor)rc=kIOReturnBadArgument;
+    else if(a->scalarInput[0]!=0)rc=kIOReturnNotFound;
+    else{a->scalarOutput[0]=4;a->scalarOutputCount=1;query=1;rc=0;}break;
+   case 17: case 35: {
+    if(a->scalarInputCount!=1 || a->scalarOutputCount) {rc=kIOReturnBadArgument;break;}
+    if(a->scalarInput[0]!=0){rc=kIOReturnNotFound;break;}
+    uint8_t der[160];size_t n=native_aks_encode_state(der,sizeof(der),3u); // Actual MKB no-passcode enum.
+    if(!n){rc=kIOReturnNoSpace;break;}
+    if(a->structureOutputDescriptor){
+     if(a->structureOutput || n>a->structureOutputDescriptor->getLength()){rc=kIOReturnNoSpace;break;}
+     if(a->structureOutputDescriptor->writeBytes(0,der,n)!=n){rc=kIOReturnIOError;break;}
+     a->structureOutputDescriptorSize=n;
+    }else{
+     if(!a->structureOutput || n>a->structureOutputSize){rc=kIOReturnNoSpace;break;}
+     memcpy(a->structureOutput,der,n);a->structureOutputSize=n;
+    }
+    query=1;rc=0;break;
+   }
+   default:break; // Create/unlock/change/wrap/assertion selectors remain unsupported.
+  }
+  nio_volatile_state_event(selector,rc,query);return rc;
+ }
+};
+OSDefineMetaClassAndStructors(NioVolatileStateClient,IOUserClient)
+static IOReturn nio_open_volatile_state(IOService*service,task_t task,void*security,UInt32 type,OSDictionary*p,IOUserClient**out){
+ if(!out)return kIOReturnBadArgument;*out=nullptr;
+ if(type || nio_volatile_no_passcode_environment())return kIOReturnNotReady;
+ NioVolatileStateClient*c=new NioVolatileStateClient;if(!c)return kIOReturnNoMemory;
+ if(!c->initWithTask(task,security,type,p)){c->release();return kIOReturnError;}
+ if(!c->attach(service)){c->release();return kIOReturnError;}
+ if(!c->start(service)){c->detach(service);c->release();return kIOReturnError;}
+ *out=c;nio_volatile_state_event(0xffffffffu,0,0);return 0;
+}
+'''
     begin = text.index('class AppleKeyStore final : public IOService {')
     end = text.index('OSDefineMetaClassAndStructors(AppleKeyStore, IOService)', begin)
     service = text[begin:end]
@@ -190,22 +246,25 @@ def adapt_keyevents(text):
     service = once(service, '        setName("Native keystore state service");',
         '        setName("NIO volatile key-event notification service");')
     service = once(service, '        registerService();\n        return true;',
-        '        if(!setProperty("StateQueriesAvailable",false) || !setProperty("SEPAvailable",false)) {\n'
+        '        if(!setProperty("StateQueriesAvailable",true) || !setProperty("SEPAvailable",false)) {\n'
         '            IOService::stop(provider);return false;\n        }\n'
         '        registerService();\n        nio_keyevents_event(2,0,0);return true;')
     service = between(service, '    IOReturn newUserClient(task_t t, void *s, UInt32 type, OSDictionary *p, IOUserClient **out) override {', '\n};',
-        '    IOReturn newUserClient(task_t,void *,UInt32,OSDictionary *,IOUserClient **out) override {\n'
-        '        if(out)*out=nullptr;nio_keyevents_event(3,0,kIOReturnUnsupported);return kIOReturnUnsupported;\n    }\n'
-        '    IOReturn newUserClient(task_t,void *,UInt32,IOUserClient **out) override {\n'
-        '        if(out)*out=nullptr;nio_keyevents_event(3,0,kIOReturnUnsupported);return kIOReturnUnsupported;\n    }\n'
+        '    IOReturn newUserClient(task_t t,void *s,UInt32 type,OSDictionary *p,IOUserClient **out) override {\n'
+        '        return nio_open_volatile_state(this,t,s,type,p,out);\n    }\n'
+        '    IOReturn newUserClient(task_t t,void *s,UInt32 type,IOUserClient **out) override {\n'
+        '        return nio_open_volatile_state(this,t,s,type,nullptr,out);\n    }\n'
         '    OSPtr<IONotifier> registerInterest(const OSSymbol *kind,IOServiceInterestHandler handler,void *target,void *ref) override {\n'
         '        auto notifier=IOService::registerInterest(kind,handler,target,ref);\n'
         '        nio_keyevents_event(4,kind && kind->isEqualTo("IOGeneralInterest"),notifier?kIOReturnSuccess:kIOReturnNoMemory);\n'
         '        return notifier;\n    }\n')
-    return ('// Fixed official42ff83e service adaptation: genuine IOKit notifications only.\n'
-            '// No key client, state answers, passcode, keybag or SEP operation is compiled.\n'
-            '#include <IOKit/IOService.h>\n#include <libkern/c++/OSSymbol.h>\n'
-            'extern "C" void nio_keyevents_event(unsigned,unsigned,int);\n' + service +
+    return ('// Fixed official42ff83e notifications + original20F66 blank-volatile state ABI.\n'
+            '// No create/unlock/password/wrap/key/SEP operation exists.\n'
+            '#include <IOKit/IOService.h>\n#include <IOKit/IOUserClient.h>\n#include <IOKit/IOMemoryDescriptor.h>\n#include <libkern/c++/OSSymbol.h>\n'
+            'extern "C" void nio_keyevents_event(unsigned,unsigned,int);\n'
+            'extern "C" int nio_volatile_no_passcode_environment(void);\n'
+            'extern "C" void nio_volatile_state_event(unsigned,int,unsigned);\n'
+            'namespace {\n'+der+client+service +
             '\nOSDefineMetaClassAndStructors(AppleKeyStore,IOService)\n'
             'extern "C" IOService *native_keyevents_allocate(void){return new AppleKeyStore;}\n')
 
@@ -622,7 +681,7 @@ def main():
     aes=load('actual_gop_archive_verifier',device/'scripts/build-nio-aes.py')
     aes.verify_archive(archive.read_bytes(),{p.name:p.read_bytes()for p in objects})
     source_files=[Path(__file__),probe,keyprobe,hidprobe,touchprobe,out/'NioTouchFirmware.h',out/'NioHidDeviceABI20F66.h',out/'NativeKeyStoreEvents.cpp',*[out/name for name in HASHES],out/'OriginalLegacyFramebufferABI.h']
-    report={'source':SOURCE,'keyevents_source':KEYEVENTS_SOURCE,'keyevents_mode':'genuine-IOKit-notifications-only-no-key-or-state-queries',
+    report={'source':SOURCE,'keyevents_source':KEYEVENTS_SOURCE,'keyevents_mode':'genuine-IOKit-notifications-and-verified-blank-volatile-readonly-state',
             'donor':DONOR,'original_family_text_sha256':FAMILY_SHA,'virtual_entries':SLOTS,
             'instance_bytes':SIZE,'pure_slots':list(PURE),'owned_entries':own,'bindings':{k:hex(v)for k,v in bindings.items()},
             'HID20F66':{'slots':207,'instance':0xd0,'pure_descriptor':180,'report':181,'owned':hid_own,
