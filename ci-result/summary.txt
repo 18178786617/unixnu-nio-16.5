@@ -1,0 +1,18 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 1cb0e850a96640434a8cb804d01c03710919b4ab
+Run: 47130445412 / 107
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- ci/gpu-preflight.log ---
+11:     if result.returncode:raise RuntimeError('A650 preflight failed:\n'+result.stdout+result.stderr)
+12:                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+13: RuntimeError: A650 preflight failed:
+14: ld: warning: -undefined error is deprecated
+15: ld: dynamic executables or dylibs must link with libSystem.dylib
+16: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+17:
+```
