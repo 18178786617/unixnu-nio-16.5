@@ -39,20 +39,23 @@ static const uint8_t physicalDescriptor[]={
 #undef NIO_FINGER
 static unsigned requests,homePending,homeDowns,homeUps,physicalReports,downs,moves,ups;
 static int homeStatus=-1,downStatus=-1,upStatus=-1,physicalStatus=-1,reportStatus=-1,copyStatus=-1;
-static bool metaReady,matched;
+static bool metaReady,matchedPhysical,matchedHome;
 static uint64_t physicalDriver,homeDriver;
-static unsigned physicalDriverState,physicalQualified;
+static unsigned physicalDriverState,physicalQualified,homeDriverState,homeTicks;
+static int homeMatchStatus=-1;
 static bool put(OSDictionary*d,const char*k,const char*v){
  OSString*s=OSString::withCString(v);if(!s)return false;bool ok=d->setObject(k,s);s->release();return ok;
 }
-static bool publishPhysicalMatch(){
- if(matched)return true;
+static bool publishInputMatch(bool physical){
+ bool&matched=physical?matchedPhysical:matchedHome;if(matched)return true;
  OSDictionary*d=OSDictionary::withCapacity(8),*p=OSDictionary::withCapacity(2);OSArray*a=OSArray::withCapacity(1);
  bool ok=d && p && a && gIOCatalogue && put(d,"CFBundleIdentifier","com.apple.iokit.IOHIDFamily") &&
-  put(d,"IOClass","IOHIDEventDriver") && put(d,"IOProviderClass","IOHIDInterface") && put(d,"Transport","SPI") &&
-  put(p,"Product","NIO NT36672C physical touchscreen") && p->setObject("Built-In",kOSBooleanTrue) &&
-  d->setObject("IOPropertyMatch",p) && d->setObject("HIDDefaultBehavior",kOSBooleanTrue) && a->setObject(d);
+  put(d,"IOClass","IOHIDEventDriver") && put(d,"IOProviderClass","IOHIDInterface") && put(d,"Transport",physical?"SPI":"Virtual") &&
+  put(p,"Product",physical?"NIO NT36672C physical touchscreen":"NIO explicit USB Home") &&
+  (!physical || p->setObject("Built-In",kOSBooleanTrue)) && d->setObject("IOPropertyMatch",p) &&
+  d->setObject("HIDDefaultBehavior",kOSBooleanTrue) && a->setObject(d);
  if(ok)ok=gIOCatalogue->addDrivers(a,true);
+ if(!physical)homeMatchStatus=ok?0:kIOReturnError;
  OSSafeReleaseNULL(a);OSSafeReleaseNULL(p);OSSafeReleaseNULL(d);matched=ok;return ok;
 }
 static IOService*registeredDriver(IORegistryEntry*root,unsigned depth){
@@ -110,7 +113,8 @@ class NioHidInput20F66 : public IOHIDDevice {
  static void tick(OSObject*owner,IOTimerEventSource*source){
   auto*self=OSDynamicCast(NioHidInput20F66,owner);if(!self)return;
   if(self->physical){self->physicalTick();source->setTimeoutMS(16);return;}
-  IOService*d=registeredDriver(self,4);homeDriver=d?d->getRegistryEntryID():0;if(d)d->release();
+  ++homeTicks;
+  IOService*d=registeredDriver(self,4);homeDriver=d?d->getRegistryEntryID():0;homeDriverState=d?d->getState():0;if(d)d->release();
   if(self->homeDown || (homeDriver && __atomic_exchange_n(&homePending,0u,__ATOMIC_ACQ_REL))){
    const uint8_t report[]={2,uint8_t(self->homeDown?0:1)};IOReturn rc=self->send(report,sizeof(report));
    if(self->homeDown){upStatus=rc;if(!rc){++homeUps;self->homeDown=false;}}
@@ -154,7 +158,9 @@ static int create(bool physical,NioHidInput20F66**out){
  bool correct=base && base->getClassSize()==0xd0;OSSafeReleaseNULL(name);if(!correct)return kIOReturnUnsupported;
  if(!metaReady){void*h=OSMetaClass::preModLoad(g_kernel_kmod_info.name);if(!h)return kIOReturnError;
   nio_hid20_static_init();int rc=OSMetaClass::postModLoad(h);if(rc)return rc;metaReady=true;}
- if(physical && !publishPhysicalMatch())return kIOReturnError;
+ // R95 late USB device stayed pending with driver=0. Narrowly match only
+ // this board's actual Product/Transport before publishing either device.
+ if(!publishInputMatch(physical))return kIOReturnError;
  OSDictionary*m=IOService::serviceMatching("IOHIDResource");IOService*r=m?IOService::copyMatchingService(m):nullptr;OSSafeReleaseNULL(m);
  if(!r)return kIOReturnNotFound;
  NioHidInput20F66*d=new NioHidInput20F66;if(d && physical)d->choosePhysical();
@@ -169,8 +175,26 @@ extern "C" void nio_virtual_home_report(char*out,size_t capacity,bool request){
   if(!homeStatus){if(requests>=16)homeStatus=kIOReturnNoResources;
    else if(__atomic_load_n(&homePending,__ATOMIC_ACQUIRE))homeStatus=kIOReturnBusy;
    else{++requests;__atomic_store_n(&homePending,1u,__ATOMIC_RELEASE);}}}
- snprintf(out,capacity,"VIRTUALHOME ready=%u driver=%llu status=%x pending=%u commands=%u down=%u/%x up=%u/%x physical_touch=0 source=explicit-USB-only\n",
-  homeDevice?1u:0u,homeDriver,homeStatus,homePending,requests,homeDowns,downStatus,homeUps,upStatus);
+ snprintf(out,capacity,"VIRTUALHOME ready=%u driver=%llu status=%x pending=%u commands=%u down=%u/%x up=%u/%x physical_touch=0 source=explicit-USB-only match_rc=%x driver_state=%x ticks=%u\n",
+  homeDevice?1u:0u,homeDriver,homeStatus,homePending,requests,homeDowns,downStatus,homeUps,upStatus,homeMatchStatus,homeDriverState,homeTicks);
+}
+namespace {
+static void tree(IORegistryEntry*root,unsigned depth,unsigned&nodes,char*out,size_t capacity,size_t&used){
+ if(!root || depth>4 || nodes>=24 || used+200>=capacity)return;++nodes;
+ IOService*s=OSDynamicCast(IOService,root);
+ int n=snprintf(out+used,capacity-used,"HIDNODE depth=%u id=%llu class=%s name=%s state=%x bridge=%u\n",
+  depth,root->getRegistryEntryID(),root->getMetaClass()->getClassName(),root->getName(),s?s->getState():0,
+  root->metaCast("AppleUserHIDEventService")?1u:0u);
+ if(n<=0 || size_t(n)>=capacity-used)return;used+=size_t(n);
+ OSIterator*it=root->getChildIterator(gIOServicePlane);if(!it)return;
+ while(OSObject*o=it->getNextObject())tree(OSDynamicCast(IORegistryEntry,o),depth+1,nodes,out,capacity,used);
+ it->release();
+}
+}
+extern "C" void nio_touch_tree_report(char*out,size_t capacity){
+ if(!out || !capacity)return;out[0]=0;size_t used=0;unsigned nodes=0;
+ tree(homeDevice,0,nodes,out,capacity,used);tree(physicalDevice,0,nodes,out,capacity,used);
+ if(!nodes)snprintf(out,capacity,"HIDTREE no published board input devices\n");
 }
 extern "C" void nio_physical_hid_report(char*out,size_t capacity,bool request){
  if(!out || !capacity)return;if(request)physicalStatus=create(true,&physicalDevice);

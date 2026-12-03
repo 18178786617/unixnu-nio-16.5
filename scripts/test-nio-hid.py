@@ -28,7 +28,7 @@ static int snprintf(char*p,size_t n,const char*,...){if(n)*p=0;return 0;}
 using UInt32=uint32_t;using UInt64=uint64_t;using IOOptionBits=unsigned;using IOReturn=int;
 constexpr int kIOReturnSuccess=0,kIOReturnUnsupported=-1,kIOReturnNoMemory=-2,kIOReturnBadArgument=-3,kIOReturnNotReady=-4,kIOReturnError=-5,kIOReturnNotFound=-6,kIOReturnNoResources=-7,kIOReturnBusy=-8;
 constexpr unsigned kIOServiceRegisteredState=2,kIODirectionNone=0;
-static unsigned sent,starts,stops;static int sendStatus;static bool childReady=true,baseReady=true;
+static unsigned sent,starts,stops,catalogCalls,matchKinds;static int sendStatus;static bool childReady=true,baseReady=true,catalogOK=true;
 static uint8_t lastBytes[64];static unsigned lastSize;
 alignas(16) static unsigned char pool[65536];static unsigned poolAt;
 void*operator new(size_t n){void*p=pool+poolAt;poolAt+=(unsigned(n)+15)&~15U;return p;}
@@ -38,21 +38,23 @@ extern "C" int atexit(void(*)(void)){return 0;} // Test-only no-entry DLL, expli
 #define OSDefineMetaClassAndStructors(n,b)
 #define OSDynamicCast(T,p) static_cast<T*>(p)
 #define OSSafeReleaseNULL(p) do{if(p)(p)->release();p=nullptr;}while(0)
-struct OSMetaClass{static void*preModLoad(const char*){return (void*)1;}static int postModLoad(void*){return 0;}static const OSMetaClass*getMetaClassWithName(const struct OSSymbol*){static OSMetaClass m;return &m;}unsigned getClassSize()const{return 208;}};
+struct OSMetaClass{static void*preModLoad(const char*){return (void*)1;}static int postModLoad(void*){return 0;}static const OSMetaClass*getMetaClassWithName(const struct OSSymbol*){static OSMetaClass m;return &m;}unsigned getClassSize()const{return 208;}const char*getClassName()const{return "TestClass";}};
 struct OSObject{virtual ~OSObject(){}void retain()const{}void release()const{}};
 struct OSSymbol:OSObject{static const OSSymbol*withCString(const char*){static OSSymbol s;return &s;}};
-struct OSString:OSObject{static OSString*withCString(const char*){static OSString s;return &s;}};
+static bool same(const char*a,const char*b){while(*a && *a==*b){++a;++b;}return *a==*b;}
+struct OSString:OSObject{const char*value;static OSString*withCString(const char*v){auto*s=new OSString;s->value=v;return s;}};
 struct OSNumber:OSObject{unsigned value=0;unsigned unsigned32BitValue()const{return value;}};
 static OSObject boolean;
 static OSObject*kOSBooleanTrue=&boolean;
-struct OSDictionary:OSObject{static OSDictionary*withCapacity(unsigned){static OSDictionary d;return &d;}bool setObject(const char*,OSObject*){return true;}};
-struct OSArray:OSObject{static OSArray*withCapacity(unsigned){static OSArray a;return &a;}bool setObject(OSObject*){return true;}};
+struct OSDictionary:OSObject{struct Pair{const char*k;OSObject*v;}items[12];unsigned count=0;static OSDictionary*withCapacity(unsigned){return new OSDictionary;}bool setObject(const char*k,OSObject*v){if(count>=12)return false;items[count++]={k,v};return true;}OSObject*get(const char*k){for(unsigned i=0;i<count;++i)if(same(k,items[i].k))return items[i].v;return nullptr;}};
+struct OSArray:OSObject{OSObject*last=nullptr;static OSArray*withCapacity(unsigned){return new OSArray;}bool setObject(OSObject*o){last=o;return true;}};
 struct OSIterator:OSObject{OSObject*object=nullptr;bool used=false;OSObject*getNextObject(){if(used)return nullptr;used=true;return object;}};
 struct IORegistryEntry:OSObject{
  virtual const void*metaCast(const char*)const{return (void*)1;}
  virtual unsigned getState()const{return kIOServiceRegisteredState;}
  virtual bool isInactive()const{return false;}
  uint64_t getRegistryEntryID()const{return 123;}
+ const char*getName()const{return "TestInput";}const OSMetaClass*getMetaClass()const{static OSMetaClass m;return &m;}
  OSIterator*getChildIterator(const char*);
  OSObject*getProperty(const char*k){static OSNumber page,usage;page.value=13;usage.value=4;return k[12]=='P'?(OSObject*)&page:(OSObject*)&usage;}
  bool setProperty(const char*,bool){return true;}
@@ -73,7 +75,12 @@ struct Driver:IOService{const void*metaCast(const char*s)const override{return s
 static Driver driver;
 OSIterator*IORegistryEntry::getChildIterator(const char*){static OSIterator i;i.used=false;i.object=childReady?&driver:nullptr;return &i;}
 static const char*gIOServicePlane="IOService";
-struct Catalogue{bool addDrivers(OSArray*,bool){return true;}};
+struct Catalogue{bool addDrivers(OSArray*a,bool match){++catalogCalls;if(!catalogOK || !match || !a->last)return false;
+ auto*d=static_cast<OSDictionary*>(a->last);auto*t=static_cast<OSString*>(d->get("Transport"));auto*p=static_cast<OSDictionary*>(d->get("IOPropertyMatch"));auto*product=p?static_cast<OSString*>(p->get("Product")):nullptr;
+ if(!t || !product || !d->get("IOClass") || !d->get("IOProviderClass") || d->get("IOMatchDefer"))return false;
+ if(same(t->value,"SPI") && same(product->value,"NIO NT36672C physical touchscreen")){matchKinds|=1;return true;}
+ if(same(t->value,"Virtual") && same(product->value,"NIO explicit USB Home")){matchKinds|=2;return true;}
+ return false;}};
 static Catalogue catalog;static Catalogue*gIOCatalogue=&catalog;
 struct IOMemoryDescriptor:OSObject{const void*bytes;unsigned n;};
 struct IOBufferMemoryDescriptor:IOMemoryDescriptor{static IOBufferMemoryDescriptor*withBytes(const void*b,unsigned n,unsigned){static IOBufferMemoryDescriptor d;d.bytes=b;d.n=n;return &d;}};
@@ -121,6 +128,15 @@ static int controls(){
  homePending=1;fire(home);if(sent!=before+1 || lastBytes[0]!=2 || lastBytes[1]!=1 || homeDowns!=1)return 19;
  sendStatus=-5;fire(home);if(homeUps)return 20;sendStatus=0;fire(home);if(homeUps!=1 || lastBytes[1])return 21;
  home.stop(&r);if(starts!=2 || stops!=2)return 22;
+ catalogCalls=matchKinds=0;matchedPhysical=matchedHome=false;
+ if(!publishInputMatch(true) || !publishInputMatch(false) || catalogCalls!=2 || matchKinds!=3 || homeMatchStatus)return 23;
+ if(!publishInputMatch(true) || !publishInputMatch(false) || catalogCalls!=2)return 24;
+ matchedHome=false;catalogOK=false;if(publishInputMatch(false) || matchedHome || !homeMatchStatus)return 25;catalogOK=true;
+ if(!publishInputMatch(false) || !matchedHome || homeMatchStatus)return 26;
+ NioHidInput20F66 late;if(!late.start(&r))return 27;
+ unsigned old=sent;childReady=false;homePending=1;fire(late);if(sent!=old || !homePending || homeDriver)return 28;
+ childReady=true;fire(late);if(sent!=old+1 || homePending || !homeDriver || !homeDriverState)return 29;
+ fire(late);if(sent!=old+2 || homeDowns!=2 || homeUps!=2)return 30;late.stop(&r);
  return 0;
 }
 '''
@@ -141,7 +157,7 @@ def main():
         else:
             cpp.write_text(source+'\nextern "C" int input_test(){return controls();}\n');dll=p/'input.dylib';sdk=run(['xcrun','--sdk','macosx','--show-sdk-path']).strip();run(['xcrun','--sdk','macosx','clang++','-isysroot',sdk,*flags,'-dynamiclib',cpp,'-o',dll]);rc=ctypes.CDLL(str(dll)).input_test()
         if rc:raise AssertionError('Actual sensor/report control failed: '+str(rc))
-    report={'actual_input_source_ARM64_and_host':True,'sensor_id_geometry_release_controls':22,'physical_only_from_sensor':True,'virtual_Home_explicit_only':True,'runtime_verified':False}
+    report={'actual_input_source_ARM64_and_host':True,'sensor_id_geometry_release_controls':30,'narrow_Product_Transport_matches':True,'pending_late_driver_preserved_and_completed':True,'physical_only_from_sensor':True,'virtual_Home_explicit_only':True,'runtime_verified':False}
     if args.donor:
         if not args.framework:ap.error('--donor requires --framework')
         sys.path.insert(0,str(args.framework/'kits/XnuPrelink'));import native_prelink as np
