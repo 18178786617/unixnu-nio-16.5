@@ -37,7 +37,7 @@ PURE = (211, 212, 242, 243, 292, 293, 321, 322, 329)
 METHODS = {
     184: ('bool isMainDisplay()', 'return false;'),
     188: ('IOReturn getDotPitch(uint32_t *)', 'return kIOReturnUnsupported;'),
-    212: ('IOReturn supportedFrameInfo(uint32_t,uint32_t *,char *,uint32_t *)', None),
+    212: ('IOReturn supportedFrameInfo(uint32_t,uint32_t *,char *)', None),
     246: ('void getDisplayDimensions(uint32_t *,uint32_t *)', ''),
     274: ('bool startHardware()', 'return false;'),
     276: ('void kickSwapQueue()', ''),
@@ -142,6 +142,16 @@ def adapt(text):
                    '    bool getRefreshAttributes(uint64_t *words,bool fixed) override {\n'
                    '        return IOMobileFramebufferLegacy::getRefreshAttributes(words,fixed);\n    }\n')
     text = once(text, 'extern "C" bool native_legacy_set_refresh_properties(void *display);\n', '')
+    # R90: original20F66 selector74 sets only x1=index,x2=count,x3=64byte key.
+    # x4 is still the original user-client target, not a fourth output pointer.
+    # The old *mask store overwrote that object's vptr before MIG released it.
+    text = once(text,
+        '    IOReturn supportedFrameInfo(uint32_t,uint32_t *count,char *key,uint32_t *mask) override {\n'
+        '        if(!count || !key || !mask)return kIOReturnBadArgument;\n'
+        '        *count=0;*mask=0;bzero(key,64);return kIOReturnUnsupported;\n    }',
+        '    IOReturn supportedFrameInfo(uint32_t,uint32_t *count,char *key) override {\n'
+        '        if(!count || !key)return kIOReturnBadArgument;\n'
+        '        *count=0;bzero(key,64);return kIOReturnUnsupported;\n    }')
     # The kernel console masks DarwinBoot physical marker bits before mapping.
     need(text.count('video.v_baseAddr!=bootMapping->getPhysicalAddress()') == 1, 'CPU GOP marker comparison')
     text = text.replace('video.v_baseAddr!=bootMapping->getPhysicalAddress()', '(video.v_baseAddr&~3ULL)!=bootMapping->getPhysicalAddress()')
@@ -268,8 +278,66 @@ def measure(data, np, *, linked=False):
     for name, (address, offset, wide) in SURFACE.items():
         word = (0xf9400000 if wide else 0xb9400000) | ((offset // (8 if wide else 4)) << 10)
         need(read(address, 8) == struct.pack('<2I', word, 0xd65f03c0), 'actual IOSurface getter differs: ' + name)
+    need(hashlib.sha256(read(0xfffffff005c00c14,108)).hexdigest() ==
+         '38284373f329a4a19a22338ae5ceb2af35ea9ab95488715d955c7d276896c415',
+         'selector74 original three-argument slot212 caller changed')
     need(read(0xfffffff005c1d838, 12) == bytes.fromhex('ff0302d1fd7b07a9fdc30191'), 'original vsync sender start')
     return image, slots
+
+
+def inspect_frame_info_backend(data, np):
+    """R90: bound the real owned slot212 code and prove its write operands."""
+    image = np.macho(data)
+    names = {s: a for a, ss in np.exports(data, image).items() for s in ss}
+    table = names.get('__ZTV19NativeLegacyDisplay')
+    need(table is not None, 'owned GOP vtable absent')
+    at = np.backed_offset(image['segments'], table + 16 + 212 * 8, 8, len(data))
+    address = struct.unpack_from('<Q', data, at)[0]
+    at = np.backed_offset(image['segments'], address, 128, len(data))
+    words = []
+    for i in range(32):
+        word = struct.unpack_from('<I', data, at + i * 4)[0]
+        words.append(word)
+        if word == 0xd65f03c0: break
+    need(words[-1] == 0xd65f03c0, 'frame-info backend has no bounded return')
+    # The contract initializes count32 at x2 and exactly64 key bytes at x3.
+    # Accept direct constants/zero stores and local null guards only, never
+    # x4 (the untouched user-client target in the real original caller).
+    stores, guards = [], []
+    vector_zero = False
+    for i, word in enumerate(words):
+        if word == 0x4f00e400:
+            vector_zero = True
+            continue
+        if word in (0x52805840, 0x72bc0000, 0x11001400, 0xd65f03c0):
+            continue
+        if word & 0xff000000 == 0xb4000000 and word & 31 in (2, 3):
+            imm = (word >> 5) & 0x7ffff
+            if imm & (1 << 18): imm -= 1 << 19
+            need(0 <= i + imm < len(words), 'frame-info null guard leaves method')
+            guards.append(word & 31)
+            continue
+        if word == 0xb900005f:
+            stores.append(('count', 0, 4))
+            continue
+        if word & 0xffc07fff == 0xa9007c7f:
+            offset = (word >> 15) & 0x7f
+            if offset & 0x40: offset -= 0x80
+            stores.append(('key', offset * 8, 16))
+            continue
+        if vector_zero and word & 0xffc07fff == 0xad000060:
+            offset = (word >> 15) & 0x7f
+            if offset & 0x40: offset -= 0x80
+            stores.extend((('key', offset * 16, 16), ('key', offset * 16 + 16, 16)))
+            continue
+        need(False, 'frame-info unexpected instruction/write (R90 x4 corruption): %#x' % word)
+    need(sorted(guards) == [2, 3] and sorted(stores) ==
+         [('count', 0, 4), ('key', 0, 16), ('key', 16, 16), ('key', 32, 16), ('key', 48, 16)],
+         'frame-info output bounds are not count32 plus key64')
+    return {'slot': 212, 'address': hex(address), 'body_bytes': len(words) * 4,
+            'explicit_parameters': 3, 'count_bytes': 4, 'key_bytes': 64,
+            'unpassed_x4_untouched': True, 'original_unsupported_result': True,
+            'runtime_verified': False}
 
 
 def globalize(path, symbol, np):

@@ -8,6 +8,7 @@ import argparse
 import ctypes
 import importlib.util
 import json
+import re
 from pathlib import Path
 import struct
 import subprocess
@@ -42,7 +43,8 @@ def main():
         if token in adapted:raise AssertionError('Foreign direct-scanout path: '+token)
     for token in ('IOMobileFramebufferLegacy::start(provider)', 'IOMobileFramebufferLegacy::completeCurrentSwap();',
                   'native_legacy_copy_pixels(', 'native_legacy_vsync_notify(', 'kRequestSurfaces',
-                  'mapping->getPhysicalAddress()==(video.v_baseAddr&~3ULL)'):
+                  'mapping->getPhysicalAddress()==(video.v_baseAddr&~3ULL)',
+                  'supportedFrameInfo(uint32_t,uint32_t *count,char *key) override'):
         if token not in adapted:raise AssertionError('Real display lifecycle missing: '+token)
     for old in ('    // Direct scanout state, used on the work loop only.', '    bool vsyncWanted() const {',
                 '        startVsync();startDirect();return true;'):
@@ -63,6 +65,30 @@ def main():
             finally:
                 for k,v in saved.items():setattr(b,k,v)
         image=np.macho(original)
+        actual_r90 = DEVICE.parents[1] / 'out/cand90-local-af362c6f/kernel.macho'
+        if actual_r90.is_file():
+            import hashlib
+            failed = actual_r90.read_bytes()
+            if hashlib.sha256(failed).hexdigest() != '3d414df0942cbb7d3fecb95e228f231abf8e32332ef16e107cb01b185e0f74ce':
+                raise AssertionError('Recorded R90 kernel identity changed')
+            try:b.inspect_frame_info_backend(failed, np)
+            except ValueError:refused.append('actual R90 slot212 x4 object-head corruption')
+            else:raise AssertionError('Actual R90 corrupting method accepted')
+            linked=np.macho(failed);names={s:a for a,ss in np.exports(failed,linked).items() for s in ss}
+            at=np.backed_offset(linked['segments'],names['__ZTV19NativeLegacyDisplay']+16+212*8,8,len(failed))
+            address=struct.unpack_from('<Q',failed,at)[0]
+            at=np.backed_offset(linked['segments'],address,128,len(failed))
+            # Scanner controls only: same actual table/section, replace its small
+            # method body by separately compiled three-argument instruction forms.
+            for form in ('405880520000bc72020100b4e30000b45f0000b97f7c03a97f7c02a97f7c01a9001400117f7c00a9c0035fd6',
+                         '405880520000bc72e20000b4c30000b45f0000b900e4004f600001ad600000ad00140011c0035fd6'):
+                control=bytearray(failed);code=bytes.fromhex(form);control[at:at+len(code)]=code
+                if not b.inspect_frame_info_backend(control,np)['unpassed_x4_untouched']:
+                    raise AssertionError('Three-argument positive instruction control failed')
+                bad=bytearray(control);struct.pack_into('<I',bad,at+16,0xb900009f)
+                try:b.inspect_frame_info_backend(bad,np)
+                except ValueError:refused.append('slot212 store through unpassed x4 rejected')
+                else:raise AssertionError('Mutated x4 store accepted')
         for name,pc in (('original display code corruption',b.FAMILY_TEXT),('original IOSurface code corruption',0xfffffff005a46000),
                         ('wrong instance-size instruction',0xfffffff005c0dca4),('wrong metaclass pointer',b.TABLE-16),
                         ('wrong pure slot',b.TABLE+16+211*8),('wrong geometry getter',0xfffffff005c267dc),
@@ -88,6 +114,38 @@ extern "C" void *memcpy(void*d,const void*s,size_t n){for(size_t i=0;i<n;++i)((v
 extern "C" void *memset(void*d,int c,size_t n){for(size_t i=0;i<n;++i)((volatile uint8_t*)d)[i]=(uint8_t)c;return d;}
 struct OriginalLegacySwapRequest;
 struct Extent {alignas(8) unsigned char data[0x1660];
+'''
+    frame_pattern = r'    IOReturn supportedFrameInfo\([^}]+\}'
+    fixed_method = re.search(frame_pattern, adapted).group(0).replace(' override', '')
+    old_method = re.search(frame_pattern, sources['NativeLegacyDisplay.cpp']).group(0).replace(' override', '')
+    frame_controls = r'''
+using IOReturn=int;
+static constexpr int kIOReturnBadArgument=(int)0xe00002c2U,kIOReturnUnsupported=(int)0xe00002c7U;
+static void bzero(void *p,size_t n){memset(p,0,n);}
+struct FixedFrameInfo {
+''' + fixed_method + r'''
+};
+struct OldFrameInfo {
+''' + old_method + r'''
+};
+static int frame_controls(){
+ FixedFrameInfo fixed;OldFrameInfo old;
+ struct Count{uint32_t before,value,after;}count={0x111,77,0x222};
+ unsigned char bytes[66];for(auto &c:bytes)c=0x55;
+ uint64_t owner=0xfffffff005debde8ULL;
+ if(old.supportedFrameInfo(0,&count.value,(char*)bytes+1,(uint32_t*)&owner)!=kIOReturnUnsupported || owner!=0xfffffff000000000ULL)return 16;
+ owner=0xfffffff005debde8ULL;count.value=77;for(auto &c:bytes)c=0x55;
+ if(fixed.supportedFrameInfo(0,&count.value,(char*)bytes+1)!=kIOReturnUnsupported || owner!=0xfffffff005debde8ULL)return 17;
+ if(count.before!=0x111 || count.after!=0x222 || count.value || bytes[0]!=0x55 || bytes[65]!=0x55)return 18;
+ for(unsigned i=1;i<=64;++i)if(bytes[i])return 19;
+ for(auto &c:bytes)c=0x55;
+ if(fixed.supportedFrameInfo(0,nullptr,(char*)bytes+1)!=kIOReturnBadArgument)return 20;
+ for(auto c:bytes)if(c!=0x55)return 21;
+ count.value=77;if(fixed.supportedFrameInfo(0,&count.value,nullptr)!=kIOReturnBadArgument || count.value!=77)return 22;
+ if(fixed.supportedFrameInfo(0,nullptr,nullptr)!=kIOReturnBadArgument)return 23;
+ if(owner!=0xfffffff005debde8ULL)return 24;
+ return 0;
+}
 '''
     suffix=r'''
 };
@@ -118,13 +176,13 @@ static int controls(){
  if(native_legacy_surface_bounds(0,3,12,48,48) || native_legacy_surface_bounds(3,3,11,48,48) || native_legacy_surface_bounds(3,3,UINT64_MAX,48,48))return 13;
  if(!native_legacy_fill_pixels(dst,sizeof(dst),16,3,3,0xff123456))return 14;
  for(unsigned y=0;y<3;++y)for(unsigned x=0;x<3;++x)if(dst[y*4+x]!=0xff123456)return 15;
- return 0;
+ return frame_controls();
 }
 '''
     with tempfile.TemporaryDirectory()as temp:
         root=Path(temp);cpp=root/'actual-layout.cpp';obj=root/'actual-layout.o'
         helpers=sources['NativeLegacyRequest.h'].replace('#pragma once','').replace('#include <stdint.h>','')
-        text=prefix+methods+'\n};\n'+helpers+suffix.replace('};\nstatic Extent display;','static Extent display;',1)
+        text=prefix+methods+'\n};\n'+helpers+frame_controls+suffix.replace('};\nstatic Extent display;','static Extent display;',1)
         cpp.write_text(text+'\n__attribute__((used)) int test(){return controls();}\n')
         run([*compiler,*target,*flags,'-c',cpp,'-o',obj])
         if obj.read_bytes()[:8]!=bytes.fromhex('cffaedfe0c000001'):raise AssertionError('Actual ARM64 object absent')
@@ -149,7 +207,9 @@ static int controls(){
             if rc:raise AssertionError('Actual generated queue/CPU pixel control '+str(rc))
     print(json.dumps({'fixed_official_source':b.SOURCE,'fixed_git_blobs':len(sources),
                       'measured338_and1660':bool(args.donor),'actual_generated_queue_and_pixel_ARM64':True,
-                      'host_queue_geometry_pixels_controls':15,'source_and_donor_refusals':refused,
+                      'host_queue_geometry_pixels_controls':15,'frame_info_ABI_controls':9,
+                      'actual_R90_low32_vptr_corruption_reproduced':True,
+                      'source_and_donor_refusals':refused,
                       'foreign_DPU_execution_removed':True,'original_start_completion_preserved':True,
                       'production338compile':'required in full macOS CI','runtime_verified':False},indent=2))
 

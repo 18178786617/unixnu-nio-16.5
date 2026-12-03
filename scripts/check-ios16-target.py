@@ -1040,7 +1040,9 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
         text=next(s for s in image['segments']if s['name']=='__TEXT_EXEC')
         for i in gop.PURE:
             require(text['va']<=owned_slots[i]<text['va']+text['filesize'], 'GOP pure backend slot unresolved: '+str(i))
+        frame_info = gop.inspect_frame_info_backend(data, np)
         gop_report={'mode':'measured20F66CPU-GOP','virtual_entries':338,'instance_bytes':0x1660,
+                    'frame_info_slot212':frame_info,
                     'original_family_instructions_unchanged':True,'original_IOSurface_instructions_unchanged':True,
                     'actual_boot_call_sites':{},'runtime_verified':False}
         for name in ('_native_legacy_display_probe','_native_legacy_display_late_probe'):
