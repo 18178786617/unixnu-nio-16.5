@@ -41,6 +41,7 @@ int nio_desktop_exit_snapshot(unsigned int, uint64_t *, unsigned int);
 int nio_cache_snapshot(uint64_t *, unsigned int);
 int nio_data_snapshot(uint64_t *, unsigned int);
 int nio_ioclient_snapshot(unsigned int, uint64_t *, unsigned int);
+extern volatile uint32_t nio_console_state[16];
 extern volatile uint32_t nio_keyevents_interests, nio_keyevents_general_interests, nio_keyevents_refused_opens;
 extern volatile int nio_keyevents_interest_status;
 extern volatile uint32_t native_ram_block_ready, native_ram_block_sparse, native_ram_volatile_only;
@@ -1244,6 +1245,11 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                      row[2], row[14], row[15], row[16], row[17], row[18], row[19], row[20], row[21], row[22], row[23]);
             s.reply.writeStr(buf);
         }
+    } else if (strEq(raw, "console.state")) {
+        snprintf(buf,sizeof(buf),"[usb] CONSOLE: abi=%x gate=%u x=%u y=%u bytes=%u lines=%u scrolls=%u busy_drops=%u handoffs=%u rows=%u source=actual-cons_ops-putc sample=racy\r\n",
+                 nio_console_state[0],nio_console_state[1],nio_console_state[2],nio_console_state[3],
+                 nio_console_state[4],nio_console_state[5],nio_console_state[6],nio_console_state[7],nio_console_state[8],nio_console_state[9]);
+        s.reply.writeStr(buf);
     } else if (strEq(raw, "diag")) {
         snprintf(buf, sizeof(buf),
                  "[usb] DIAG: parent=%u osize=%u released=%u guard=%u/%llx/%llx uscale=%d/%u prep=%u/%u copy=%u frames=%u xfer_st=%d\r\n",

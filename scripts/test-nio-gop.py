@@ -133,6 +133,39 @@ static int controls(){
     return {'actual_ARM64_and_host':True,'ordered_success_failure_once_controls':4,'family_not_device_claim':True,'runtime_verified':False}
 
 
+def console_gate_controls(compiler,target,flags,zig):
+    text=(DEVICE/'package/LegacyDisplayProbe.cpp').read_text()
+    start=text.index('static bool nio_console_claim_scanout(void) {')
+    body=text[start:text.index('// nio USB diagnostics:',start)]
+    source='typedef unsigned int uint32_t;\nvolatile uint32_t nio_console_state[16]={0x4e434f31u};\n'+body+r'''
+static int controls(){
+ if(!nio_console_claim_scanout() || nio_console_state[1]!=3 || nio_console_state[8]!=1)return 1;
+ if(!nio_console_claim_scanout() || nio_console_state[8]!=1)return 2;
+ nio_console_state[1]=1;nio_console_state[8]=0;
+ if(nio_console_claim_scanout() || nio_console_state[1]!=2 || nio_console_state[8])return 3;
+ if(nio_console_claim_scanout() || nio_console_state[1]!=2)return 4;
+ // Actual renderer's release sequence: a pending handoff stops further writers.
+ uint32_t expected=1;
+ if(__atomic_compare_exchange_n(&nio_console_state[1],&expected,0u,false,__ATOMIC_RELEASE,__ATOMIC_RELAXED) || expected!=2)return 5;
+ __atomic_fetch_add(&nio_console_state[8],1u,__ATOMIC_RELAXED);__atomic_store_n(&nio_console_state[1],3u,__ATOMIC_RELEASE);
+ if(!nio_console_claim_scanout() || nio_console_state[8]!=1)return 6;
+ expected=0;if(__atomic_compare_exchange_n(&nio_console_state[1],&expected,1u,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE) || expected!=3)return 7;
+ return 0;
+}
+'''
+    with tempfile.TemporaryDirectory() as td:
+        p=Path(td);cpp=p/'console-gate.cpp';obj=p/'gate.o';cpp.write_text(source+'\n__attribute__((used)) int test(){return controls();}\n')
+        run([*compiler,*target,*flags,'-c',cpp,'-o',obj])
+        if obj.read_bytes()[:8]!=bytes.fromhex('cffaedfe0c000001'):raise AssertionError('Console gate notARM64')
+        if zig:
+            cpp.write_text(source+'\nextern "C" __declspec(dllexport) int test(){return controls();}\n');dll=p/'gate.dll'
+            run([*compiler,'-target','x86_64-windows-gnu',*flags,'-c',cpp,'-o',obj]);run([str(zig),'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),obj]);lib=ctypes.CDLL(str(dll));rc=lib.test();ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+        else:
+            cpp.write_text(source+'\nextern "C" int test(){return controls();}\n');dll=p/'gate.dylib';sdk=run(['xcrun','--sdk','macosx','--show-sdk-path']).strip();run(['xcrun','--sdk','macosx','clang++','-isysroot',sdk,*flags,'-dynamiclib',cpp,'-o',dll]);rc=ctypes.CDLL(str(dll)).test()
+        if rc:raise AssertionError('Actual console scanout handoff control failed: '+str(rc))
+    return {'actual_ARM64_and_host':True,'controls':7,'nonblocking_writer_drain_before_scanout':True,'runtime_verified':False}
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--source',type=Path,required=True)
@@ -216,6 +249,7 @@ def main():
     if not args.zig:
         compiler=['xcrun','--sdk','iphoneos','clang++']
         target += ['-isysroot',run(['xcrun','--sdk','iphoneos','--show-sdk-path']).strip()]
+    console_report=console_gate_controls(compiler,target,flags,args.zig)
     hid_report=hid_load_controls(compiler,target,flags,args.zig)
     keyevent_report=keyevents_controls(keyevents,compiler,target,flags,args.zig)
     header=b.abi_header()
@@ -323,6 +357,7 @@ static int controls(){
                       'measured338_and1660':bool(args.donor),'actual_generated_queue_and_pixel_ARM64':True,
                       'host_queue_geometry_pixels_controls':15,'frame_info_ABI_controls':9,
                       'keyevent_notification_controls':keyevent_report,'HID_load_controls':hid_report,
+                      'console_handoff_controls':console_report,
                       'actual_R90_low32_vptr_corruption_reproduced':True,
                       'source_and_donor_refusals':refused,
                       'foreign_DPU_execution_removed':True,'original_start_completion_preserved':True,

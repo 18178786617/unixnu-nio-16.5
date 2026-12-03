@@ -48,14 +48,19 @@ static bool put(OSDictionary*d,const char*k,const char*v){
 }
 static bool publishInputMatch(bool physical){
  bool&matched=physical?matchedPhysical:matchedHome;if(matched)return true;
- OSDictionary*d=OSDictionary::withCapacity(8),*p=OSDictionary::withCapacity(2);OSArray*a=OSArray::withCapacity(1);
- bool ok=d && p && a && gIOCatalogue && put(d,"CFBundleIdentifier","com.apple.iokit.IOHIDFamily") &&
+ OSDictionary*d=OSDictionary::withCapacity(12),*p=OSDictionary::withCapacity(2);OSArray*a=OSArray::withCapacity(1);
+ OSNumber*page=OSNumber::withNumber(physical?13:1,32),*usage=OSNumber::withNumber(physical?4:6,32),*score=OSNumber::withNumber(2,32);
+ // Original20F66 Built-In orientation uses score2, above the generic score0.
+ // Restrict it to this Product/Transport AND the descriptor's real usage pair.
+ bool ok=d && p && a && page && usage && score && gIOCatalogue && put(d,"CFBundleIdentifier","com.apple.iokit.IOHIDFamily") &&
   put(d,"IOClass","IOHIDEventDriver") && put(d,"IOProviderClass","IOHIDInterface") && put(d,"Transport",physical?"SPI":"Virtual") &&
   put(p,"Product",physical?"NIO NT36672C physical touchscreen":"NIO explicit USB Home") &&
   (!physical || p->setObject("Built-In",kOSBooleanTrue)) && d->setObject("IOPropertyMatch",p) &&
+  d->setObject("PrimaryUsagePage",page) && d->setObject("PrimaryUsage",usage) && d->setObject("IOProbeScore",score) &&
   d->setObject("HIDDefaultBehavior",kOSBooleanTrue) && a->setObject(d);
  if(ok)ok=gIOCatalogue->addDrivers(a,true);
  if(!physical)homeMatchStatus=ok?0:kIOReturnError;
+ OSSafeReleaseNULL(score);OSSafeReleaseNULL(usage);OSSafeReleaseNULL(page);
  OSSafeReleaseNULL(a);OSSafeReleaseNULL(p);OSSafeReleaseNULL(d);matched=ok;return ok;
 }
 static IOService*registeredDriver(IORegistryEntry*root,unsigned depth){

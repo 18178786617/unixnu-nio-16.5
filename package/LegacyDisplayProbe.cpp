@@ -97,6 +97,24 @@ volatile uint64_t native_legacy_copy_sum, native_legacy_copy_bytes_last, native_
 volatile uint32_t native_legacy_prepare_calls, native_legacy_prepare_reason, native_legacy_prepare_attempts;
 volatile uint32_t native_legacy_prepare_failures, native_legacy_prepare_retried, native_legacy_prepare_max_attempts;
 volatile uint64_t native_legacy_prepare_wait_us;
+// Local RAM console ABI1. Writable board DATA, never pixel-backed cursor state.
+// [0]magic [1]gate(0=text,1=writer,2=drain-request,3=graphics)
+// [2,3]cursor [4]bytes [5]lines [6]scrolls [7]busy-drops [8]handoffs [9]rows.
+// The local putc renderer is installed only by the SHA-verified RAM packer.
+volatile uint32_t nio_console_state[16] = {0x4e434f31u};
+static bool nio_console_claim_scanout(void) {
+	uint32_t expected = 0;
+	if (__atomic_compare_exchange_n(&nio_console_state[1], &expected, 3u, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+		__atomic_fetch_add(&nio_console_state[8], 1u, __ATOMIC_RELAXED);
+		return true;
+	}
+	if (expected == 3u) return true;
+	if (expected == 1u) {
+		expected = 1u;
+		__atomic_compare_exchange_n(&nio_console_state[1], &expected, 2u, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+	}
+	return false; // Existing bounded glyph/scroll finishes before scanout writes.
+}
 // nio USB diagnostics: mirrored counters, defined before all observation hooks use them.
 volatile uint64_t nio_vsync_events[6];
 volatile unsigned nio_vsync_hz;
@@ -169,7 +187,7 @@ bool native_legacy_prepare_scanout(void) {
 					native_legacy_prepare_max_attempts = attempt + 1;
 				}
 			}
-			return true;
+			if (nio_console_claim_scanout()) return true;
 		}
 		IOSleep(1);
 	}
@@ -660,6 +678,8 @@ volatile uint32_t native_legacy_reached_mask;
 // Every marker is drawn before the code it marks can fail, so a missing band means the kernel
 // never got there, never mind why it stopped afterwards.
 static void native_legacy_paint_band(unsigned index, uint32_t colour) {
+	// Owner requests a full-panel text console, with no diagnostic colour bands.
+	if (nio_console_state[0] == 0x4e434f31u) return;
 	uint64_t base = vinfo.v_baseaddr;
 	uint32_t rowbytes = vinfo.v_rowbytes, width = vinfo.v_width, height = vinfo.v_height;
 	native_legacy_reached_base = base;

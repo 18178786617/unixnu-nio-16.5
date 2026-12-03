@@ -370,11 +370,20 @@ index 65144c7..3c440ec 100644
  /*
   * Copyright (c) 2000-2019 Apple Inc. All rights reserved.
   */
-@@ -58,6 +59,7 @@ __startup_func
+@@ -58,6 +59,16 @@ __startup_func
  static void
  PE_init_kprintf(void)
  {
 +	if (boot_progress_active()) { PE_kputc = boot_progress_putc; return; }
++#if defined(XNU_NIO_VOLATILE_DATA) && XNU_NIO_VOLATILE_DATA
++	/* NIO RAM bring-up: retain the original formatter, lock and os_log;
++	 * send actual kprintf bytes through the measured console putc path.
++	 * The board scanout gate stops pixel writes before the first UI frame. */
++	PE_kputc = console_write_unbuffered;
++	disable_serial_output = false;
++	disable_kprintf_output = false;
++	return;
++#endif
  	if (serial_init()) {
  		PE_kputc = serial_putc_crlf;
  	} else {

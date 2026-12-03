@@ -43,7 +43,7 @@ struct OSObject{virtual ~OSObject(){}void retain()const{}void release()const{}};
 struct OSSymbol:OSObject{static const OSSymbol*withCString(const char*){static OSSymbol s;return &s;}};
 static bool same(const char*a,const char*b){while(*a && *a==*b){++a;++b;}return *a==*b;}
 struct OSString:OSObject{const char*value;static OSString*withCString(const char*v){auto*s=new OSString;s->value=v;return s;}};
-struct OSNumber:OSObject{unsigned value=0;unsigned unsigned32BitValue()const{return value;}};
+struct OSNumber:OSObject{unsigned value=0;static OSNumber*withNumber(unsigned v,unsigned bits){if(bits!=32)return nullptr;auto*n=new OSNumber;n->value=v;return n;}unsigned unsigned32BitValue()const{return value;}};
 static OSObject boolean;
 static OSObject*kOSBooleanTrue=&boolean;
 struct OSDictionary:OSObject{struct Pair{const char*k;OSObject*v;}items[12];unsigned count=0;static OSDictionary*withCapacity(unsigned){return new OSDictionary;}bool setObject(const char*k,OSObject*v){if(count>=12)return false;items[count++]={k,v};return true;}OSObject*get(const char*k){for(unsigned i=0;i<count;++i)if(same(k,items[i].k))return items[i].v;return nullptr;}};
@@ -77,9 +77,10 @@ OSIterator*IORegistryEntry::getChildIterator(const char*){static OSIterator i;i.
 static const char*gIOServicePlane="IOService";
 struct Catalogue{bool addDrivers(OSArray*a,bool match){++catalogCalls;if(!catalogOK || !match || !a->last)return false;
  auto*d=static_cast<OSDictionary*>(a->last);auto*t=static_cast<OSString*>(d->get("Transport"));auto*p=static_cast<OSDictionary*>(d->get("IOPropertyMatch"));auto*product=p?static_cast<OSString*>(p->get("Product")):nullptr;
- if(!t || !product || !d->get("IOClass") || !d->get("IOProviderClass") || d->get("IOMatchDefer"))return false;
- if(same(t->value,"SPI") && same(product->value,"NIO NT36672C physical touchscreen")){matchKinds|=1;return true;}
- if(same(t->value,"Virtual") && same(product->value,"NIO explicit USB Home")){matchKinds|=2;return true;}
+ auto*page=static_cast<OSNumber*>(d->get("PrimaryUsagePage"));auto*usage=static_cast<OSNumber*>(d->get("PrimaryUsage"));auto*score=static_cast<OSNumber*>(d->get("IOProbeScore"));
+ if(!t || !product || !page || !usage || !score || score->value!=2 || !d->get("IOClass") || !d->get("IOProviderClass") || d->get("IOMatchDefer"))return false;
+ if(same(t->value,"SPI") && same(product->value,"NIO NT36672C physical touchscreen") && page->value==13 && usage->value==4){matchKinds|=1;return true;}
+ if(same(t->value,"Virtual") && same(product->value,"NIO explicit USB Home") && page->value==1 && usage->value==6){matchKinds|=2;return true;}
  return false;}};
 static Catalogue catalog;static Catalogue*gIOCatalogue=&catalog;
 struct IOMemoryDescriptor:OSObject{const void*bytes;unsigned n;};
@@ -157,7 +158,7 @@ def main():
         else:
             cpp.write_text(source+'\nextern "C" int input_test(){return controls();}\n');dll=p/'input.dylib';sdk=run(['xcrun','--sdk','macosx','--show-sdk-path']).strip();run(['xcrun','--sdk','macosx','clang++','-isysroot',sdk,*flags,'-dynamiclib',cpp,'-o',dll]);rc=ctypes.CDLL(str(dll)).input_test()
         if rc:raise AssertionError('Actual sensor/report control failed: '+str(rc))
-    report={'actual_input_source_ARM64_and_host':True,'sensor_id_geometry_release_controls':30,'narrow_Product_Transport_matches':True,'pending_late_driver_preserved_and_completed':True,'physical_only_from_sensor':True,'virtual_Home_explicit_only':True,'runtime_verified':False}
+    report={'actual_input_source_ARM64_and_host':True,'sensor_id_geometry_release_controls':30,'narrow_Product_Transport_matches':True,'actual_descriptor_usage_and_score2':True,'pending_late_driver_preserved_and_completed':True,'physical_only_from_sensor':True,'virtual_Home_explicit_only':True,'runtime_verified':False}
     if args.donor:
         if not args.framework:ap.error('--donor requires --framework')
         sys.path.insert(0,str(args.framework/'kits/XnuPrelink'));import native_prelink as np

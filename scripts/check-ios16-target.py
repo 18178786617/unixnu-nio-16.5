@@ -581,6 +581,34 @@ def inspect_sandbox_observation_storage(data, image, np):
             'runtime_verified': False}
 
 
+def inspect_console_state_storage(data, image, np):
+    """Real putc/scanout shared state must survive in writable source-kernel DATA."""
+    sections = [(seg, sec) for seg in image['segments'] for sec in seg['sections']]
+    table = next(at for cmd, at, _ in image['commands'] if cmd == 2)
+    symoff, count, stroff, strsize = struct.unpack_from('<4I', data, table + 8)
+    require(symoff + count * 16 <= len(data) and stroff + strsize <= len(data), 'Console symbol table outside image')
+    found = []
+    for i in range(count):
+        key, kind, section, desc, address = struct.unpack_from('<IBBHQ', data, symoff + i * 16)
+        if kind & 0xe0: continue
+        require(key < strsize, 'Console symbol name outside image')
+        end = data.find(b'\0', stroff + key, stroff + strsize)
+        require(end >= 0, 'Console symbol name unterminated')
+        if data[stroff + key:end] != b'_nio_console_state': continue
+        require(kind & 0x0e == 0x0e and kind & 0x11 and not desc & 0xc0 and 1 <= section <= len(sections),
+                'Console state must be a strong section definition')
+        segment, region = sections[section - 1]
+        require(segment['name'] == '__DATA' and segment['initprot'] & 2 and segment['maxprot'] & 2 and
+                region['name'] == '__data' and address % 4 == 0 and
+                region['va'] <= address and address + 64 <= region['va'] + region['size'],
+                'Console state must be64B initialized writable DATA, never text/bootstrap')
+        at = np.backed_offset(image['segments'], address, 64, len(data))
+        require(struct.unpack_from('<16I', data, at) == (0x4e434f31,) + (0,) * 15, 'Console ABI1 initial state differs')
+        found.append(address)
+    require(len(found) == 1, 'Console writable state missing or duplicate')
+    return {'ABI': 1, 'address': hex(found[0]), 'bytes': 64, 'strong_writable_DATA': True, 'runtime_verified': False}
+
+
 def inspect_sandbox_provider(data, image, np, *, donor=False):
     """Check the genuine20F66 policy, ordinary kmod entry and original imports."""
     shift = 0 if donor else -0x1000000
@@ -1051,6 +1079,9 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
         for i in gop.PURE:
             require(text['va']<=owned_slots[i]<text['va']+text['filesize'], 'GOP pure backend slot unresolved: '+str(i))
         frame_info = gop.inspect_frame_info_backend(data, np)
+        console_state = inspect_console_state_storage(data, image, np)
+        require(b'CONSOLE: abi=' in data and '_native_legacy_prepare_scanout' in symbols,
+                'Actual console status/scanout consumer missing')
         hid_slots = gop.measure_hid(data,np,linked=True)
         for name in ('__ZTV16NioHidInput20F66','_nio_virtual_home_report','_nio_physical_hid_report',
                      '_nio_nvt_copy_touch','_nio_nvt_report','_native_touch_stage'):
@@ -1071,7 +1102,7 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
         require(b'provider=official42ff83e-event-only' in data and b'StateQueriesAvailable' in data,
                 'Actual notification-only consumer/properties missing')
         gop_report={'mode':'measured20F66CPU-GOP','virtual_entries':338,'instance_bytes':0x1660,
-                    'frame_info_slot212':frame_info,
+                    'frame_info_slot212':frame_info,'console_handoff_state':console_state,
                     'original_family_instructions_unchanged':True,'original_IOSurface_instructions_unchanged':True,
                     'actual_boot_call_sites':{},'runtime_verified':False}
         for name in ('_native_legacy_display_probe','_native_legacy_display_late_probe'):

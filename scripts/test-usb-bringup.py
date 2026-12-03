@@ -1502,7 +1502,7 @@ static int controls() {
     cxx = [*cc[:-1], 'c++'] if cc[-1] in ('cc', 'clang') else list(cc)
     usb = (DEVICE / 'package/UsbDebugCdc.cpp').read_text()
     lo = usb.index('    } else if (strEq(raw, "ioclient.state"))')
-    hi = usb.index('    } else if (strEq(raw, "diag"))', lo)
+    hi = usb.index('    } else if (strEq(raw, "console.state"))', lo)
     consumer = r'''#include <stdint.h>
 #include <stddef.h>
 static unsigned mode,calls,headers,rows;

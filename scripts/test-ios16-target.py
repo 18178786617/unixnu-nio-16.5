@@ -267,6 +267,30 @@ def sandbox_storage_controls(audit, framework, refused):
         else: raise AssertionError('Actual R85 panic kernel accepted')
 
 
+def console_storage_controls(audit, framework, refused):
+    sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
+    import native_prelink as np
+    base=0xfffffff007000000
+    data=bytearray(0x3000);strings=b'\0_nio_console_state\0'
+    struct.pack_into('<8I',data,0,0xfeedfacf,0x100000c,0,2,2,176,0,0)
+    struct.pack_into('<2I16s4Q4I',data,32,0x19,152,b'__DATA',base,0x2000,0,0x2000,3,3,1,0)
+    struct.pack_into('<16s16sQQIIIIIIII',data,104,b'__data',b'__DATA',base+0x1000,64,0x1000,2,0,0,0,0,0,0)
+    struct.pack_into('<6I',data,184,2,24,0x2200,1,0x2400,len(strings))
+    struct.pack_into('<IBBHQ',data,0x2200,1,0x0f,1,0,base+0x1000);data[0x2400:0x2400+len(strings)]=strings
+    struct.pack_into('<16I',data,0x1000,0x4e434f31,*([0]*15))
+    if audit.inspect_console_state_storage(data,np.macho(data),np)['ABI']!=1:raise AssertionError('Console ABI1 valid DATA refused')
+    for label,offset,fmt,value in (
+        ('Console read-only state',92,'<I',1),('Console nonwritable maxprot',88,'<I',1),
+        ('Console weak state',0x2206,'<H',0x80),('Console absolute state',0x2204,'<B',3),
+        ('Console unaligned state',0x2208,'<Q',base+0x1001),('Console outside section',0x2208,'<Q',base+0x1040),
+        ('Console incorrect ABI magic',0x1000,'<I',0),('Console fabricated preboot handoff',0x1020,'<I',1),
+        ('Console initial gate not text',0x1004,'<I',3)):
+        bad=bytearray(data);struct.pack_into(fmt,bad,offset,value)
+        try:audit.inspect_console_state_storage(bad,np.macho(bad),np)
+        except ValueError:refused.append(label)
+        else:raise AssertionError('Bad console state accepted: '+label)
+
+
 def security_controls(audit, framework, donor, refused):
     """Reject wrong actual-donor bytes/imports rather than accept symbol strings."""
     sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
@@ -1918,6 +1942,7 @@ def main():
     native_pan_binary_controls(audit, args.framework, refused)
     security_controls(audit, args.framework, args.donor, refused)
     sandbox_storage_controls(audit, args.framework, refused)
+    console_storage_controls(audit, args.framework, refused)
     image4_policy_controls(audit, args.framework, args.donor, config, refused)
     adt_policy_controls(args.framework, config, refused)
     storage_controls(audit, args.framework, args.donor, refused)
