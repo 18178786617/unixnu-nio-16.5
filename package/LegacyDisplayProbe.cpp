@@ -26,6 +26,7 @@ extern "C" int proc_selfpid(void);
 #include <console/video_console.h>
 #include <mach/kmod.h>
 #include <machine/machine_routines.h>
+#include <kern/thread.h>
 
 // The console's own record of the frame buffer. initialize_screen() fills v_baseaddr with the
 // kernel mapping it made; PE_state.video keeps the firmware's physical address, so a store
@@ -103,6 +104,56 @@ volatile uint64_t native_legacy_prepare_wait_us;
 // [10]originally-disabled batches [11]allowed text batches [12]last disable flag.
 // The local putc renderer is installed only by the SHA-verified RAM packer.
 volatile uint32_t nio_console_state[16] = {0x4e434f31u};
+// Producer work is bounded: no framebuffer I/O, sleeping, allocation or waiting.
+// qstate: head,tail,try-lock,dropped,started,passes,start-status,worker-ready,
+//         column,line,top,layout-rows,render-calls,rendered-bytes,reserved,reserved.
+volatile uint32_t nio_console_qstate[16];
+uint8_t nio_console_queue[65536];
+uint8_t nio_console_cells[90*90];
+__attribute__((section("__DATA,__data"))) uintptr_t nio_console_renderer = 0;
+void nio_console_enqueue(unsigned ch);
+unsigned nio_console_dequeue(uint8_t*,unsigned);
+void nio_console_async_start(void);
+void nio_console_enqueue(unsigned ch) {
+    __atomic_fetch_add(&nio_console_state[4],1u,__ATOMIC_RELAXED);
+    if(__atomic_load_n(&nio_console_state[1],__ATOMIC_ACQUIRE)>=2u)return;
+    if(__atomic_exchange_n(&nio_console_qstate[2],1u,__ATOMIC_ACQUIRE)) {
+        __atomic_fetch_add(&nio_console_qstate[3],1u,__ATOMIC_RELAXED);return;
+    }
+    const uint32_t head=nio_console_qstate[0],tail=nio_console_qstate[1];
+    if(head-tail<sizeof(nio_console_queue)) {
+        nio_console_queue[head&65535u]=uint8_t(ch);
+        __atomic_store_n(&nio_console_qstate[0],head+1u,__ATOMIC_RELEASE);
+    } else __atomic_fetch_add(&nio_console_qstate[3],1u,__ATOMIC_RELAXED);
+    __atomic_store_n(&nio_console_qstate[2],0u,__ATOMIC_RELEASE);
+}
+unsigned nio_console_dequeue(uint8_t*out,unsigned capacity) {
+    if(!out || !capacity || capacity>512u ||
+       __atomic_exchange_n(&nio_console_qstate[2],1u,__ATOMIC_ACQUIRE))return 0;
+    const uint32_t head=nio_console_qstate[0],tail=nio_console_qstate[1];
+    uint32_t n=head-tail;if(n>capacity)n=capacity;
+    for(uint32_t i=0;i<n;++i)out[i]=nio_console_queue[(tail+i)&65535u];
+    __atomic_store_n(&nio_console_qstate[1],tail+n,__ATOMIC_RELEASE);
+    __atomic_store_n(&nio_console_qstate[2],0u,__ATOMIC_RELEASE);return n;
+}
+static void nio_console_worker(void*,wait_result_t) {
+    nio_console_qstate[7]=1;
+    while(__atomic_load_n(&nio_console_state[1],__ATOMIC_ACQUIRE)<3u) {
+        // The exact local RAM packer supplies a measured executable address.
+        uintptr_t entry=__atomic_load_n(&nio_console_renderer,__ATOMIC_ACQUIRE);
+        if(entry){reinterpret_cast<void(*)(void)>(entry)();++nio_console_qstate[5];}
+        IOSleep(20);
+    }
+    nio_console_qstate[7]=0;thread_terminate(current_thread());
+}
+void nio_console_async_start(void) {
+    if(!nio_console_renderer || __atomic_exchange_n(&nio_console_qstate[4],1u,__ATOMIC_ACQ_REL))return;
+    thread_t thread=nullptr;
+    kern_return_t rc=kernel_thread_start(nio_console_worker,nullptr,&thread);
+    nio_console_qstate[6]=uint32_t(rc);
+    if(!rc)thread_deallocate(thread);
+    else __atomic_store_n(&nio_console_qstate[4],0u,__ATOMIC_RELEASE);
+}
 static bool nio_console_claim_scanout(void) {
 	uint32_t expected = 0;
 	if (__atomic_compare_exchange_n(&nio_console_state[1], &expected, 3u, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
@@ -925,6 +976,7 @@ __attribute__((noinline)) void native_legacy_verdict(const char *where) {
 }
 
 void native_legacy_display_probe(void) {
+    nio_console_async_start();
 	// Two call sites reach this boot-thread entry. Run the class constructors once: a second
 	// postModLoad would try to register the same metaclasses again.
 	if (native_legacy_stage) {

@@ -1080,6 +1080,9 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             require(text['va']<=owned_slots[i]<text['va']+text['filesize'], 'GOP pure backend slot unresolved: '+str(i))
         frame_info = gop.inspect_frame_info_backend(data, np)
         console_state = inspect_console_state_storage(data, image, np)
+        for name in ('_nio_console_enqueue','_nio_console_dequeue','_nio_console_async_start','_nio_console_renderer',
+                     '_nio_console_cells','_nio_console_qstate','_nio_console_queue'):
+            require(name in symbols,'Actual asynchronous console provider missing:'+name)
         require('_nio_console_text_phase' in symbols and '_nio_volatile_open_result' in symbols,
                 'Actual console printf gate and final state-open observer must be compiled, not just configured')
         for caller,callee in (('_conslog_putc','_nio_console_text_phase'),('_cons_putc_locked','_nio_console_text_phase'),

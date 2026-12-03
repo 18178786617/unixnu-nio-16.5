@@ -41,7 +41,7 @@ int nio_desktop_exit_snapshot(unsigned int, uint64_t *, unsigned int);
 int nio_cache_snapshot(uint64_t *, unsigned int);
 int nio_data_snapshot(uint64_t *, unsigned int);
 int nio_ioclient_snapshot(unsigned int, uint64_t *, unsigned int);
-extern volatile uint32_t nio_console_state[16];
+extern volatile uint32_t nio_console_state[16], nio_console_qstate[16];
 extern volatile uint32_t nio_keyevents_interests, nio_keyevents_general_interests, nio_keyevents_refused_opens;
 extern volatile uint32_t nio_state_opens, nio_state_calls, nio_state_queries, nio_state_refusals, nio_state_last_selector;
 extern volatile int nio_state_last_status, nio_state_environment_status;
@@ -1265,6 +1265,9 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         s.reply.writeStr(buf);
         snprintf(buf,sizeof(buf),"[usb] CONSOLEFLOW: disabled_batches=%u allowed_text_batches=%u last_original_disabled=%u source=real8796-cnputs\r\n",
                  nio_console_state[10],nio_console_state[11],nio_console_state[12]);
+        s.reply.writeStr(buf);
+        snprintf(buf,sizeof(buf),"[usb] CONSOLEASYNC: queued=%u consumed=%u drops=%u started=%u passes=%u start_status=%d worker=%u renders=%u rendered_bytes=%u source=independent-kernel-thread\r\n",
+                 nio_console_qstate[0],nio_console_qstate[1],nio_console_qstate[3],nio_console_qstate[4],nio_console_qstate[5],(int)nio_console_qstate[6],nio_console_qstate[7],nio_console_qstate[12],nio_console_qstate[13]);
         s.reply.writeStr(buf);
     } else if (strEq(raw, "diag")) {
         snprintf(buf, sizeof(buf),

@@ -306,6 +306,50 @@ static int controls(){
     return {'actual8796_cnputs_ARM64_host':True,'disabled_text_only_gate_controls':7,'UI_handoff_and_unrelated_paths_preserved':True,'runtime_verified':False}
 
 
+def console_async_controls(compiler,target,flags,zig):
+    text=(DEVICE/'package/LegacyDisplayProbe.cpp').read_text()
+    begin=text.index('void nio_console_enqueue(unsigned ch) {')
+    end=text.index('static void nio_console_worker(',begin)
+    actual=text[begin:end]
+    prefix='''#include <stdint.h>
+volatile uint32_t nio_console_state[16]={0x4e434f31u};volatile uint32_t nio_console_qstate[16];uint8_t nio_console_queue[65536];
+'''
+    suffix=r'''
+static int controls(){
+ uint8_t buf[514];for(auto&x:buf)x=0x55;
+ if(nio_console_dequeue(buf,0) || nio_console_dequeue(nullptr,1) || nio_console_dequeue(buf,513))return 1;
+ nio_console_enqueue('A');if(nio_console_state[4]!=1 || nio_console_qstate[0]!=1)return 2;
+ if(nio_console_dequeue(buf+1,512)!=1 || buf[0]!=0x55 || buf[1]!='A' || buf[2]!=0x55 || buf[513]!=0x55)return 3;
+ nio_console_qstate[2]=1;nio_console_enqueue('B');if(nio_console_qstate[3]!=1 || nio_console_qstate[0]!=1)return 4;
+ if(nio_console_dequeue(buf,512))return 5;nio_console_qstate[2]=0;
+ nio_console_state[1]=3;nio_console_enqueue('C');if(nio_console_qstate[0]!=1)return 6;nio_console_state[1]=0;
+ for(unsigned i=0;i<65536u;++i)nio_console_enqueue(i&255u);
+ if(nio_console_qstate[0]-nio_console_qstate[1]!=65536u)return 7;
+ nio_console_enqueue(9);if(nio_console_qstate[3]!=2)return 8;
+ for(unsigned offset=0;offset<65536u;offset+=512u){if(nio_console_dequeue(buf+1,512)!=512)return 9;for(unsigned i=0;i<512;++i)if(buf[i+1]!=uint8_t(offset+i))return 10;}
+ if(nio_console_qstate[0]!=nio_console_qstate[1] || nio_console_dequeue(buf,512))return 11;
+ nio_console_qstate[0]=nio_console_qstate[1]=0xfffffffeu;
+ nio_console_enqueue('x');nio_console_enqueue('y');nio_console_enqueue('z');
+ if(nio_console_qstate[0]!=1 || nio_console_dequeue(buf,3)!=3 || buf[0]!='x' || buf[1]!='y' || buf[2]!='z')return 12;
+ return 0;
+}
+'''
+    source=prefix+actual+suffix
+    with tempfile.TemporaryDirectory() as td:
+        p=Path(td);cpp=p/'async-console.cpp';obj=p/'async.o';cpp.write_text(source+'\n__attribute__((used)) int test(){return controls();}\n')
+        run([*compiler,*target,*flags,'-c',cpp,'-o',obj])
+        if obj.read_bytes()[:8]!=bytes.fromhex('cffaedfe0c000001'):raise AssertionError('Async console notARM64')
+        if zig:
+            cpp.write_text(source+'\nextern "C" __declspec(dllexport) int test(){return controls();}\n');dll=p/'async.dll'
+            run([*compiler,'-target','x86_64-windows-gnu',*flags,'-c',cpp,'-o',obj]);run([str(zig),'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),obj]);lib=ctypes.CDLL(str(dll));rc=lib.test();ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+        else:
+            cpp.write_text(source+'\nextern "C" int test(){return controls();}\n');dll=p/'async.dylib';sdk=run(['xcrun','--sdk','macosx','--show-sdk-path']).strip();run(['xcrun','--sdk','macosx','clang++','-isysroot',sdk,*flags,'-dynamiclib',cpp,'-o',dll]);rc=ctypes.CDLL(str(dll)).test()
+        if rc:raise AssertionError('Actual async queue control:'+str(rc))
+    if any(x in actual for x in ('IOSleep','fb_base','vinfo','kernel_thread','while(')):
+        raise AssertionError('Console producer must not wait or access MMIO')
+    return {'actual_ARM64_host_queue_controls':12,'bounded65536byte_ring':True,'producer_never_waits_or_paints':True,'overflow_explicit':True,'runtime_verified':False}
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--source',type=Path,required=True)
@@ -392,6 +436,7 @@ def main():
         compiler=['xcrun','--sdk','iphoneos','clang++']
         target += ['-isysroot',run(['xcrun','--sdk','iphoneos','--show-sdk-path']).strip()]
     console_flow_report=console_flow_controls(compiler,target,flags,args.zig)
+    async_report=console_async_controls(compiler,target,flags,args.zig)
     console_report=console_gate_controls(compiler,target,flags,args.zig)
     hid_report=hid_load_controls(compiler,target,flags,args.zig)
     keyevent_report=keyevents_controls(keyevents,compiler,target,flags,args.zig)
@@ -501,7 +546,7 @@ static int controls(){
                       'measured338_and1660':bool(args.donor),'actual_generated_queue_and_pixel_ARM64':True,
                       'host_queue_geometry_pixels_controls':15,'frame_info_ABI_controls':9,
                       'volatile_state_and_notification_controls':keyevent_report,'volatile_environment_controls':environment_report,'HID_load_controls':hid_report,
-                      'console_handoff_controls':console_report,'actual_cnputs_flow_controls':console_flow_report,
+                      'console_handoff_controls':console_report,'actual_cnputs_flow_controls':console_flow_report,'async_console_queue_controls':async_report,
                       'actual_R90_low32_vptr_corruption_reproduced':True,
                       'source_and_donor_refusals':refused,
                       'foreign_DPU_execution_removed':True,'original_start_completion_preserved':True,
