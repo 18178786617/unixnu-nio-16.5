@@ -1,0 +1,29 @@
+{
+  "repository": "18178786617/unixnu-nio-16.5",
+  "run_id": "47077893035",
+  "run_number": "99",
+  "run_attempt": "1",
+  "source": "738306b1e2056620ce62cc28c223f633a5573a39",
+  "os_profile": "ios-16.5-20F66",
+  "ipsw_build": "20F66",
+  "architecture": "arm64",
+  "source_xnu": "8796.101.5",
+  "source_xnu_commit": "aca3beaa3dfbd42498b42c5e5ce20a938e6554e5",
+  "donor_sha256": "e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5",
+  "build_result": "success",
+  "runtime_qualified": false,
+  "phone_changed": false,
+  "collected_at": "2026-12-03T09:49:01.356006+00:00",
+  "runner_execution": {
+    "RUNNER_OS": "macOS",
+    "RUNNER_ARCH": "ARM64",
+    "RUNNER_NAME": "GitHub Actions 1000001482",
+    "ImageOS": "macos26",
+    "ImageVersion": "20261123.0526.1"
+  },
+  "collector_executed": true,
+  "candidate_present": true,
+  "stage": "source-and-prelink-only-not-bootable-delivery",
+  "kernel_sha256": "6a8a9fe53ceff9db3b5147420f0138122dffd910760fa1f185192310d0cb82bf",
+  "kernel_bytes": 56971264
+}
