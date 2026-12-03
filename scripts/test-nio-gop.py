@@ -136,8 +136,17 @@ static int controls(){
             lib=ctypes.CDLL(str(dll));rc=lib.test();ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
             if rc:raise AssertionError('Actual generated queue/CPU pixel control '+str(rc))
         else:
-            cpp.write_text(text+'\nint main(){return controls();}\n');exe=root/'actual-layout'
-            run([*compiler,*flags,'-fhosted',cpp,'-o',exe]);run([exe])
+            # macOS host execution must be linked against the macOS SDK, never
+            # the iphoneos compiler used for the actual ARM64 object. An
+            # arm64-apple-ios -fhosted executable cannot launch on the macOS
+            # host and exits non-zero with empty stdout/stderr (R87 failure).
+            # Match test-nio-aes.py / test-nio-ram-block.py: emit a macOS dylib
+            # and drive the real generated queue/pixel controls via ctypes.
+            cpp.write_text(text+'\nextern "C" int gop_test(){return controls();}\n');dylib=root/'actual-layout.dylib'
+            macos_sdk=run(['xcrun','--sdk','macosx','--show-sdk-path']).strip()
+            run(['xcrun','--sdk','macosx','clang++','-isysroot',macos_sdk,*flags,'-dynamiclib',cpp,'-o',dylib])
+            lib=ctypes.CDLL(str(dylib));rc=lib.gop_test()
+            if rc:raise AssertionError('Actual generated queue/CPU pixel control '+str(rc))
     print(json.dumps({'fixed_official_source':b.SOURCE,'fixed_git_blobs':len(sources),
                       'measured338_and1660':bool(args.donor),'actual_generated_queue_and_pixel_ARM64':True,
                       'host_queue_geometry_pixels_controls':15,'source_and_donor_refusals':refused,
