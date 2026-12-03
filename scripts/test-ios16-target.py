@@ -673,11 +673,11 @@ def process_snapshot_binary_controls(audit, framework, refused):
     base = 0xfffffff007000000
 
     def fixture(*, weak=False, span=256, kernel_text=True, marker=True, duplicate=False,
-                sysctl=False, abort=False, exit_state=False, desktop_exit=False):
+                sysctl=False, abort=False, exit_state=False, desktop_exit=False, ioclient=False):
         data = bytearray(0x3000)
         text_name = b'__TEXT_EXEC' if kernel_text else b'__FAKE_EXEC'
         segment = struct.pack('<2I16s4Q4I', 0x19, 72, text_name, base, 0x2000, 0, 0x2000, 5, 5, 0, 0)
-        provider = (b'_nio_desktop_exit_snapshot' if desktop_exit else b'_nio_exit_snapshot' if exit_state else
+        provider = (b'_nio_ioclient_snapshot' if ioclient else b'_nio_desktop_exit_snapshot' if desktop_exit else b'_nio_exit_snapshot' if exit_state else
                     b'_nio_abort_snapshot' if abort else b'_nio_sysctl_snapshot' if sysctl else b'_nio_process_thread_snapshot')
         symbols = [(provider, base + 0x1000, 0x80 if weak else 0),
                    (b'_after_process_snapshot', base + 0x1000 + span, 0)]
@@ -697,7 +697,8 @@ def process_snapshot_binary_controls(audit, framework, refused):
         data[0x2000:0x2000 + len(entries)] = entries
         data[0x2200:0x2200 + len(strings)] = strings
         if marker:
-            text = (b'provider=real-xnu8796-original-exit-context\0DESKROW:\0DESKDESC:\0own-saved-context-not-guaranteed-fault-PC\0' if desktop_exit else
+            text = (b'provider=real-xnu8796-call-lifecycle\0IOCHEAD:\0IOCMAP:\0' if ioclient else
+                    b'provider=real-xnu8796-original-exit-context\0DESKROW:\0DESKDESC:\0own-saved-context-not-guaranteed-fault-PC\0' if desktop_exit else
                     b'provider=real-xnu8796-original-exit\0EXITROW:\0EXITMAP:\0' if exit_state else
                     b'provider=real-xnu8796-original-kcdata\0ABORT_DESC:\0ABORT_PAYLOAD:\0' if abort else
                     b'provider=real-xnu8796-sysctl\0SYSCTLMAP:\0malformed-or-unavailable\0' if sysctl else
@@ -723,6 +724,34 @@ def process_snapshot_binary_controls(audit, framework, refused):
             refused.append(label)
         else:
             raise AssertionError('Invalid process provider was accepted: ' + label)
+    def ioclient_inspect(data):
+        return audit.inspect_process_snapshot_provider(data, np.macho(data), np, symbol='_nio_ioclient_snapshot',
+            markers=(b'provider=real-xnu8796-call-lifecycle', b'IOCHEAD:', b'IOCMAP:'), row_words=24, row_capacity=32)
+    report = ioclient_inspect(fixture(ioclient=True))
+    if report['row_words'] != 24 or report['row_capacity'] != 32:
+        raise AssertionError('Connection lifecycle positive binary control failed')
+    for label, options in (('weak connection provider', {'weak': True}),
+                           ('tiny connection provider', {'span': 4}),
+                           ('connection outside core text', {'kernel_text': False}),
+                           ('connection USB consumer absent', {'marker': False}),
+                           ('duplicate connection provider', {'duplicate': True})):
+        try:
+            ioclient_inspect(fixture(ioclient=True, **options))
+        except ValueError:
+            refused.append(label)
+        else:
+            raise AssertionError('Invalid connection provider accepted: ' + label)
+    actual_r89 = DEVICE.parents[1] / 'out/cand89-local-c1aba09e/kernel.macho'
+    if actual_r89.is_file():
+        data = actual_r89.read_bytes()
+        if hashlib.sha256(data).hexdigest() != '165c1810b92630853007064fbe33ae5c243cb612195244894cb7b2e0ba72effe':
+            raise AssertionError('Recorded R89 candidate identity changed')
+        try:
+            ioclient_inspect(data)
+        except ValueError:
+            refused.append('actual R89 missing connection lifecycle evidence')
+        else:
+            raise AssertionError('Actual R89 accepted without lifecycle observer')
     def sysctl_inspect(data):
         return audit.inspect_process_snapshot_provider(data, np.macho(data), np, symbol='_nio_sysctl_snapshot',
             markers=(b'provider=real-xnu8796-sysctl', b'SYSCTLMAP:', b'malformed-or-unavailable'), row_words=32)

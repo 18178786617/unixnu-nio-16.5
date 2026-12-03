@@ -787,7 +787,7 @@ def inspect_native_vm_geometry(data, image, np):
 
 def inspect_process_snapshot_provider(data, image, np, *, symbol='_nio_process_thread_snapshot',
                                      markers=(b'provider=real-xnu8796-readonly', b'PROCESS: malformed-core-snapshot', b'SCHED: tid='),
-                                     row_words=40):
+                                     row_words=40, row_capacity=8):
     """Require the actual strong core code and USB consumer, not a weak report."""
     table = next(offset for command, offset, _ in image['commands'] if command == 2)
     symoff, count, stroff, strsize = struct.unpack_from('<4I', data, table + 8)
@@ -818,7 +818,7 @@ def inspect_process_snapshot_provider(data, image, np, *, symbol='_nio_process_t
     np.backed_offset(image['segments'], start, length, len(data))
     require(all(marker in data for marker in markers), 'Actual USB snapshot consumer/check absent')
     return {'mode': 'strong-core8796-readonly', 'symbol': symbol, 'address': hex(start), 'body_bytes': length,
-            'row_capacity': 8, 'row_words': row_words, 'runtime_verified': False}
+            'row_capacity': row_capacity, 'row_words': row_words, 'runtime_verified': False}
 
 
 def inspect_execution_snapshot_provider(data, image, np):
@@ -982,7 +982,7 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
     marker = symbols['_kalloc_sparse_prelink_index_version']
     at = np.backed_offset(image['segments'], marker, 4, len(data))
     require(struct.unpack_from('<I', data, at)[0] == 1, 'Missing source sparse-prelink implementation')
-    process_report, execution_report, sysctl_report, abort_report, exit_report, desktop_exit_report = (None,) * 6
+    process_report, execution_report, sysctl_report, abort_report, exit_report, desktop_exit_report, ioclient_report = (None,) * 7
     if require_usb:
         process_report = inspect_process_snapshot_provider(data, image, np)
         execution_report = inspect_execution_snapshot_provider(data, image, np)
@@ -995,6 +995,9 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
         desktop_exit_report = inspect_process_snapshot_provider(data, image, np, symbol='_nio_desktop_exit_snapshot',
             markers=(b'provider=real-xnu8796-original-exit-context', b'DESKROW:', b'DESKDESC:',
                      b'own-saved-context-not-guaranteed-fault-PC'), row_words=128)
+        ioclient_report = inspect_process_snapshot_provider(data, image, np, symbol='_nio_ioclient_snapshot',
+            markers=(b'provider=real-xnu8796-call-lifecycle', b'IOCHEAD:', b'IOCMAP:'), row_words=24, row_capacity=32)
+        require('_nio_ioclient_record' in symbols, 'Real connection lifecycle recorder missing')
         for name in ('_nio_data_snapshot', '_native_ram_block_volume_seed', '_native_ram_volatile_only',
                      '_native_owner_data_stage', '_native_owner_data_status',
                      '__ZTV14NativeRamBlock', '_nio_cache_snapshot',
@@ -1087,6 +1090,7 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             'process_snapshot_provider': process_report, 'execution_snapshot_provider': execution_report,
             'sysctl_snapshot_provider': sysctl_report, 'abort_snapshot_provider': abort_report,
             'exit_snapshot_provider': exit_report, 'desktop_exit_snapshot_provider': desktop_exit_report,
+            'ioclient_lifecycle_provider': ioclient_report,
             'runtime_qualified': False}
 
 

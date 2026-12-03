@@ -947,4 +947,116 @@ diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
 +	nio_record_exit(19, p, p->p_xstat, 0, p->p_exit_reason);
  
  	proc_lock(p);
+diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
+--- a/iokit/Kernel/IOUserClient.cpp
++++ b/iokit/Kernel/IOUserClient.cpp
+@@ -51,2 +51,5 @@
+ #include <sys/code_signing.h>
++#include <sys/errno.h>
++#include <kern/thread.h>
++#include <machine/machine_routines.h>
+ 
+@@ -602,2 +605,78 @@
++/* R89: observe real calls and releases without changing their result. */
++extern "C" {
++static uint64_t nio_ioclient_rows[32][24];
++static uint64_t nio_ioclient_ticket;
++static unsigned int nio_ioclient_frozen;
++
++__attribute__((noinline)) void
++nio_ioclient_record(unsigned int stage, const void *object, unsigned int selector, int result, uintptr_t caller)
++{
++	if (!object || stage < 1 || stage > 4 ||
++	    __atomic_load_n(&nio_ioclient_frozen, __ATOMIC_ACQUIRE)) return;
++	if (stage <= 2) {
++		char name[16] = {};
++		proc_selfname(name, sizeof(name));
++		if (strcmp(name, "backboardd") && strcmp(name, "SpringBoard")) return;
++	} else {
++		bool tracked = false;
++		for (unsigned int i = 0; i < 32; ++i) {
++			if (__atomic_load_n(&nio_ioclient_rows[i][6], __ATOMIC_RELAXED) == (uintptr_t)object) {
++				tracked = true;
++				break;
++			}
++		}
++		if (!tracked) return;
++	}
++	uint64_t words[27] = {};
++	vm_size_t copied = ml_nofault_copy((vm_offset_t)object, (vm_offset_t)words, sizeof(words));
++	uint64_t ticket = __atomic_add_fetch(&nio_ioclient_ticket, 1ULL, __ATOMIC_RELAXED);
++	uint64_t *row = nio_ioclient_rows[(ticket - 1) % 32];
++	uint64_t generation = __atomic_load_n(row, __ATOMIC_RELAXED);
++	if ((generation & 1) || !__atomic_compare_exchange_n(row, &generation, generation + 1,
++	    false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return;
++	uint64_t payload[24] = {};
++	payload[1] = 1;
++	payload[2] = ticket;
++	payload[3] = stage;
++	payload[4] = proc_selfpid();
++	payload[5] = thread_tid(current_thread());
++	payload[6] = (uintptr_t)object;
++	payload[7] = words[0];
++	payload[8] = (uint32_t)words[1];
++	payload[9] = selector;
++	payload[10] = (uint64_t)(int64_t)result;
++	payload[11] = mach_absolute_time();
++	payload[12] = copied;
++	payload[13] = caller;
++	for (unsigned int i = 0; i < 10; ++i) payload[14 + i] = words[17 + i];
++	for (unsigned int i = 1; i < 24; ++i) __atomic_store_n(row + i, payload[i], __ATOMIC_RELAXED);
++	__atomic_store_n(row, generation + 2, __ATOMIC_RELEASE);
++	if (copied != sizeof(words) || words[0] == 0 || words[0] == UINT64_MAX ||
++	    words[0] == 0xfffffff000000000ULL) {
++		__atomic_store_n(&nio_ioclient_frozen, (unsigned int)((ticket - 1) % 32) + 1, __ATOMIC_RELEASE);
++	}
++}
++
++int nio_ioclient_snapshot(unsigned int slot, uint64_t *out, unsigned int count);
++int
++nio_ioclient_snapshot(unsigned int slot, uint64_t *out, unsigned int count)
++{
++	if (slot >= 32 || !out || count != 24) return EINVAL;
++	uint64_t *row = nio_ioclient_rows[slot];
++	for (unsigned int attempt = 0; attempt < 3; ++attempt) {
++		uint64_t generation = __atomic_load_n(row, __ATOMIC_ACQUIRE);
++		if (!generation) return ENOENT;
++		if (generation & 1) continue;
++		for (unsigned int i = 1; i < 24; ++i) out[i] = __atomic_load_n(row + i, __ATOMIC_RELAXED);
++		__atomic_thread_fence(__ATOMIC_ACQUIRE);
++		if (generation == __atomic_load_n(row, __ATOMIC_ACQUIRE)) {
++			out[0] = generation;
++			return 0;
++		}
++	}
++	return EBUSY;
++}
++}
++
+ void
+ iokit_remove_connect_reference(LIBKERN_CONSUMED io_object_t obj )
+@@ -612,1 +698,2 @@ iokit_remove_connect_reference(LIBKERN_CONSUMED io_object_t obj )
++	nio_ioclient_record(3, obj, ~0U, 0, (uintptr_t)__builtin_return_address(0));
+ 	if ((uc = OSDynamicCast(IOUserClient, obj))) {
+@@ -6322,2 +6409,3 @@ IOUserClient::callExternalMethod(uint32_t selector, IOExternalMethodArguments * args)
+ 	IOReturn ret;
++	nio_ioclient_record(1, this, selector, 0, (uintptr_t)__builtin_return_address(0));
+ 
+@@ -6338,3 +6426,4 @@ IOUserClient::callExternalMethod(uint32_t selector, IOExternalMethodArguments * args)
+ 	}
++	nio_ioclient_record(2, this, selector, ret, (uintptr_t)__builtin_return_address(0));
+ 	return ret;
+ }
+diff --git a/libkern/c++/OSObject.cpp b/libkern/c++/OSObject.cpp
+--- a/libkern/c++/OSObject.cpp
++++ b/libkern/c++/OSObject.cpp
+@@ -165,2 +165,4 @@
++extern "C" void nio_ioclient_record(unsigned int, const void *, unsigned int, int, uintptr_t);
++
+ void
+ OSObject::taggedRelease(const void *tag, const int when) const
+@@ -228,2 +230,3 @@ OSObject::taggedRelease(const void *tag, const int when) const
+ 	if (newCount == 0xffff) {
++		nio_ioclient_record(4, this, ~0U, when, (uintptr_t)__builtin_return_address(0));
+ 		(const_cast<OSObject *>(this))->free();
 

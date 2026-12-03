@@ -1441,6 +1441,102 @@ static int controls(){Session s;for(mode=0;mode<16;++mode){calls=allocated=frees
             'original_signal_and_exit_unchanged': True, 'runtime_verified': False}
 
 
+def ioclient_lifecycle_controls(cc, target, zig):
+    """Execute the actual fixed ring and no-fault snapshots with API doubles."""
+    patch = (DEVICE / 'patches/xnu-8796/nio-boot-state-observer.patch').read_text()
+    lo = patch.index('+static uint64_t nio_ioclient_rows')
+    hi = patch.index('\n void\n iokit_remove_connect_reference', lo)
+    actual = '\n'.join(line[1:] for line in patch[lo:hi].splitlines() if line.startswith('+'))
+    for token in ('->', 'IOMalloc', 'IOLock', 'thread_suspend(', 'thread_resume(', '->release(', '->retain('):
+        if token in actual:
+            raise AssertionError('Connection observer gained unsafe dereference/mutation: ' + token)
+    for stage, call in ((1, 'this, selector, 0'), (2, 'this, selector, ret'),
+                        (3, 'obj, ~0U, 0'), (4, 'this, ~0U, when')):
+        token = 'nio_ioclient_record(' + str(stage) + ', ' + call + ', (uintptr_t)__builtin_return_address(0));'
+        if patch.count(token) != 1:
+            raise AssertionError('Real call/free boundary missing: ' + token)
+    prefix = r'''#include <stdint.h>
+#include <stddef.h>
+#define EINVAL 22
+#define ENOENT 2
+#define EBUSY 16
+typedef uintptr_t vm_offset_t;
+typedef size_t vm_size_t;
+static unsigned mode, reads;
+static void proc_selfname(char *p,int n) {const char*s=mode==1?"other":mode==2?"SpringBoard":"backboardd";for(int i=0;i<n;++i){p[i]=s[i];if(!s[i])break;}}
+static int proc_selfpid() {return 57;}
+static void *current_thread() {return (void*)1;}
+static uint64_t thread_tid(void *) {return 373;}
+static uint64_t mach_absolute_time() {return 123456;}
+static int strcmp(const char*a,const char*b) {while(*a && *a==*b){++a;++b;}return (unsigned char)*a-(unsigned char)*b;}
+static vm_size_t ml_nofault_copy(vm_offset_t s,vm_offset_t d,vm_size_t n) {++reads;if(mode==3)return 0;for(size_t i=0;i<n;++i)((volatile unsigned char*)d)[i]=((const unsigned char*)s)[i];return n;}
+extern "C" {
+'''
+    suffix = r'''
+static uint64_t object[27];
+static void reset() {for(unsigned i=0;i<32;++i)for(unsigned j=0;j<24;++j)nio_ioclient_rows[i][j]=0;nio_ioclient_ticket=nio_ioclient_frozen=reads=mode=0;for(unsigned j=0;j<27;++j)object[j]=0x100+j;object[0]=0xfffffff004debde8ULL;object[1]=5;}
+static int controls() {
+ uint64_t out[26];reset();for(unsigned i=0;i<26;++i)out[i]=0xface;
+ if(nio_ioclient_snapshot(0,out+1,24)!=ENOENT)return 1;
+ if(nio_ioclient_snapshot(32,out+1,24)!=EINVAL || nio_ioclient_snapshot(0,0,24)!=EINVAL || nio_ioclient_snapshot(0,out+1,23)!=EINVAL || nio_ioclient_snapshot(0,out+1,25)!=EINVAL)return 2;
+ for(unsigned i=0;i<26;++i)if(out[i]!=0xface)return 3;
+ mode=1;nio_ioclient_record(1,object,6,0,0x111);if(reads || nio_ioclient_ticket)return 4;
+ mode=0;nio_ioclient_record(0,object,6,0,0);nio_ioclient_record(5,object,6,0,0);nio_ioclient_record(1,0,6,0,0);nio_ioclient_record(3,object,6,0,0);if(reads || nio_ioclient_ticket)return 5;
+ nio_ioclient_record(1,object,6,0,0x111);if(nio_ioclient_snapshot(0,out+1,24) || out[0]!=0xface || out[25]!=0xface)return 6;
+ uint64_t*r=out+1;if(r[1]!=1 || r[2]!=1 || r[3]!=1 || r[4]!=57 || r[5]!=373 || r[6]!=(uintptr_t)object || r[7]!=object[0] || r[8]!=5 || r[9]!=6 || r[10] || r[11]!=123456 || r[12]!=216 || r[13]!=0x111)return 7;
+ for(unsigned i=0;i<10;++i)if(r[14+i]!=object[17+i])return 8;
+ object[1]=4;nio_ioclient_record(2,object,6,-7,0x222);if(nio_ioclient_snapshot(1,out+1,24) || out[9]!=4 || out[11]!=(uint64_t)(int64_t)-7)return 9;
+ mode=1;nio_ioclient_record(4,object,~0U,1,0x444);if(nio_ioclient_snapshot(2,out+1,24) || out[4]!=4 || out[14]!=0x444)return 10;
+ nio_ioclient_record(3,object,~0U,0,0x333);if(nio_ioclient_snapshot(3,out+1,24) || out[4]!=3)return 11;
+ reset();for(unsigned i=0;i<40;++i)nio_ioclient_record(1,object,i,0,0);if(nio_ioclient_snapshot(0,out+1,24) || out[3]!=33 || out[10]!=32)return 12;
+ nio_ioclient_rows[0][0]|=1;if(nio_ioclient_snapshot(0,out+1,24)!=EBUSY)return 13;
+ reset();nio_ioclient_rows[0][0]=1;nio_ioclient_record(1,object,0,0,0);if(nio_ioclient_rows[0][0]!=1 || nio_ioclient_rows[0][2])return 14;
+ reset();nio_ioclient_record(1,object,6,0,0);object[0]=0xfffffff000000000ULL;nio_ioclient_record(2,object,6,0,0);if(!nio_ioclient_frozen)return 15;
+ uint64_t ticket=nio_ioclient_ticket;nio_ioclient_record(3,object,0,0,0);if(nio_ioclient_ticket!=ticket)return 16;
+ reset();mode=3;nio_ioclient_record(1,object,0,0,0);if(nio_ioclient_snapshot(0,out+1,24) || out[13] || !nio_ioclient_frozen)return 17;
+ reset();mode=2;nio_ioclient_record(1,object,0,0,0);if(nio_ioclient_snapshot(0,out+1,24))return 18;
+ return 0;
+}
+'''
+    flags = ['-std=c++17', '-O2', '-ffreestanding', '-fno-stack-protector', '-fno-sanitize=all', '-Werror']
+    cxx = [*cc[:-1], 'c++'] if cc[-1] in ('cc', 'clang') else list(cc)
+    usb = (DEVICE / 'package/UsbDebugCdc.cpp').read_text()
+    lo = usb.index('    } else if (strEq(raw, "ioclient.state"))')
+    hi = usb.index('    } else if (strEq(raw, "diag"))', lo)
+    consumer = r'''#include <stdint.h>
+#include <stddef.h>
+static unsigned mode,calls,headers,rows;
+static bool strEq(const char*a,const char*b){while(*a && *a==*b){++a;++b;}return *a==*b;}
+struct Reply{void writeStr(const char*){}};struct Session{Reply reply;};
+__attribute__((format(printf,3,4))) static int snprintf(char*p,size_t n,const char*f,...){if(n)*p=0;if(f[6]=='I' && f[7]=='O' && f[8]=='C'){if(f[9]==':')++rows;else if(f[9]=='H')++headers;}return 0;}
+extern "C" int nio_ioclient_snapshot(unsigned slot,uint64_t*r,unsigned n){++calls;if(n!=24 || slot || mode==1)return 2;for(unsigned i=0;i<n;++i)r[i]=0;r[0]=mode==2?3:mode==3?0:2;r[1]=mode==4?2:1;r[2]=mode==5?0:1;r[3]=mode==6?0:mode==7?5:1;r[4]=mode==8?0x80000000ULL:57;r[12]=mode==9?217:216;return 0;}
+static void command(Session&s,const char*raw){char buf[512];if(false){
+''' + usb[lo:hi] + r'''} }
+static int controls(){Session s;for(mode=0;mode<10;++mode){calls=headers=rows=0;command(s,"ioclient.state");if(calls!=32 || rows!=(mode==0?1U:0U) || headers!=(mode==0?1U:0U))return 30+mode;}return 0;}
+'''
+    with tempfile.TemporaryDirectory() as td:
+        directory = Path(td)
+        for stem, text in (('ioclient-core', prefix + actual + suffix), ('ioclient-usb', consumer)):
+            path, obj = directory / (stem + '.cpp'), directory / (stem + '.o')
+            path.write_text(text + '\n__attribute__((used)) int test(){return controls();}\n')
+            run([*cxx, *target, *flags, '-Wformat', '-c', path, '-o', obj])
+            check_arm64(obj)
+            if sys.platform == 'win32':
+                path.write_text(text + '\nextern "C" __declspec(dllexport) int lifecycle_test(){return controls();}\n')
+                host, dll = directory / (stem + '.obj'), directory / (stem + '.dll')
+                run([*cxx, '-target', 'x86_64-windows-gnu', *flags, '-Wformat', '-c', path, '-o', host])
+                run([str(zig), 'lld-link', '/dll', '/noentry', '/nodefaultlib', '/machine:x64', '/out:' + str(dll), host])
+                lib = ctypes.CDLL(str(dll)); rc = lib.lifecycle_test()
+                ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+                if rc: raise AssertionError(stem + ' control failed: ' + str(rc))
+            else:
+                path.write_text(text + '\nint main(){return controls();}\n')
+                run(['xcrun', '--sdk', 'macosx', 'clang++', '-std=c++17', '-O2', '-Werror', path, '-o', directory / stem])
+                run([directory / stem])
+    return {'actual_writer_reader_ARM64': True, 'core_controls': 18, 'USB_modes': 10,
+            'no_fault_copy_only': True, 'call_return_free_outcomes_unchanged': True, 'runtime_verified': False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--zig', type=Path, help='Existing Zig compiler for local Windows checks')
@@ -1470,6 +1566,7 @@ def main():
     abort_controls = abort_snapshot_controls(cc, target, args.zig)
     exit_controls = exit_snapshot_controls(cc, target, args.zig)
     desktop_controls = desktop_exit_controls(cc, target, args.zig)
+    ioclient_controls = ioclient_lifecycle_controls(cc, target, args.zig)
     cache_controls = cache_usb_controls(cc, target, args.zig)
     ramdata_controls = ramdata_usb_controls(cc, target, args.zig)
     records = [('_external', 0x0f), ('_private', 0x1e), ('_static', 0x0e),
@@ -1753,6 +1850,7 @@ char *strstr(const char *s, const char *needle) {
                       'abort_snapshot_controls': abort_controls,
                       'exit_snapshot_controls': exit_controls,
                       'desktop_exit_context_controls': desktop_controls,
+                      'ioclient_lifecycle_controls': ioclient_controls,
                       'cache_usb_controls': cache_controls,
                       'ramdata_usb_controls': ramdata_controls,
                       'runtime_usb_verified': False}, indent=2))

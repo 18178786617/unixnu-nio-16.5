@@ -40,6 +40,7 @@ int nio_exit_snapshot(uint64_t *, unsigned int);
 int nio_desktop_exit_snapshot(unsigned int, uint64_t *, unsigned int);
 int nio_cache_snapshot(uint64_t *, unsigned int);
 int nio_data_snapshot(uint64_t *, unsigned int);
+int nio_ioclient_snapshot(unsigned int, uint64_t *, unsigned int);
 extern volatile uint32_t native_ram_block_ready, native_ram_block_sparse, native_ram_volatile_only;
 extern volatile uint64_t native_ram_block_reads, native_ram_block_writes, native_ram_block_failures, native_ram_block_resident_bytes;
 extern volatile unsigned int nio_trust_cache_stage;
@@ -1219,6 +1220,22 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                  &native_legacy_meta_status ? native_legacy_meta_status : -999,
                  &native_legacy_video_base ? (unsigned long long)native_legacy_video_base : 0ULL);
         s.reply.writeStr(buf);
+    } else if (strEq(raw, "ioclient.state")) {
+        s.reply.writeStr("[usb] IOCLIENT: provider=real-xnu8796-call-lifecycle fixed32x24 historical-ordered-by-ticket\r\n");
+        s.reply.writeStr("[usb] IOCMAP: 1=external-enter 2=external-return 3=connect-release 4=last-release-before-free\r\n");
+        for (unsigned slot = 0; slot < 32; ++slot) {
+            uint64_t row[24] = {};
+            const int rc = nio_ioclient_snapshot(slot, row, 24);
+            if (rc || !row[0] || (row[0] & 1) || row[1] != 1 || row[3] < 1 || row[3] > 4 ||
+                !row[2] || row[4] > 0x7fffffffULL || row[12] > 216) continue;
+            snprintf(buf, sizeof(buf), "[usb] IOC: ticket=%llu stage=%llu pid=%llu tid=%llu obj=%llx vptr=%llx refs=%llu selector=%llx result=%lld time=%llu copied=%llu caller=%llx\r\n",
+                     row[2], row[3], row[4], row[5], row[6], row[7], row[8], row[9],
+                     (long long)row[10], row[11], row[12], row[13]);
+            s.reply.writeStr(buf);
+            snprintf(buf, sizeof(buf), "[usb] IOCHEAD: ticket=%llu off88=%llx off90=%llx off98=%llx offa0=%llx offa8=%llx offb0=%llx offb8=%llx offc0=%llx offc8=%llx offd0=%llx\r\n",
+                     row[2], row[14], row[15], row[16], row[17], row[18], row[19], row[20], row[21], row[22], row[23]);
+            s.reply.writeStr(buf);
+        }
     } else if (strEq(raw, "diag")) {
         snprintf(buf, sizeof(buf),
                  "[usb] DIAG: parent=%u osize=%u released=%u guard=%u/%llx/%llx uscale=%d/%u prep=%u/%u copy=%u frames=%u xfer_st=%d\r\n",
@@ -1588,7 +1605,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if (strEq(raw, "ping")) {
         s.reply.writeStr("[usb] PONG TB-J716F\r\n");
     } else if (strEq(raw, "features")) {
-        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag ioclient.state vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "help")) {
         s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "info") || strEq(raw, "uptime") || strEq(raw, "status")) {
