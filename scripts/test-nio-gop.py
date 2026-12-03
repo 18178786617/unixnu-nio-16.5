@@ -213,10 +213,10 @@ def main():
     compiler=[str(args.zig),'c++']if args.zig else ['clang++']
     target=['-target','aarch64-ios']if args.zig else ['-target','arm64-apple-ios17.0']
     flags=['-std=c++17','-O2','-ffreestanding','-fno-builtin','-fno-exceptions','-fno-rtti','-fno-stack-protector','-fno-sanitize=all','-Werror']
-    hid_report=hid_load_controls(compiler,target,flags,args.zig)
     if not args.zig:
         compiler=['xcrun','--sdk','iphoneos','clang++']
         target += ['-isysroot',run(['xcrun','--sdk','iphoneos','--show-sdk-path']).strip()]
+    hid_report=hid_load_controls(compiler,target,flags,args.zig)
     keyevent_report=keyevents_controls(keyevents,compiler,target,flags,args.zig)
     header=b.abi_header()
     begin=header.index(' void installBootDimensions(')
