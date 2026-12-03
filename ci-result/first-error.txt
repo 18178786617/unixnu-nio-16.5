@@ -1,0 +1,6 @@
+--- ci/gop-preflight.log ---
+11:     if result.returncode:raise RuntimeError('GOP test compiler failed:\n'+result.stdout+result.stderr)
+12:                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+13: RuntimeError: GOP test compiler failed:
+14: clang++: error: using sysroot for 'MacOSX' but targeting 'iPhone' [-Werror,-Wincompatible-sysroot]
+15:
