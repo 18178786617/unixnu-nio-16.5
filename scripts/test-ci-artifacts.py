@@ -61,32 +61,32 @@ if 'type: string' not in text or "default: ''" not in text:
     errors.append('workflow_dispatch runner must be a blank string like the proven repo')
 def runner_policy_errors(workflow):
     problems = []
-    if "runs-on: ${{ inputs.runner || 'macos-15-intel' }}" not in workflow:
-        problems.append('owner21:04 selected macos-15-intel after cancelling queued R102')
-    if "if os.environ.get('RUNNER_ARCH') != 'X64':" not in workflow:
-        problems.append('runner must verify measured Intel RUNNER_ARCH=X64 before cross-compiling arm64')
-    if "if os.environ.get('NIO_REQUESTED_RUNNER') != 'macos-15-intel':" not in workflow:
+    if "runs-on: ${{ inputs.runner || 'macos-26' }}" not in workflow:
+        problems.append('owner00:05 restored macos-26 ARM64 for the serial GPU CI')
+    if "if os.environ.get('RUNNER_ARCH') != 'ARM64':" not in workflow:
+        problems.append('runner must verify measured ARM64 RUNNER_ARCH before cross-compiling arm64')
+    if "if os.environ.get('NIO_REQUESTED_RUNNER') not in ('macos-26', 'macos-15'):" not in workflow:
         problems.append('explicit runner overrides must reject every unauthorized host label')
-    if "NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-15-intel' }}" not in workflow:
+    if "NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-26' }}" not in workflow:
         problems.append('actual requested host label must reach the validation step')
     return problems
 
 
 errors.extend(runner_policy_errors(text))
 for label, altered in (
-        ('silent ARM64 queue fallback', text.replace("inputs.runner || 'macos-15-intel'", "inputs.runner || 'macos-26'")),
-        ('missing actual host check', text.replace("if os.environ.get('RUNNER_ARCH') != 'X64':", "if False:")),
-        ('unauthorized label override', text.replace("if os.environ.get('NIO_REQUESTED_RUNNER') != 'macos-15-intel':", "if False:")),
-        ('missing requested label', text.replace("      NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-15-intel' }}\n", ""))):
+        ('silent Intel queue fallback', text.replace("inputs.runner || 'macos-26'", "inputs.runner || 'macos-15-intel'")),
+        ('missing actual host check', text.replace("if os.environ.get('RUNNER_ARCH') != 'ARM64':", "if False:")),
+        ('unauthorized label override', text.replace("if os.environ.get('NIO_REQUESTED_RUNNER') not in ('macos-26', 'macos-15'):", "if False:")),
+        ('missing requested label', text.replace("      NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-26' }}\n", ""))):
     if not runner_policy_errors(altered):
         errors.append('runner policy regression accepted: ' + label)
 guard_begin = text.index("          if os.environ.get('NIO_REQUESTED_RUNNER')")
 guard_end = text.index('          record.update(', guard_begin)
 actual_host_guard = compile(textwrap.dedent(text[guard_begin:guard_end]), 'actual-workflow-host-guard', 'exec')
-for label, arch, accepted in (('macos-15-intel', 'X64', True), ('macos-15-intel', 'ARM64', False),
-                              ('macos-26', 'ARM64', False), ('macos-15', 'ARM64', False),
-                              ('macos-26-intel', 'X64', False), ('macos-latest', 'X64', False),
-                              ('macos-15-intel', '', False), ('self-hosted', 'X64', False)):
+for label, arch, accepted in (('macos-26', 'ARM64', True), ('macos-15', 'ARM64', True),
+                              ('macos-26', 'X64', False), ('macos-15', 'X64', False),
+                              ('macos-15-intel', 'X64', False), ('macos-latest', 'ARM64', False),
+                              ('macos-26', '', False), ('self-hosted', 'ARM64', False)):
     refused = False
     try:
         with mock.patch.dict(os.environ, {'NIO_REQUESTED_RUNNER': label, 'RUNNER_ARCH': arch}, clear=True):
@@ -165,8 +165,8 @@ try:
         root = Path(directory)
         env = {'GITHUB_REPOSITORY': '18178786617/unixnu-nio-16.5', 'GITHUB_SHA': 'a' * 40,
                'GITHUB_RUN_ID': '123', 'GITHUB_RUN_NUMBER': '9', 'GITHUB_RUN_ATTEMPT': '1',
-               'BUILD_RESULT': 'failure', 'RUNNER_OS': 'macOS', 'RUNNER_ARCH': 'X64',
-               'RUNNER_NAME': 'measured-intel-test-runner', 'ImageOS': 'macos15', 'ImageVersion': 'test-image'}
+               'BUILD_RESULT': 'failure', 'RUNNER_OS': 'macOS', 'RUNNER_ARCH': 'ARM64',
+               'RUNNER_NAME': 'measured-arm64-test-runner', 'ImageOS': 'macos26', 'ImageVersion': 'test-image'}
         console = root / 'out/ci/build-console.log'
         console.parent.mkdir(parents=True)
         console.write_text('ValueError: R103 archive object differs from compiled input: NativeLegacyDisplay.late.o\n', encoding='utf-8')
