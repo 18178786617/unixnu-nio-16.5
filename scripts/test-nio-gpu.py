@@ -179,9 +179,20 @@ def initializer_link_controls(builder,compiler,zig):
                 run([*link,'/out:'+str(p/'closed.dll'),*hostobjects])
                 negative=[*link,'/out:'+str(p/'missing.dll'),*[o for o in hostobjects if o.stem!='hardware']]
             else:
-                link=['xcrun','--sdk','macosx','clang++','-dynamiclib','-nostdlib','-Wl,-undefined,error']
+                # This is a host dylib, not the freestanding kernel. Darwin's
+                # dynamic loader requires libSystem; keep the SDK driver defaults
+                # and still reject every unresolved constructor at link time.
+                sdk=run(['xcrun','--sdk','macosx','--show-sdk-path']).strip()
+                link=['xcrun','--sdk','macosx','clang++','-isysroot',sdk,
+                      '-dynamiclib','-Wl,-undefined,error']
                 run([*link,*hostobjects,'-o',p/'closed.dylib'])
                 negative=[*link,*[o for o in hostobjects if o.stem!='hardware'],'-o',p/'missing.dylib']
+            library=ctypes.CDLL(str(p/('closed.dll' if zig else 'closed.dylib')))
+            try:
+                if library.init_entry()!=0:
+                    raise AssertionError('Linked initializer entry failed')
+            finally:
+                if zig:ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(library._handle))
             result=subprocess.run(list(map(str,negative)),capture_output=True,text=True)
             if not result.returncode or '__GLOBAL__sub_I_NioGpuHardware.cpp' not in result.stderr:
                 raise AssertionError('Strict initializer link did not refuse missing provider')
@@ -192,7 +203,8 @@ def initializer_link_controls(builder,compiler,zig):
             try:builder.late_init_source(malformed)
             except ValueError:refused.append('invalid measured constructor set')
             else:raise AssertionError('Invalid constructor measurements accepted')
-    return {'ARM64_object_closure_cases':2,'strict_host_link_cases':2,'refused':refused,'runtime_verified':False}
+    return {'ARM64_object_closure_cases':2,'strict_host_link_cases':2,
+            'strict_host_load_and_call_cases':2,'refused':refused,'runtime_verified':False}
 
 
 def hardware_controls(compiler,zig):
