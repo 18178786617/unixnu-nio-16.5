@@ -1639,7 +1639,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if (strEq(raw, "ping")) {
         s.reply.writeStr("[usb] PONG TB-J716F\r\n");
     } else if (strEq(raw, "features")) {
-        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag ioclient.state vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status gpu.start data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag ioclient.state vsync addon.status addon.inspect gpu.clients ping status info smp metal metal.abi uptime bootargs display usb touch gpu.status gpu.start data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "help")) {
         s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "info") || strEq(raw, "uptime") || strEq(raw, "status")) {
@@ -1693,6 +1693,48 @@ static void handleCommand(TerminalSession &s, const char *raw) {
             const int32_t rc = &armcpu_smp_psci_rc ? armcpu_smp_psci_rc[i] : 0;
             snprintf(buf, sizeof(buf), "[usb] SMP[%u] step=%u mpidr=%08x seen=%08x fail=%u psci_rc=%d\r\n", i, st, mp, sm, fa, (int)rc);
             s.reply.writeStr(buf);
+        }
+    } else if (strEq(raw, "metal.abi")) {
+        // Read-only 20F66 ABI measurement. This does not allocate, construct,
+        // register or change any GPU service. It dumps the actual metaclass
+        // layout and vtable words so an accelerator binding can be derived
+        // from this kernel instead of the old 21H461 absolute addresses.
+        const OSReturn krc = OSKextLoadKextWithIdentifier("com.apple.iokit.IOGPUFamily");
+        snprintf(buf, sizeof(buf), "[usb] ABI: IOGPUFamily load rc=%d\r\n", (int)krc);
+        s.reply.writeStr(buf);
+        static const char *const names[] = {
+            "IOAcceleratorES", "IOAccelerator", "IOGPUDevice", "AGXAccelerator", "IOService"};
+        for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+            const OSSymbol *sym = OSSymbol::withCString(names[i]);
+            const OSMetaClass *mc = sym ? OSMetaClass::getMetaClassWithName(sym) : nullptr;
+            snprintf(buf, sizeof(buf), "[usb] ABI: class %s = %s\r\n", names[i], mc ? "present" : "absent");
+            s.reply.writeStr(buf);
+            if (sym) sym->release();
+            if (!mc) continue;
+            const OSMetaClass *super = mc->getSuperClass();
+            const uintptr_t *fields = reinterpret_cast<const uintptr_t *>(mc);
+            const uint32_t *packed = reinterpret_cast<const uint32_t *>(&fields[4]);
+            snprintf(buf, sizeof(buf),
+                     "[usb] ABI %s mc=%016llx size=%u super=%016llx(%s) super_size=%u name=%016llx reserved=%016llx count=%u\r\n",
+                     names[i], (unsigned long long)(uintptr_t)mc, mc->getClassSize(),
+                     (unsigned long long)(uintptr_t)super, super ? (super->getClassName() ? super->getClassName() : "?") : "none",
+                     super ? super->getClassSize() : 0u,
+                     (unsigned long long)fields[3], (unsigned long long)fields[1], packed ? packed[1] : 0u);
+            s.reply.writeStr(buf);
+            // Vtable words are read only. OSMetaClass's own virtual table has
+            // reserved padding, so 32 words remain inside the generated table.
+            const uintptr_t *vt = reinterpret_cast<const uintptr_t *>(fields[0]);
+            for (unsigned base = 0; base < 32; base += 8) {
+                snprintf(buf, sizeof(buf), "[usb] ABIVT %s %02u:", names[i], base);
+                size_t used = strlen(buf);
+                for (unsigned k = 0; k < 8 && used + 20 < sizeof(buf); ++k) {
+                    snprintf(buf + used, sizeof(buf) - used, " %016llx",
+                             (unsigned long long)vt[base + k]);
+                    used += strlen(buf + used);
+                }
+                strlcat(buf, "\r\n", sizeof(buf));
+                s.reply.writeStr(buf);
+            }
         }
     } else if (strEq(raw, "metal")) {
         // Runtime probe of the Metal / IOAccelerator class availability (the mode12 gate).
