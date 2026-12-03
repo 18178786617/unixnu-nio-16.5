@@ -212,6 +212,61 @@ def vm_geometry_controls(audit, framework, refused):
             raise AssertionError('Invalid page geometry candidate accepted: ' + label)
 
 
+def sandbox_storage_controls(audit, framework, refused):
+    """R85 regression against the actual failed kernel and explicit section fixtures."""
+    sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
+    import native_prelink as np
+    base = 0xfffffff007000000
+    names = ('_nio_sandbox_load_status', '_nio_sandbox_policy_registered',
+             '_nio_sandbox_policy_init_calls', '_nio_sandbox_policy_bsd_calls',
+             '_nio_sandbox_policy_error', '_nio_sandbox_policy_ops_version', '_nio_sandbox_policy_ops')
+    data = bytearray(0x4000)
+    struct.pack_into('<8I', data, 0, 0xfeedfacf, 0x100000c, 0, 2, 3, 328, 0, 0)
+    for at, name, address, fileoff in ((32, b'__DATA', base, 0), (184, b'__KLDDATA', base + 0x4000, 0x2000)):
+        struct.pack_into('<2I16s4Q4I', data, at, 0x19, 152, name, address, 0x2000, fileoff, 0x2000, 3, 3, 1, 0)
+        struct.pack_into('<16s16sQQIIIIIIII', data, at + 72, b'__data', name,
+                         address + 0x1000, 0x100, fileoff + 0x1000, 3, 0, 0, 0, 0, 0, 0)
+    strings = bytearray(b'\0')
+    for index, name in enumerate(names):
+        key = len(strings); strings.extend(name.encode() + b'\0')
+        struct.pack_into('<IBBHQ', data, 0x2200 + index * 16, key, 0x0f, 1, 0, base + 0x1000 + index * 8)
+    struct.pack_into('<6I', data, 336, 2, 24, 0x2200, len(names), 0x2400, len(strings))
+    data[0x2400:0x2400 + len(strings)] = strings
+    struct.pack_into('<I', data, 0x1000, 0xffffffff)
+    struct.pack_into('<I', data, 0x1028, 82)
+    report = audit.inspect_sandbox_observation_storage(data, np.macho(data), np)
+    if len(report['strong_writable_DATA_definitions']) != 7:
+        raise AssertionError('Seven writable strong Sandbox observation definitions were not checked')
+    controls = []
+    for label, offset, fmt, value in (
+        ('Sandbox observation DATA read-only', 32 + 60, '<I', 1),
+        ('Sandbox observation DATA cannot be writable', 32 + 56, '<I', 1),
+        ('Sandbox status weak definition', 0x2200 + 6, '<H', 0x80),
+        ('Sandbox status absolute symbol is not storage', 0x2200 + 4, '<B', 0x03),
+        ('Sandbox status unaligned', 0x2200 + 8, '<Q', base + 0x1001),
+        ('Sandbox status outside declared section', 0x2200 + 8, '<Q', base + 0x1100),
+        ('Sandbox status initial result fabricated', 0x1000, '<I', 0),
+        ('Sandbox observation ops-version changed', 0x1028, '<I', 81),
+        ('Sandbox status definition missing', 0x2200, '<I', 0),
+    ):
+        bad = bytearray(data);struct.pack_into(fmt, bad, offset, value);controls.append((label, bad))
+    bad = bytearray(data);struct.pack_into('<B', bad, 0x2200 + 5, 2)
+    struct.pack_into('<Q', bad, 0x2200 + 8, base + 0x5000)
+    controls.append(('R85 writable bootstrap KLDDATA status is forbidden', bad))
+    for label, bad in controls:
+        try: audit.inspect_sandbox_observation_storage(bad, np.macho(bad), np)
+        except ValueError: refused.append(label)
+        else: raise AssertionError('Invalid Sandbox observation storage accepted: ' + label)
+    old = DEVICE.parents[1] / 'out/cand85-local-c3eabe35/kernel.macho'
+    if old.is_file():
+        raw = old.read_bytes()
+        try: audit.inspect_sandbox_observation_storage(raw, np.macho(raw), np)
+        except ValueError as exc:
+            if '__KLDDATA' not in str(exc):raise AssertionError('Actual R85 failure was not rejected by its storage root cause: ' + str(exc))
+            refused.append('actual R85 photo-confirmed status in bootstrap KLDDATA')
+        else: raise AssertionError('Actual R85 panic kernel accepted')
+
+
 def security_controls(audit, framework, donor, refused):
     """Reject wrong actual-donor bytes/imports rather than accept symbol strings."""
     sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
@@ -1088,8 +1143,15 @@ def process_snapshot_source_contract(source):
         if mac_source.count(call) != count or mac_patch.count(call) != count or mac_patch.count('++' + counter) != count:
             raise AssertionError('Original MAC callback or post-call count altered: ' + call)
     build_usb = (DEVICE / 'scripts/build-usb-debug.py').read_text()
-    if 'unique actual mac_base.o' not in build_usb:
-        raise AssertionError('Sandbox observation must be the actual MAC provider, never a fallback')
+    if 'unique actual mac_base.o' not in build_usb or "'_nio_sandbox_load_status')" not in build_usb:
+        raise AssertionError('Sandbox observations and load status must be the actual MAC provider, never a fallback')
+    bootstrap_patch = (DEVICE / 'patches/xnu-8796/nio-skip-security-extensions.patch').read_text()
+    bootstrap_added = '\n'.join(line[1:] for line in bootstrap_patch.splitlines()
+                                if line.startswith('+') and not line.startswith('+++'))
+    if ('extern volatile int nio_sandbox_load_status;' not in bootstrap_added or
+            re.search(r'(?m)^volatile int nio_sandbox_load_status\b', bootstrap_added) or
+            '+volatile int nio_sandbox_load_status = -1;' not in mac_patch):
+        raise AssertionError('R85 load-status storage must reside in mac_base.o, never bootstrap __KLDDATA')
     if "('_nio_abort_snapshot', '_nio_exit_snapshot', '_nio_desktop_exit_snapshot')" not in build_usb:
         raise AssertionError('Exit provider must be the unique real kern_exit.o')
     if abort_patch.count('nio_record_desktop_exit(p, rv, exit_reason);') != 1:
@@ -1767,6 +1829,7 @@ def main():
     execution_snapshot_binary_controls(audit, args.framework, refused)
     native_pan_binary_controls(audit, args.framework, refused)
     security_controls(audit, args.framework, args.donor, refused)
+    sandbox_storage_controls(audit, args.framework, refused)
     image4_policy_controls(audit, args.framework, args.donor, config, refused)
     adt_policy_controls(args.framework, config, refused)
     storage_controls(audit, args.framework, args.donor, refused)

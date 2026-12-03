@@ -23,7 +23,7 @@ diff --git a/libsa/bootstrap.cpp b/libsa/bootstrap.cpp
 +extern volatile unsigned int nio_sandbox_policy_registered;
 +extern volatile unsigned int nio_sandbox_policy_init_calls, nio_sandbox_policy_bsd_calls;
 +extern volatile int nio_sandbox_policy_error;
-+volatile int nio_sandbox_load_status = -1;
++extern volatile int nio_sandbox_load_status;
  }
  
  #define IOKIT_ENABLE_SHARED_PTR

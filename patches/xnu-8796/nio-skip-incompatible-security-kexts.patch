@@ -9,8 +9,9 @@ policy operation, registration, failure, profile or permission is replaced.
 diff --git a/security/mac_base.c b/security/mac_base.c
 --- a/security/mac_base.c
 +++ b/security/mac_base.c
-@@ -122,3 +122,12 @@
+@@ -122,3 +122,13 @@
  #if CONFIG_MACF
++volatile int nio_sandbox_load_status = -1;
 +volatile unsigned int nio_sandbox_policy_registered;
 +volatile unsigned int nio_sandbox_policy_init_calls, nio_sandbox_policy_bsd_calls;
 +volatile unsigned int nio_sandbox_policy_ops_version = MAC_POLICY_OPS_VERSION;

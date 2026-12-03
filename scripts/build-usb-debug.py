@@ -313,7 +313,7 @@ if len(sandbox_objects) != 1:
 sandbox_data = (kernel_objects / sandbox_objects[0]['path']).read_bytes()
 for symbol in ('_nio_sandbox_policy_registered', '_nio_sandbox_policy_init_calls',
                '_nio_sandbox_policy_bsd_calls', '_nio_sandbox_policy_error',
-               '_nio_sandbox_policy_ops_version', '_nio_sandbox_policy_ops'):
+               '_nio_sandbox_policy_ops_version', '_nio_sandbox_policy_ops', '_nio_sandbox_load_status'):
     if symbol not in kernel_definitions(sandbox_data, filetype=1):
         sys.exit('USB original Sandbox observations must come from mac_base.o, never archive fallbacks: ' + symbol)
 unresolved = sorted(undefined - resolved)

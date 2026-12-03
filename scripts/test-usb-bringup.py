@@ -399,6 +399,29 @@ static int controls(void){
         root=Path(td);src=root/'actual-sandbox.cpp';obj=root/'actual-sandbox.o'
         src.write_text(text+'\n__attribute__((used)) int test(void){return controls();}\n')
         run([*cxx,*target,*flags,'-c',src,'-o',obj]);check_arm64(obj)
+        # Compile the actual ownership boundary too. A host execution fixture
+        # with all globals in one file did not expose R85's bootstrap storage.
+        recipe = ast.parse((DEVICE / 'scripts/build-usb-debug.py').read_text())
+        definition = next(node for node in recipe.body if isinstance(node, ast.FunctionDef)
+                          and node.name == 'kernel_definitions')
+        namespace = {'struct': struct}
+        exec(compile(ast.Module(body=[definition], type_ignores=[]), '<actual-symbol-parser>', 'exec'), namespace)
+        definitions = namespace['kernel_definitions']
+        if '_nio_sandbox_load_status' not in definitions(obj.read_bytes(), filetype=1):
+            raise AssertionError('Sandbox load-status storage must be defined by the actual MAC declaration hunk')
+        bootstrap = (DEVICE / 'patches/xnu-8796/nio-skip-security-extensions.patch').read_text()
+        chunks = re.split(r'^@@[^\n]*\n', bootstrap, flags=re.M)[1:]
+        declarations = '\n'.join(line[1:] for line in chunks[0].splitlines()
+                                 if line.startswith('+') and not line.startswith('+#include'))
+        source = 'extern "C" {\n' + declarations + '\nvoid status_store(int result) {nio_sandbox_load_status=result;}\n}\n'
+        src.write_text(source);run([*cxx,*target,*flags,'-c',src,'-o',obj]);check_arm64(obj)
+        if '_nio_sandbox_load_status' in definitions(obj.read_bytes(), filetype=1):
+            raise AssertionError('R85 bootstrap must import load status, not define data in __KLDDATA')
+        old = source.replace('extern volatile int nio_sandbox_load_status;', 'volatile int nio_sandbox_load_status = -1;')
+        if old == source:raise AssertionError('R85 boundary control cannot find the real extern declaration')
+        src.write_text(old);run([*cxx,*target,*flags,'-c',src,'-o',obj]);check_arm64(obj)
+        if '_nio_sandbox_load_status' not in definitions(obj.read_bytes(), filetype=1):
+            raise AssertionError('R85 old bootstrap storage error did not reproduce in the actual ARM64 object')
         if sys.platform=='win32':
             dll=root/'actual-sandbox.dll';src.write_text(text+'\nextern "C" __declspec(dllexport) int test(void){return controls();}\n')
             # Zig injects its own unused rtlib flag for this host-only C++ DLL;
@@ -411,6 +434,7 @@ static int controls(void){
             exe=root/'actual-sandbox';src.write_text(text+'\nint main(void){return controls();}\n')
             run([*cxx,*flags,'-fhosted',src,'-o',exe]);run([exe])
     return {'actual_MAC_observation_hunks_arm64_and_host': True, 'executed_controls': 13,
+            'actual_arm64_MAC_definition_bootstrap_import_and_R85_bad_definition_checked': True,
             'original_callback_then_count': True, 'original_error_and_other_policies_unchanged': True,
             'registration_is_not_profile_runtime_acceptance': True, 'runtime_verified': False}
 

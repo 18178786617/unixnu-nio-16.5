@@ -506,6 +506,48 @@ def inspect_security_registration(data, image, np, *, donor=False):
             'ordinary_amfi_start_is_null': True, 'runtime_verified': False}
 
 
+def inspect_sandbox_observation_storage(data, image, np):
+    """R85: bootstrap data may be discarded; observations need real writable DATA."""
+    expected = {'_nio_sandbox_load_status': 4, '_nio_sandbox_policy_registered': 4,
+                '_nio_sandbox_policy_init_calls': 4, '_nio_sandbox_policy_bsd_calls': 4,
+                '_nio_sandbox_policy_error': 4, '_nio_sandbox_policy_ops_version': 4,
+                '_nio_sandbox_policy_ops': 8}
+    sections = [(segment, section) for segment in image['segments'] for section in segment['sections']]
+    table = next(at for cmd, at, _ in image['commands'] if cmd == 2)
+    symoff, count, stroff, strsize = struct.unpack_from('<4I', data, table + 8)
+    require(symoff + count * 16 <= len(data) and stroff + strsize <= len(data),
+            'Sandbox observation symbols outside image')
+    found = {}
+    for index in range(count):
+        key, kind, section, desc, address = struct.unpack_from('<IBBHQ', data, symoff + index * 16)
+        if kind & 0xe0:
+            continue
+        require(key < strsize, 'Sandbox observation symbol string outside image')
+        end = data.find(b'\0', stroff + key, stroff + strsize)
+        require(end >= 0, 'Sandbox observation symbol unterminated')
+        name = data[stroff + key:end].decode()
+        if name not in expected:
+            continue
+        require(name not in found and kind & 0x0e == 0x0e and kind & 0x11 and not desc & 0xc0,
+                'Sandbox observation must be a unique strong section definition: ' + name)
+        require(1 <= section <= len(sections), 'Sandbox observation section absent: ' + name)
+        segment, region = sections[section - 1]
+        width = expected[name]
+        require(segment['name'] == '__DATA' and segment['initprot'] & 2 and segment['maxprot'] & 2,
+                'Sandbox observation storage must be writable __DATA, never bootstrap __KLDDATA: ' + name)
+        require(region['name'] in ('__data', '__bss', '__common') and address % width == 0 and
+                region['va'] <= address and address + width <= region['va'] + region['size'] and
+                segment['va'] <= address and address + width <= segment['va'] + segment['size'],
+                'Sandbox observation storage outside real data section: ' + name)
+        found[name] = {'address': hex(address), 'segment': segment['name'], 'section': region['name']}
+    require(set(found) == set(expected), 'Actual Sandbox observation storage definitions missing')
+    for name, value in (('_nio_sandbox_load_status', 0xffffffff), ('_nio_sandbox_policy_ops_version', 82)):
+        at = np.backed_offset(image['segments'], int(found[name]['address'], 16), 4, len(data))
+        require(struct.unpack_from('<I', data, at)[0] == value, 'Sandbox observation initial value differs: ' + name)
+    return {'strong_writable_DATA_definitions': found, 'bootstrap_data_storage_refused': True,
+            'runtime_verified': False}
+
+
 def inspect_sandbox_provider(data, image, np, *, donor=False):
     """Check the genuine20F66 policy, ordinary kmod entry and original imports."""
     shift = 0 if donor else -0x1000000
@@ -548,7 +590,9 @@ def inspect_sandbox_provider(data, image, np, *, donor=False):
     address = struct.unpack_from('<Q', data, np.backed_offset(image['segments'], got, 8, len(data)))[0]
     symbols = {name: address for address, names in np.exports(data, image).items() for name in names}
     require(address == symbols.get('_mac_policy_register'), 'Sandbox MAC import does not bind the actual source kernel')
+    storage = None
     if not donor:
+        storage = inspect_sandbox_observation_storage(data, image, np)
         require(not entry.get('_NativePrelinkEarlySecurityInit'), 'Ordinary Sandbox start must not initialize twice')
         require(b'deferred unqualified Sandbox start' not in data, 'R84 Sandbox early-success skip returned')
         for name in ('_nio_sandbox_policy_registered', '_nio_sandbox_policy_init_calls',
@@ -563,7 +607,7 @@ def inspect_sandbox_provider(data, image, np, *, donor=False):
     return {'ordinary_start_calls_real_main': True, 'original_instructions_unchanged': True,
             'actual_mac_policy_register_import': True, 'source_ops_version': 82,
             'policy_name': 'Sandbox', 'original_init_and_bsd_callback_slots': [115, 116],
-            'runtime_verified': False}
+            'observation_storage': storage, 'runtime_verified': False}
 
 
 def inspect_trust_cache_startup(data, image, np):
