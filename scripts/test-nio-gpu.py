@@ -502,6 +502,10 @@ def main():
             raise AssertionError('Forbidden 21H461 absolute accelerator binding remained')
     if 'Nio20F66Accelerator' not in actual or 'view->super = parent' not in actual:
         raise AssertionError('Measured IOAcceleratorES superclass staging missing')
+    if 'const_cast<OSMetaClass *>(&Nio20F66Accelerator::gMetaClass)' in actual:
+        raise AssertionError('R111 illegal derived-to-base const_cast regressed')
+    if 'static_cast<OSMetaClass *>(' not in actual:
+        raise AssertionError('Derived metaclass must be statically upcast before layout view')
     adapted=builder.adapt_driver('NativeAdrenoSmmuContext',(driver/'NativeAdrenoSmmuContext.cpp').read_text())
     if '.coherent_walk=0,' not in adapted:raise AssertionError('NIO noncoherent SMMU walk not selected')
     compiler=[str(args.zig),'c++'] if args.zig else ['xcrun','--sdk','iphoneos','clang++']

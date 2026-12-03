@@ -1677,8 +1677,9 @@ bool metal() {
     OSSafeReleaseNULL(name);
     if (!parent || parent->getClassSize() != 136 || parent == &IOService::gMetaClass) return stop(kIOReturnNotFound);
     stage = 2;
-    NioOSMetaView *view = reinterpret_cast<NioOSMetaView *>(
-        const_cast<OSMetaClass *>(&Nio20F66Accelerator::gMetaClass));
+    OSMetaClass *own = static_cast<OSMetaClass *>(
+        &const_cast<Nio20F66Accelerator::MetaClass &>(Nio20F66Accelerator::gMetaClass));
+    NioOSMetaView *view = reinterpret_cast<NioOSMetaView *>(own);
     if (!view || view->size != sizeof(Nio20F66Accelerator)) return stop(kIOReturnInvalid);
     if (view->super != &IOService::gMetaClass && view->super != parent) return stop(kIOReturnInternalError);
     view->super = parent;  // measured this boot; no 21H461 absolute address
