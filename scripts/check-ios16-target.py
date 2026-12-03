@@ -45,6 +45,10 @@ def inspect_config(config, switches):
     require(config['kernel']['prelink']['tool'] == 'scripts/emit-prelink-nio.py', 'Wrong prelink entry')
     require(config['kernel']['prelink']['kernel'].endswith('.unstripped'), '8796 has no .unstripped.noctf output')
     require(config['kernel']['patch_series'] == ['device:patches/xnu-8796/series'], 'Darwin23 patch leakage')
+    spec = importlib.util.spec_from_file_location('nio_ram_handoff_guard', DEVICE / 'scripts/verify-usb-ram.py')
+    handoff = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(handoff)
+    handoff.validate_bootargs(' '.join(config['payload']['kernel_args']))
     require(set(config['components']['include']) == {'ArmDTPlatform', 'ArmCpu', 'SoftwareAES', 'RamBlock', 'GopFramebuffer', 'XnuPrelink'},
             'Unqualified original-driver wrapper selected in source stage')
     # The USB CDC diagnostic console is a user-authorized bring-up transport:
@@ -143,6 +147,11 @@ def inspect_source(path):
         return subprocess.check_output(['git', '-C', str(path), *args], text=True).strip()
     require(git('rev-parse', 'HEAD') == XNU, 'Local XNU commit mismatch')
     require(not git('status', '--porcelain'), 'The reference XNU source must remain immutable')
+    header = (path / 'pexpert/pexpert/arm64/boot.h').read_text()
+    entry = (path / 'osfmk/arm/arm_init.c').read_text()
+    require(re.search(r'#define\s+BOOT_LINE_LENGTH\s+608\b', header) and
+            'const_boot_args = *args;' in entry,
+            'R88 handoff guard must match original8796 arm64 array and real const-copy')
     return {'path': str(path), 'commit': XNU, 'clean': True,
             'master_version': (path / 'config/MasterVersion').read_text().splitlines()[0]}
 

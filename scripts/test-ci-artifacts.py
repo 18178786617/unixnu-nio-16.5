@@ -224,6 +224,57 @@ try:
 except Exception as exc:
     errors.append('diagnostic regression failed: ' + str(exc))
 
+# R88's standalone launcher booted a package without the local predecessor
+# hash after the real owner had already completed USB evidence. Test the actual
+# read-only entry's refusal before any image/device access, plus the real608
+# command boundary. CI does not assemble or upload a RAM image.
+try:
+    import ast
+    import hashlib
+    import tomllib
+    spec = importlib.util.spec_from_file_location('actual_ram_handoff_guard', ROOT / 'scripts/verify-usb-ram.py')
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    tokens = tomllib.loads((ROOT / 'board.toml').read_text())['payload']['kernel_args']
+    command = ' '.join(tokens)
+    guard.validate_bootargs(command, expected=tokens)
+    for label, bad in (
+            ('R88 truncated tail', command[:608] + 'x' * 608),
+            ('missing power', command.replace('offline-legacy-pm=1', '')),
+            ('missing transfer', command.replace('offline-legacy-transfer=1', '')),
+            ('missing vsync', command.replace('sheng-vsync=60', '')),
+            ('conflicting power', command + ' offline-legacy-pm=0'),
+            ('embedded NUL', command + '\0'),
+            ('control-byte injection', command + '\n')):
+        try:
+            guard.validate_bootargs(bad)
+        except (ValueError, UnicodeError):
+            pass
+        else:
+            errors.append('unsafe RAM command accepted: ' + label)
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory)
+        data = b'local refusal input, never a bootable kernel'
+        (path / 'kernel').write_bytes(data)
+        sha = hashlib.sha256(data).hexdigest()
+        identity = {'ci_kernel_sha256': sha, 'ci': {'kernel_sha256': sha, 'source': 'a' * 40,
+                    'ipsw_build': '20F66', 'source_xnu': '8796.101.5'},
+                    'partition_write': False, 'owner_boot_manifest': None}
+        (path / 'ram-identity.json').write_text(json.dumps(identity))
+        try:
+            guard.verify_local_handoff(path, path / 'kernel', 'a' * 40)
+        except ValueError as exc:
+            if 'missing local predecessor manifest' not in str(exc):
+                errors.append('R88 refusal did not identify missing manifest: ' + str(exc))
+        else:
+            errors.append('R88 missing predecessor hash accepted')
+    tree = ast.parse((ROOT / 'scripts/verify-usb-ram.py').read_text())
+    require_imports = {alias.name for node in tree.body if isinstance(node, ast.Import) for alias in node.names}
+    if require_imports & {'subprocess', 'serial', 'threading'}:
+        errors.append('standalone verifier must not start another boot/USB worker')
+except Exception as exc:
+    errors.append('R88 actual handoff regression: ' + str(exc))
+
 if errors:
     for error in errors:
         print('FAIL: ' + error, file=sys.stderr)
