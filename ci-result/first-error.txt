@@ -1,0 +1,4 @@
+--- ci/gpu-preflight.log ---
+5:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/scripts/test-nio-gpu.py", line 491, in main
+6:     raise AssertionError('Fixed board source drift:'+name)
+7: AssertionError: Fixed board source drift:GpuProbe.cpp

@@ -1,0 +1,14 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 273ccf213096c56655bc28d2ac387d25b4c9a9fb
+Run: 47198811586 / 114
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- ci/gpu-preflight.log ---
+5:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/scripts/test-nio-gpu.py", line 491, in main
+6:     raise AssertionError('Fixed board source drift:'+name)
+7: AssertionError: Fixed board source drift:GpuProbe.cpp
+```
