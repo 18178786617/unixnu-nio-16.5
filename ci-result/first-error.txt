@@ -1,0 +1,49 @@
+--- nio/ios-16.5-20F66/nio/logs/archive-11-build-nio-gpu.log ---
+8:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-gpu.py", line 39, in need
+9:     raise ValueError(message)
+10: ValueError: A650 real8796 compile failures:
+11: GpuProbe.cpp
+12: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/GpuProbe.cpp:284:53: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+13:   284 |             if (rc[i]) n += snprintf(row + n, cap - n, " %s:%d", names[i], rc[i]);
+19:   294 |             n += snprintf(row + n, cap - n, " %u", gpb_le16(found[i].aux + k));
+20:       |                                        ~ ^
+21: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/GpuProbe.cpp:1640:1: error: unused variable 'metaClass' [-Werror,-Wunused-const-variable]
+22:  1640 | OSDefineMetaClassAndStructors(Nio20F66Accelerator, IOService)
+23:       | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+24: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/EXPORT_HDRS/libkern/libkern/c++/OSMetaClass.h:2330:2: note: expanded from macro 'OSDefineMetaClassAndStructors'
+33:  2025 |         const OSMetaClass * const className ::metaClass =           \
+34:       |                                               ^~~~~~~~~
+35: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/GpuProbe.cpp:1640:1: error: unused variable '__zalloc__Nio20F66Accelerator_ktv__type_name' [-Werror,-Wunused-variable]
+36:  1640 | OSDefineMetaClassAndStructors(Nio20F66Accelerator, IOService)
+37:       | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+38: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/EXPORT_HDRS/libkern/libkern/c++/OSMetaClass.h:2330:2: note: expanded from macro 'OSDefineMetaClassAndStructors'
+
+--- ci/build-console.log ---
+106:   "_nio_volatile_open_result", referenced from:
+107:       _is_io_service_open_extended in IOUserClient.cpo
+108: ld: symbol(s) not found for architecture arm64
+109: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+110: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+111: make[2]: *** [build_all] Error 2
+112: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+141:  2025 |         const OSMetaClass * const className ::metaClass =           \
+142:       |                                               ^~~~~~~~~
+143: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/GpuProbe.cpp:1640:1: error: unused variable '__zalloc__Nio20F66Accelerator_ktv__type_name' [-Werror,-Wunused-variable]
+144:  1640 | OSDefineMetaClassAndStructors(Nio20F66Accelerator, IOService)
+145:       | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+146: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/EXPORT_HDRS/libkern/libkern/c++/OSMetaClass.h:2330:2: note: expanded from macro 'OSDefineMetaClassAndStructors'
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+2865010: ld: warning: -new_linker is obsolete
+2865011: ld: warning: search path '/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform' not found
+2865012: Undefined symbols for architecture arm64:
+2865013:   "_native_legacy_display_late_probe", referenced from:
+2865014:       _bsd_init in bsd_init.o
+2865015:       _bsd_autoconf in bsd_init.o
+2865037:   "_nio_volatile_open_result", referenced from:
+2865038:       _is_io_service_open_extended in IOUserClient.cpo
+2865039: ld: symbol(s) not found for architecture arm64
+2865040: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+2865041: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+2865042: make[2]: *** [build_all] Error 2
+2865043: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
