@@ -19,7 +19,7 @@ import subprocess
 GPU_REV = '70771a71795d7e1a78afdb82badd7943adb0a3a0'
 BOARD_REV = '76508c6db3d374c0c8ca4c50ee2e949464204a04'
 BOARD_HASHES = {
-    'GpuProbe.cpp': '865dbef811c15adb7397922d159cfe98898fdf828f4d155e2afee0a8f5d24a17',
+    'GpuProbe.cpp': '9370a891367e0401c730928680bbd367db2e5478018e53a9fc4f106d320e8e4b',
     'GpuPowerBoard.h': '5f93516e58e51d12818abec8b2245f82aafd035aa230bb18921374f06fe6dba4',
     'pipa/A650Gmu.c': 'be556a4c22f680d76efbf50fc9e1ad7e8da30f5601c64091a9a2408cd3a749b6',
     'pipa/A650Gmu.h': '1b4ed3fdffc5e9442f3915ef15a24e825aae8ce18dba61f1872e3248135f7423',

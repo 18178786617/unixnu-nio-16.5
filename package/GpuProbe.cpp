@@ -1617,7 +1617,6 @@ bool selfTest() {
 extern "C" unsigned nio_accel_property_reads = 0;
 extern "C" unsigned nio_accel_open_attempts = 0;
 
-namespace {
 struct NioOSMetaView {
     void *vt;
     void *reserved;
@@ -1657,8 +1656,6 @@ OSPtr<OSObject> Nio20F66Accelerator::copyProperty(const char *key) const {
     ++nio_accel_property_reads;
     return IOService::copyProperty(key);
 }
-}  // namespace
-
 bool metal() {
     char *row = native_gpu_rows[kRowMetal];
     const size_t cap = sizeof native_gpu_rows[0];

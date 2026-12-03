@@ -506,6 +506,8 @@ def main():
         raise AssertionError('R111 illegal derived-to-base const_cast regressed')
     if 'static_cast<OSMetaClass *>(' not in actual:
         raise AssertionError('Derived metaclass must be statically upcast before layout view')
+    if '\nOSDefineMetaClassAndStructors(Nio20F66Accelerator, IOService)' not in actual:
+        raise AssertionError('Accelerator metaclass must have external linkage; anonymous namespace caused R112 unused -Werror')
     adapted=builder.adapt_driver('NativeAdrenoSmmuContext',(driver/'NativeAdrenoSmmuContext.cpp').read_text())
     if '.coherent_walk=0,' not in adapted:raise AssertionError('NIO noncoherent SMMU walk not selected')
     compiler=[str(args.zig),'c++'] if args.zig else ['xcrun','--sdk','iphoneos','clang++']
