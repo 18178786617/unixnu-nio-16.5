@@ -67,7 +67,7 @@ static int controls(unsigned value){scenario=value;
 '''
     # Avoid host standard-library dependency for the range initializer list.
     suffix=suffix.replace('for(unsigned bad: {0u,2u,4u,5u,6u,8u,10u,12u,999u})',
-        'const unsigned refused[]={0,2,4,5,6,8,10,12,999};for(unsigned bad:refused)')
+        'const unsigned refused[]={0,2,4,5,6,8,10,999};for(unsigned bad:refused)')
     flags=['-std=c++17','-O1','-ffreestanding','-fno-builtin','-fno-exceptions','-fno-rtti',
            '-fno-threadsafe-statics','-fno-stack-protector','-fno-sanitize=all','-Werror']
     with tempfile.TemporaryDirectory() as td:
@@ -507,7 +507,27 @@ def main():
     if 'static_cast<OSMetaClass *>(' not in actual:
         raise AssertionError('Derived metaclass must be statically upcast before layout view')
     if '\nOSDefineMetaClassAndStructors(Nio20F66Accelerator, IOService)' not in actual:
-        raise AssertionError('Accelerator metaclass must have external linkage; anonymous namespace caused R112 unused -Werror')
+        raise AssertionError('Accelerator metaclass must have external linkage')
+    # R112/R113 real -Werror failure: the OSMetaClass macro-emitted metaClass
+    # constant and zalloc KTV type-view are flagged unused by Xcode 26 even with
+    # external linkage. R114 suppresses exactly those two macro diagnostics at
+    # the macro call site (full -Werror stays on for the rest of the TU) and
+    # keeps a no-side-effect ODR address reference as a belt-and-braces guard.
+    macro_site = actual.split('OSDefineMetaClassAndStructors(Nio20F66Accelerator, IOService)')[0]
+    if '#pragma clang diagnostic ignored "-Wunused-const-variable"' not in macro_site[-400:]:
+        raise AssertionError('R114 must suppress macro-emitted -Wunused-const-variable at the macro site')
+    if '#pragma clang diagnostic ignored "-Wunused-variable"' not in macro_site[-400:]:
+        raise AssertionError('R114 must suppress macro-emitted -Wunused-variable at the macro site')
+    if '#pragma clang diagnostic pop' not in actual.split('OSDefineMetaClassAndStructors(Nio20F66Accelerator, IOService)',1)[-1][:200]:
+        raise AssertionError('The diagnostic suppression must be scoped with a pragma pop after the macro')
+    if 'nio20f66_accel_odr_use' not in actual or '&Nio20F66Accelerator::metaClass' not in actual:
+        raise AssertionError('R114 requires an ODR reference to the accelerator metaclass/KTV symbols')
+    # mode12 must reach the measured accelerator staging: the request gate and
+    # the metal() dispatch must both accept it.
+    if 'mode!=12' not in builder_text or 'mode!=1 && mode!=3 && mode!=7 && mode!=9 && mode!=11 && mode!=12' not in builder_text:
+        raise AssertionError('R114 request gate must accept mode12 for staged accelerator')
+    if 'gMode >= 12' not in actual or 'selfTest() && gMode >= 12' not in actual:
+        raise AssertionError('metal() must dispatch at gMode>=12')
     adapted=builder.adapt_driver('NativeAdrenoSmmuContext',(driver/'NativeAdrenoSmmuContext.cpp').read_text())
     if '.coherent_walk=0,' not in adapted:raise AssertionError('NIO noncoherent SMMU walk not selected')
     compiler=[str(args.zig),'c++'] if args.zig else ['xcrun','--sdk','iphoneos','clang++']

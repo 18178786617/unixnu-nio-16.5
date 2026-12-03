@@ -1636,7 +1636,28 @@ public:
     OSPtr<OSObject> copyProperty(const OSString *key) const APPLE_KEXT_OVERRIDE;
     OSPtr<OSObject> copyProperty(const char *key) const APPLE_KEXT_OVERRIDE;
 };
+/* The 8796 OSMetaClass macros emit metaClass/superClass constants and a zalloc
+ * KTV type-view for every concrete class. On this single-TU staged accelerator
+ * Xcode 26's -Wall -Wextra -Werror flags those as unused (R112/R113), even with
+ * external linkage. Suppress only the two macro-emitted diagnostics here; the
+ * rest of the translation unit keeps full -Werror. */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-const-variable"
+#pragma clang diagnostic ignored "-Wunused-variable"
 OSDefineMetaClassAndStructors(Nio20F66Accelerator, IOService)
+#pragma clang diagnostic pop
+
+/* Xcode 26's clang (-Wunused-const-variable/-Wunused-variable, -Werror) treats
+ * the metaclass constants and the zalloc KTV type-view emitted by
+ * OSDefineMetaClassAndStructors as unused when the only allocations are in a
+ * single helper function. The original IOKit classes never hit this because
+ * their metaclass alloc/newUserClient paths are referenced across the kernel.
+ * Take the addresses here so the TU has a real ODR reference; no object is
+ * created or registered and the vtable/metaclass are unchanged. */
+static inline void nio20f66_accel_odr_use() {
+    (void)&Nio20F66Accelerator::gMetaClass;
+    (void)&Nio20F66Accelerator::metaClass;
+}
 
 IOReturn Nio20F66Accelerator::newUserClient(task_t, void *, UInt32,
                                             OSDictionary *, IOUserClient **handler) {
@@ -1667,6 +1688,7 @@ bool metal() {
     };
     native_gpu_step = 160;
     stage = 1;
+    nio20f66_accel_odr_use();
     const kern_return_t kext = OSKextLoadKextWithIdentifier("com.apple.iokit.IOGPUFamily");
     if (kext) return stop(kext);
     const OSSymbol *name = OSSymbol::withCString("IOAcceleratorES");
