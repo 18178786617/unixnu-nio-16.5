@@ -45,6 +45,8 @@ archives = [
   # diagnostic providers absent in this target. Both archives are linked by
   # CONFIG_XNU_EXTRA_LD_ARCHIVES in nio_defconfig.
   "build-link-stubs.py",
+  # Fixed A650 hardware backend, explicit USB request; original CPU GOP remains.
+  "build-nio-gpu.py",
   "build-usb-debug.py",
 ]
 
@@ -159,6 +161,9 @@ storage_abi_qualified = false
 # This stage builds and boots the UFS transport; a header source pin and a
 # successful link are not a runtime ABI or root-mount verdict.
 ufs_bringup_stage = true
+# Qualification is link/source-only until actual GMU/CP/fence/BO evidence.
+gpu_hardware_stage = true
+gpu_metal_ui_qualified = false
 display_abi_qualified = false
 hid_abi_qualified = false
 root_and_data_qualified = false

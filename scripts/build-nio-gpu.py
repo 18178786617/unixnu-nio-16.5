@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Build the pinned NIO A650 hardware backend against actual8796 kernel records.
+
+No Apple accelerator base or historical21H461 binding is linked here. The board
+can request modes1/3/7/9/11 through USB; mode11 publishes the backend and exercises
+its own BO/IB/fence path. Metal UI integration is a separate measured20F66 stage.
+Firmware remains an external fixed-source input, never a new repository asset.
+"""
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+GPU_REV = '70771a71795d7e1a78afdb82badd7943adb0a3a0'
+BOARD_REV = '76508c6db3d374c0c8ca4c50ee2e949464204a04'
+BOARD_HASHES = {
+    'GpuProbe.cpp': 'ffb667731d401be066b1893a979a7b392e7609b0ef36c05d69779371a904feb0',
+    'GpuPowerBoard.h': '5f93516e58e51d12818abec8b2245f82aafd035aa230bb18921374f06fe6dba4',
+    'pipa/A650Gmu.c': 'be556a4c22f680d76efbf50fc9e1ad7e8da30f5601c64091a9a2408cd3a749b6',
+    'pipa/A650Gmu.h': '1b4ed3fdffc5e9442f3915ef15a24e825aae8ce18dba61f1872e3248135f7423',
+}
+KIT_REVISIONS = {'ArmSmmu4K': '83969cd874503e65997ff7639f7dcf3d0a92cd17',
+                 'AdrenoFirmware': '20ad3d7aca14bd46aecab6335c780f5413fa054b',
+                 'AdrenoPM4': '282606b528b2595bc4274ea7490b62b323f35a5f'}
+GPU_OBJECTS = ('NativeAdrenoGpuContext', 'NativeAdrenoSmmuContext', 'NativeAdrenoSmmuMemory',
+               'NativeAdrenoMemory', 'NativeAdrenoCpu', 'NativeAdrenoVm', 'NativeAdrenoRing',
+               'NativeAdrenoSubmit', 'NativeAdrenoTimer', 'NativeAdrenoUserClient',
+               'NativeAdrenoCpInit', 'NativeAdrenoIrq',
+               'NativeAdrenoGmuContext', 'NativeAdrenoGmuMemory')
+
+
+def need(value, message):
+    if not value:
+        raise ValueError(message)
+
+
+def run(args, **kw):
+    result = subprocess.run(list(map(str, args)), capture_output=True, text=True, **kw)
+    if result.returncode:
+        raise RuntimeError(result.stdout + result.stderr)
+    return result.stdout
+
+
+def fixed_source(path, revision):
+    path = Path(path).resolve()
+    need((path / '.git').exists(), 'GPU dependency must be an independent checked checkout: ' + str(path))
+    need(run(['git', '-C', path, 'rev-parse', 'HEAD']).strip() == revision, 'GPU dependency revision differs: ' + str(path))
+    need(not run(['git', '-C', path, 'status', '--porcelain']).strip(), 'GPU dependency checkout dirty: ' + str(path))
+    return path
+
+
+def once(text, old, new):
+    need(text.count(old) == 1, 'GPU adaptation anchor absent/ambiguous: ' + old[:90])
+    return text.replace(old, new, 1)
+
+
+def adapt_probe(text):
+    # No synthetic memory benchmark or startup delay on the user's boot path.
+    text = once(text, '    IOSleep(5000);\n    memBench();', '    // Explicit USB hardware request; no boot-path delay or memory benchmark.')
+    begin = text.index('void memBench() {')
+    end = text.index('void gpuThread(', begin)
+    text = text[:begin] + text[end:]
+    start = text.index('extern "C" void native_gpu_probe(void) {')
+    text = text[:start] + request_source()
+    return text
+
+
+def request_source():
+    return r'''extern "C" void nio_gpu_hardware_static_init(void) __asm__("__GLOBAL__sub_I_NioGpuHardware.cpp");
+extern "C" void nio_gpu_probe_static_init(void) __asm__("__GLOBAL__sub_I_GpuProbe.cpp") __attribute__((weak_import));
+extern "C" int nio_gpu_request(unsigned mode) {
+    if(mode!=1 && mode!=3 && mode!=7 && mode!=9 && mode!=11)return kIOReturnBadArgument;
+    static unsigned claimed;
+    if(__atomic_exchange_n(&claimed,1u,__ATOMIC_ACQ_REL))return kIOReturnExclusiveAccess;
+    void *handle=OSMetaClass::preModLoad(g_kernel_kmod_info.name);
+    if(!handle)return kIOReturnNoMemory;
+    if(nio_gpu_probe_static_init)nio_gpu_probe_static_init();
+    nio_gpu_hardware_static_init();
+    const int meta=OSMetaClass::postModLoad(handle);
+    if(meta)return meta;
+    native_adreno_dram_read32=dramRead32;
+    gMode=mode;native_gpu_step=1;
+    snprintf(native_gpu_rows[kRowCpErr],sizeof native_gpu_rows[0],"NIO A650 exact8796 explicitUSBmode=%u",mode);
+    thread_t thread=nullptr;
+    const int rc=kernel_thread_start(gpuThread,nullptr,&thread);
+    if(!rc)thread_deallocate(thread);
+    // Constructors and hardware resources are single-use until the next RAM boot.
+    else {gMode=0;}
+    return rc;
+}
+extern "C" void native_gpu_probe(void) {
+    // Linked by the board archive, but never starts from boot without a request.
+}
+'''
+
+
+def adapt_driver(name, text):
+    if name == 'NativeAdrenoGmuMemory':
+        text = once(text, 'return {0xffc000,0x4000,0x7000,0x4000,0x4000};',
+                    'return {0x160000,0x4000,0x7000,0x4000,0x4000};')
+    if name == 'NativeAdrenoSmmuContext':
+        text = once(text, '.coherent_walk=1,', '.coherent_walk=0,')
+    return text
+
+
+FIRMWARE_SHA = 'b496200b2412ed50ab3c02cb6df19e2d45e610e53f041a37aa540e625ae150e8'
+FIRMWARE_ARRAYS = {
+    'gmu': (41548,'df79fa8482fcc7587bb239b9c9e2b24bce4729893b990fe3f82b30da8175b01c'),
+    'sqe': (31632,'b4c27420fd6a5c6b511b254cc0fad8cdd40eea38ceb3418f895a1084f4460487'),
+    'zap': (13964,'7d385be108f748060f1c3ef19808242008b3eb1fdb967aaaa99cd7f2bd9d42b5'),
+}
+
+
+def read_firmware(path):
+    data=Path(path).read_bytes().replace(b'\r\n',b'\n')
+    need(hashlib.sha256(data).hexdigest()==FIRMWARE_SHA,'External A650 firmware source bytes changed')
+    text=data.decode('ascii');measured={}
+    for name,(size,digest) in FIRMWARE_ARRAYS.items():
+        match=re.search(r'native_gpu_'+name+r'_firmware\[\]\s*=\s*\{([^}]+)\}',text)
+        need(match is not None,'Firmware array absent:'+name)
+        values=bytes(int(x.strip(),0) for x in match[1].split(',') if x.strip())
+        need(len(values)==size and hashlib.sha256(values).hexdigest()==digest,'Firmware array identity differs:'+name)
+        measured[name]={'bytes':size,'sha256':digest}
+    return data,measured
+
+
+def main():
+    tree = Path(__file__).resolve().parents[1]
+    device = Path(os.environ['UNIXNU_DEVICE']).resolve()
+    out = tree / 'build/adreno740'
+    out.mkdir(parents=True, exist_ok=True)
+    driver = fixed_source(os.environ['NIO_GPU_SOURCE'], GPU_REV)
+    kits = {name: fixed_source(os.environ['NIO_GPU_' + name.upper()], rev) for name, rev in KIT_REVISIONS.items()}
+    firmware_path = Path(os.environ['NIO_GPU_FIRMWARE']).resolve()
+    firmware,firmware_arrays=read_firmware(firmware_path)
+    # GMU/SQE are fixed A650 historical inputs; ZAP matches the saved Motorola
+    # OEM-signed13964-byte mdt/segment reconstruction. Hardware ACKs still rule.
+    from kernel_target import TRIPLE, check_object
+    spec = importlib.util.spec_from_file_location('gpu_recipe_helpers', device / 'scripts/build-nio-ufs.py')
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    spec = importlib.util.spec_from_file_location('gpu_late_helpers', device / 'scripts/build-nio-gop.py')
+    late_helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(late_helper)
+    import sys
+    sys.path.insert(0, str(tree / 'kits/XnuPrelink'))
+    import native_prelink as np
+    records = {}
+    base = tree / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
+    for lang, name in (('c', 'bsd/DEVELOPMENT/bsd_init.o.json'), ('c++', 'iokit/DEVELOPMENT/IOPlatformExpert.cpo.json')):
+        records[lang] = json.loads((base / name).read_text().strip().rstrip(','))
+    sdk = run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path']).strip()
+    warnings = helper.probe_warning_flags([records['c++']['arguments'][0], '-isysroot', sdk], TRIPLE,
+                ['-Wno-unused-parameter', '-Wno-incompatible-sysroot', '-Wno-c99-designator',
+                 '-Wno-missing-field-initializers', '-Wno-missing-designated-field-initializers',
+                 '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion',
+                 '-Wno-unnecessary-virtual-specifier', '-Wno-deprecated-declarations'], out)
+    sources = []
+    board = tree / 'kits/nio'
+    for name, digest in BOARD_HASHES.items():
+        data = (device / 'package' / name).read_bytes().replace(b'\r\n', b'\n')
+        need(hashlib.sha256(data).hexdigest() == digest, 'Fixed NIO GPU board source changed: ' + name)
+        # Hash the actual resolved package too: a preflight-only copy is insufficient.
+        need((board / name).read_bytes().replace(b'\r\n', b'\n') == data, 'GPU actual board source resolver differs: ' + name)
+    probe = out / 'GpuProbe.cpp'
+    probe.write_text(adapt_probe((board / 'GpuProbe.cpp').read_text()), encoding='utf-8')
+    sources += [probe, board / 'pipa/A650Gmu.c', firmware_path, board / 'NioGpuHardware.cpp']
+    sources += sorted(kits['ArmSmmu4K'].glob('ArmSmmu4K*.c'))
+    sources += [kits['AdrenoPM4'] / 'AdrenoPM4.c']
+    sources += [kits['AdrenoFirmware'] / (name + '.c') for name in ('AdrenoFirmware', 'AdrenoHfi', 'AdrenoHfiStartup', 'AdrenoHfiVotes')]
+    for name in GPU_OBJECTS:
+        path = out / (name + '.cpp')
+        path.write_text(adapt_driver(name, (driver / (name + '.cpp')).read_text()), encoding='utf-8')
+        sources.append(path)
+    # Initializer publication must happen late, after the kernel registry exists.
+    # These hardware objects use original8796 IOService/IOUserClient directly;
+    # no original Apple base source, absolute alias or Apple GPU driver is built.
+    includes = [out, board, board / 'pipa', driver, *kits.values(), tree / '.cache/xnu-work/osfmk']
+    objects, failures, initializers = [], [], {}
+    for source in sources:
+        need(source.is_file(), 'GPU source missing: ' + str(source))
+        record = records['c' if source.suffix == '.c' else 'c++']
+        obj = out / (source.stem + '.gpu.o')
+        cmd, i = [], 0
+        while i < len(record['arguments']):
+            value = record['arguments'][i]
+            if value == record['file']:cmd.append(str(source))
+            elif value == '-o':cmd += ['-o', str(obj)];i += 1
+            elif value in ('-MF', '-MT', '-MQ', '-MJ'):i += 1
+            elif value == '-Xclang' and record['arguments'][i+1].startswith('-W'):i += 1
+            elif value not in ('-MD', '-MMD', '-MP') and not value.startswith('-W'):cmd.append(value)
+            i += 1
+        cmd += ['-I' + str(path) for path in includes]
+        cmd += ['-DPIPA_GPU_ACCELERATOR=0', '-mgeneral-regs-only', '-Wall', '-Wextra', '-Werror', *warnings['supported']]
+        result = subprocess.run(cmd, cwd=record['directory'], capture_output=True, text=True)
+        (out / (source.stem + '.compile.log')).write_text(result.stdout + result.stderr)
+        if result.returncode:failures.append(source.name + '\n' + result.stderr[-5500:])
+        else:
+            check_object(obj.read_bytes(), source.name)
+            original = obj.read_bytes()
+            sections = [s for seg in np.macho(original)['segments'] for s in seg['sections']]
+            constructors = [s for s in sections if s['name'] == '__mod_init_func']
+            if source.stem in ('GpuProbe', 'NioGpuHardware') and constructors:
+                need(len(constructors) == 1, 'GPU explicit late constructor ambiguous: ' + source.name)
+                late = obj.with_name(obj.stem + '.late.o')
+                run(['llvm-objcopy', '--remove-section=__DATA,__mod_init_func', obj, late])
+                symbol = '__GLOBAL__sub_I_' + source.name
+                late_helper.globalize(late, symbol, np)
+                def code(blob):
+                    return b''.join(blob[s['fileoff']:s['fileoff']+s['size']] for seg in np.macho(blob)['segments']
+                                    for s in seg['sections'] if s['name'] == '__text')
+                need(code(original) == code(late.read_bytes()), 'GPU code changed while staging constructor')
+                initializers[source.name] = symbol
+                obj = late
+            else:
+                need(source.stem != 'NioGpuHardware', 'GPU hardware metaclass constructor missing')
+                need(not constructors, 'Unstaged GPU dependency constructor: ' + source.name)
+                if source.stem == 'GpuProbe':
+                    # Its globals are zero-initialized. Kernel clang may omit a
+                    # destructor-only init with -fno-c++-static-destructors.
+                    initializers[source.name] = None
+            need(not any(s['name'] == '__mod_init_func' for seg in np.macho(obj.read_bytes())['segments']
+                         for s in seg['sections']), 'GPU early constructor remained')
+            objects.append(obj)
+    need(not failures, 'A650 real8796 compile failures:\n' + '\n'.join(failures))
+    listing = run(['xcrun', 'nm', '-gP', *objects])
+    need('IOAcceleratorES' not in listing and 'AGXDeviceUserClient' not in listing,
+         'Unqualified Apple accelerator or historical user-client leaked into hardware backend')
+    archive = out / 'libAdreno740.a'
+    need(not archive.exists(), 'GPU archive already exists; refuse stale build')
+    run(['xcrun', 'ar', 'rcs', archive, *objects])
+    spec = importlib.util.spec_from_file_location('gpu_archive_verifier', device / 'scripts/build-nio-aes.py')
+    verifier = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(verifier)
+    verifier.verify_archive(archive.read_bytes(), {p.name: p.read_bytes() for p in objects})
+    report = {'driver_revision': GPU_REV, 'board_revision': BOARD_REV, 'kit_revisions': KIT_REVISIONS,
+              'mode': 'A650-hardware-backend-explicit-USB-only', 'target': TRIPLE, 'Apple_accelerator_bound': False,
+              'Metal_UI_verified': False, 'runtime_verified': False,
+              'firmware_source': {'sha256': hashlib.sha256(firmware).hexdigest(), 'bytes': len(firmware), 'arrays':firmware_arrays},
+              'objects': [p.name for p in objects], 'late_initializers': initializers,
+              'userspace_clients_allowed': False, 'historical_publish_compiled': False,
+              'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest()}
+    (out / 'nio-gpu-build.json').write_text(json.dumps(report, indent=2) + '\n')
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == '__main__':
+    main()

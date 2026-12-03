@@ -1,0 +1,384 @@
+#!/usr/bin/env python3
+"""Fixed A650 source/firmware, real ring/CP/IRQ peers and explicit-request controls.
+
+Host register/API peers do not qualify hardware or kernel ABI. Full8796 headers,
+strict final link and actual phone GMU/CP/fence/BO results remain required.
+"""
+import argparse
+import ctypes
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+DEVICE=Path(__file__).resolve().parents[1]
+
+
+def run(args):
+    result=subprocess.run(list(map(str,args)),capture_output=True,text=True)
+    if result.returncode:raise RuntimeError('A650 preflight failed:\n'+result.stdout+result.stderr)
+    return result.stdout
+
+
+def load(path):
+    spec=importlib.util.spec_from_file_location('nio_gpu_recipe',path)
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
+
+
+def request_controls(builder,compiler,zig):
+    prefix=r'''#include <stdint.h>
+#include <stddef.h>
+using thread_t=void*;static constexpr int kIOReturnBadArgument=-1,kIOReturnExclusiveAccess=-2,kIOReturnNoMemory=-3;
+static unsigned sequence,probeInit,hardwareInit,started,released,scenario,gMode,native_gpu_step;
+static char native_gpu_rows[32][256];static constexpr unsigned kRowCpErr=31;
+static int snprintf(char*p,size_t n,const char*,...){if(n)*p=0;return 0;}
+static int dramRead32(uint64_t,uint32_t*){return 0;}static int(*native_adreno_dram_read32)(uint64_t,uint32_t*);
+static void gpuThread(void*,int){}
+struct{const char*name="kernel";}g_kernel_kmod_info;
+struct OSMetaClass{static void*preModLoad(const char*){++sequence;return scenario==1?nullptr:(void*)1;}static int postModLoad(void*){++sequence;return scenario==2?-4:0;}};
+static int kernel_thread_start(void(*)(void*,int),void*,thread_t*t){++started;*t=(void*)1;return scenario==3?-5:0;}
+static void thread_deallocate(thread_t){++released;}
+extern "C" void probeInitializer(void) __asm__("__GLOBAL__sub_I_GpuProbe.cpp");
+extern "C" void probeInitializer(void){if(sequence!=1)__builtin_trap();++probeInit;}
+extern "C" void hardwareInitializer(void) __asm__("__GLOBAL__sub_I_NioGpuHardware.cpp");
+extern "C" void hardwareInitializer(void){if(!probeInit)__builtin_trap();++hardwareInit;}
+'''
+    suffix=r'''
+static int controls(unsigned value){scenario=value;
+ for(unsigned bad: {0u,2u,4u,5u,6u,8u,10u,12u,999u})
+  if(nio_gpu_request(bad)!=kIOReturnBadArgument || sequence || started)return 1;
+ native_gpu_probe();if(sequence || started)return 2;
+ int rc=nio_gpu_request(11);
+ if(value==1){if(rc!=-3 || probeInit || hardwareInit || started)return 3;}
+ else if(value==2){if(rc!=-4 || probeInit!=1 || hardwareInit!=1 || started)return 4;}
+ else if(value==3){if(rc!=-5 || released || gMode)return 5;}
+ else if(rc || started!=1 || released!=1 || gMode!=11 || native_adreno_dram_read32!=dramRead32)return 6;
+ unsigned before=sequence,n=started;
+ if(nio_gpu_request(11)!=kIOReturnExclusiveAccess || sequence!=before || started!=n)return 7;
+ return 0;
+}
+'''
+    # Avoid host standard-library dependency for the range initializer list.
+    suffix=suffix.replace('for(unsigned bad: {0u,2u,4u,5u,6u,8u,10u,12u,999u})',
+        'const unsigned refused[]={0,2,4,5,6,8,10,12,999};for(unsigned bad:refused)')
+    flags=['-std=c++17','-O1','-ffreestanding','-fno-builtin','-fno-exceptions','-fno-rtti',
+           '-fno-threadsafe-statics','-fno-stack-protector','-fno-sanitize=all','-Werror']
+    source=prefix+builder.request_source()+suffix
+    with tempfile.TemporaryDirectory() as td:
+        p=Path(td);src=p/'request.cpp';obj=p/'request.o'
+        src.write_text(source+'\n__attribute__((used)) int test(unsigned n){return controls(n);}\n')
+        target=['-target','aarch64-ios'] if zig else ['-target','arm64-apple-ios17.0','-isysroot',run(['xcrun','--sdk','iphoneos','--show-sdk-path']).strip()]
+        run([*compiler,*target,*flags,'-c',src,'-o',obj])
+        if obj.read_bytes()[:8]!=bytes.fromhex('cffaedfe0c000001'):raise AssertionError('GPU request notARM64')
+        for mode in range(4):
+            if zig:
+                src.write_text(source+'\nextern "C" __declspec(dllexport) int test(unsigned n){return controls(n);}\n')
+                dll=p/('request'+str(mode)+'.dll')
+                run([*compiler,'-target','x86_64-windows-gnu',*flags,'-c',src,'-o',obj])
+                run([zig,'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),obj])
+            else:
+                src.write_text(source+'\nextern "C" int test(unsigned n){return controls(n);}\n');dll=p/('request'+str(mode)+'.dylib')
+                run(['xcrun','--sdk','macosx','clang++','-isysroot',run(['xcrun','--sdk','macosx','--show-sdk-path']).strip(),*flags,'-dynamiclib',src,'-o',dll])
+            lib=ctypes.CDLL(str(dll));rc=lib.test(mode)
+            if zig:ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+            if rc:raise AssertionError('Actual GPU request control '+str(mode)+' failed:'+str(rc))
+    return 4
+
+
+def hardware_controls(compiler,zig):
+    """Compile/execute the production wrapper with failure-injecting API peers.
+
+    This checks its ownership and refusals, not original IOKit layout or GPU DMA.
+    The production kernel compile still uses the real8796 headers in CI.
+    """
+    prefix=r'''#include <stdint.h>
+#include <stddef.h>
+using IOReturn=int;using UInt32=uint32_t;using IOOptionBits=unsigned;using task_t=void*;
+constexpr IOReturn kIOReturnSuccess=0,kIOReturnBadArgument=-1,kIOReturnBusy=-2,kIOReturnNoMemory=-3,
+ kIOReturnUnsupported=-4,kIOReturnNotReady=-5,kIOReturnNotFound=-6,kIOReturnNoResources=-7,kIOReturnError=-8,kIOReturnNotPermitted=-9;
+constexpr unsigned kIOMapInhibitCache=1,kIOMapAnywhere=2,kIODirectionInOut=4,kIOMemoryTypePhysical64=8,kIOExternalMethodArgumentsCurrentVersion=2;
+static unsigned scenario,opens,closed,dispatches,releases,stopped,detached,terminated,freed,locked;
+static void *kernel_task=(void*)1;
+struct IOLock{};static IOLock lock;
+static IOLock*IOLockAlloc(){return &lock;}static void IOLockFree(IOLock*){}
+static void IOLockLock(IOLock*){if(locked++)__builtin_trap();}static void IOLockUnlock(IOLock*){if(locked!=1)__builtin_trap();--locked;}
+alignas(16) static char heap[65536];static size_t allocated;
+void*operator new(size_t n){n=(n+15)&~size_t(15);if(allocated+n>sizeof heap)__builtin_trap();void*p=heap+allocated;allocated+=n;return p;}
+void*operator new[](size_t n){return ::operator new(n);}void operator delete(void*)noexcept{}void operator delete[](void*)noexcept{}
+void operator delete(void*,size_t)noexcept{}void operator delete[](void*,size_t)noexcept{}
+extern "C" void*memset(void*p,int c,size_t n){for(size_t i=0;i<n;++i)((char*)p)[i]=(char)c;return p;}
+extern "C" void __cxa_pure_virtual(){__builtin_trap();}
+extern "C" int atexit(void(*)()){return 0;}
+#define IONewData(T,n) new T[n]
+#define IODeleteData(p,T,n) do{delete[] p;p=nullptr;}while(0)
+#define OSDeclareDefaultStructors(T) public:T()=default;
+#define OSDefineMetaClassAndStructors(T,B)
+class OSObject {public:virtual ~OSObject()=default;virtual void free(){++freed;}void retain(){}void release(){free();++releases;}};
+struct OSDictionary:OSObject{};class IOUserClient;
+class IOService:public OSObject {public:virtual bool init(OSDictionary*=nullptr){return true;}
+ virtual bool attach(IOService*){return true;}virtual bool start(IOService*){return scenario!=4;}
+ virtual void stop(IOService*){++stopped;}virtual void detach(IOService*){++detached;}
+ virtual IOReturn newUserClient(task_t,void*,UInt32,OSDictionary*,IOUserClient**){return kIOReturnUnsupported;}
+ static IOService*getPlatform(){static IOService s;return &s;}void setName(const char*){}void setProperty(const char*,bool){}void registerService(){}
+};
+struct IOExternalMethodArguments{unsigned version=2,selector=0,asyncWakePort=0,asyncReferenceCount=0,scalarInputCount=0,scalarOutputCount=0;void*structureInputDescriptor=nullptr,*structureOutputDescriptor=nullptr;const void*structureInput=nullptr;size_t structureInputSize=0;void*structureOutput=nullptr;size_t structureOutputSize=0;};
+struct IOExternalMethodDispatch{};struct IOAddressRange{uint64_t address,length;};
+class IOMemoryDescriptor:public OSObject {public:unsigned refs=1;void retain(){++refs;}void release(){if(!refs)__builtin_trap();--refs;}
+ static IOMemoryDescriptor*withAddressRanges(IOAddressRange*,UInt32,IOOptionBits,void*){return scenario==9?nullptr:new IOMemoryDescriptor;}
+};
+class IOBufferMemoryDescriptor:public IOMemoryDescriptor{};
+class IOUserClient:public IOService {public:bool initWithTask(task_t,void*,UInt32,OSDictionary*){return true;}
+ virtual IOReturn externalMethod(uint32_t,IOExternalMethodArguments*,IOExternalMethodDispatch*,OSObject*,void*){return -10;}
+ virtual IOReturn clientMemoryForType(UInt32,IOOptionBits*,IOMemoryDescriptor**){return -10;}
+ virtual IOReturn clientClose(){return -10;}bool terminate(){++terminated;return true;}
+};
+struct NativeAdrenoVm{};struct NativeAdrenoSubmit{};struct NativeAdrenoRing{};struct NativeAdrenoTimer{};struct NativeAdrenoAbiDeviceInfo{};
+struct NativeAdrenoRingClock {void*cookie;uint64_t(*now_us)(void*);};
+static uint64_t now(void*){return 1;}
+static constexpr unsigned NativeAdrenoAbiVersion=1,NativeAdrenoMethodBoImport=99;
+struct Span{uint64_t offset,physical,bytes;};
+class NativeAdrenoMemory {public:IOBufferMemoryDescriptor desc;Span spans_[1]={{0,0x123000,4096}};
+ bool system(){return scenario!=9;}IOBufferMemoryDescriptor*descriptor(){return &desc;}size_t spanCount(){return 1;}Span*spans(){return spans_;}
+};
+class NativeAdrenoUserClient {public:NativeAdrenoMemory backing;
+ IOReturn open(unsigned,NativeAdrenoVm*,NativeAdrenoSubmit*,NativeAdrenoRing*,unsigned,unsigned){++opens;return scenario==1?-11:0;}
+ IOReturn attachTimer(const NativeAdrenoTimer*){return scenario==2?-12:0;}IOReturn attachDeviceInfo(const NativeAdrenoAbiDeviceInfo*){return scenario==3?-13:0;}
+ IOReturn close(){++closed;return 0;}
+ IOReturn releaseAll(const NativeAdrenoRingClock*,unsigned){++closed;return scenario==5?-14:0;}
+ IOReturn dispatch(unsigned,const void*,size_t,void*,size_t,const NativeAdrenoRingClock*){++dispatches;return 0;}
+ NativeAdrenoMemory*memoryForToken(unsigned t){return t==1?&backing:nullptr;}
+};
+'''.replace('OSDictionary*=','OSDictionary * =')
+    body='\n'.join(line for line in (DEVICE/'package/NioGpuHardware.cpp').read_text().splitlines() if not line.startswith('#include'))
+    suffix=r'''
+static int controls(unsigned value){scenario=value;
+ NativeAdrenoVm vm;NativeAdrenoSubmit submit;NativeAdrenoRing ring;NativeAdrenoTimer timer;NativeAdrenoAbiDeviceInfo info;
+ NativeAdrenoRingClock clock{nullptr,now};
+ if(native_adreno_publish(nullptr,&submit,&ring,&clock,&timer,&info,32,40)!=kIOReturnBadArgument)return 1;
+ if(native_adreno_publish(&vm,&submit,&ring,&clock,&timer,&info,32,40))return 2;
+ IOService*s=native_adreno_published_service();IOUserClient*c=(IOUserClient*)1;
+ if(s->newUserClient((void*)2,nullptr,0x4147,nullptr,&c)!=kIOReturnNotPermitted || c || opens)return 3;
+ if(s->newUserClient(kernel_task,nullptr,0,nullptr,&c)!=kIOReturnNotPermitted || c || opens)return 4;
+ int rc=s->newUserClient(kernel_task,nullptr,0x4147,nullptr,&c);
+ if(value>=1 && value<=4){if(rc!=(value==1?-11:value==2?-12:value==3?-13:kIOReturnError) || c || hw.live || !freed)return 5;if(value==2 || value==3){if(closed!=1 || stopped!=1 || detached!=1)return 6;}return 0;}
+ if(rc || !c || !hw.live)return 7;
+ IOUserClient*second=(IOUserClient*)1;
+ if(s->newUserClient(kernel_task,nullptr,0x4147,nullptr,&second)!=kIOReturnBusy || second || opens!=1)return 8;
+ IOExternalMethodArguments a{};a.selector=1;
+ if(c->externalMethod(1,&a,nullptr,nullptr,nullptr) || dispatches!=1)return 9;
+ a.scalarInputCount=1;
+ if(c->externalMethod(1,&a,nullptr,nullptr,nullptr)!=kIOReturnBadArgument || dispatches!=1)return 10;
+ a.scalarInputCount=0;a.version=0;
+ if(c->externalMethod(1,&a,nullptr,nullptr,nullptr)!=kIOReturnBadArgument)return 11;
+ a.version=2;a.selector=NativeAdrenoMethodBoImport;
+ if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnUnsupported)return 12;
+ IOMemoryDescriptor*m=(IOMemoryDescriptor*)1;IOOptionBits options=0;
+ if(c->clientMemoryForType(0,&options,&m)!=kIOReturnBadArgument || m)return 13;
+ if(c->clientMemoryForType(2,&options,&m)!=kIOReturnNotFound || m)return 14;
+ rc=c->clientMemoryForType(1,&options,&m);
+ if(value==9){if(rc!=kIOReturnNoMemory || m || c->clientClose())return 15;return 0;}
+ if(rc || !m || options!=kIOMapAnywhere)return 16;m->release();
+ rc=c->clientClose();if(value==5){if(rc!=-14 || !hw.live || terminated)return 17;c->release();if(!hw.live)return 18;return 0;}
+ if(rc || hw.live || terminated!=1)return 19;c->release();
+ if(s->newUserClient(kernel_task,nullptr,0x4147,nullptr,&c) || !c || opens!=2)return 20;
+ if(c->clientClose())return 21;c->release();unsigned n=0;
+ if(native_adreno_publish_stats(&n)!=2 || n!=2 || locked)return 22;
+ return 0;
+}
+'''
+    flags=['-std=c++17','-O1','-ffreestanding','-fno-builtin','-fno-exceptions','-fno-rtti',
+           '-fno-threadsafe-statics','-fno-stack-protector','-fno-sanitize=all','-Werror']
+    with tempfile.TemporaryDirectory() as td:
+        p=Path(td);src=p/'hardware.cpp';obj=p/'hardware.o';base=prefix+body+suffix
+        src.write_text(base+'\nint test(unsigned n){return controls(n);}\n')
+        target=['-target','aarch64-ios'] if zig else ['-target','arm64-apple-ios17.0','-isysroot',run(['xcrun','--sdk','iphoneos','--show-sdk-path']).strip()]
+        run([*compiler,*target,*flags,'-c',src,'-o',obj])
+        for mode in [0,1,2,3,4,5,9]:
+            if zig:
+                src.write_text(base+'\nextern "C" __declspec(dllexport) int test(unsigned n){return controls(n);}\n');dll=p/('hardware'+str(mode)+'.dll')
+                run([*compiler,'-target','x86_64-windows-gnu',*flags,'-c',src,'-o',obj])
+                run([zig,'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),obj])
+            else:
+                src.write_text(base+'\nextern "C" int test(unsigned n){return controls(n);}\n');dll=p/('hardware'+str(mode)+'.dylib')
+                run(['xcrun','--sdk','macosx','clang++','-isysroot',run(['xcrun','--sdk','macosx','--show-sdk-path']).strip(),*flags,'-dynamiclib',src,'-o',dll])
+            lib=ctypes.CDLL(str(dll));rc=lib.test(mode)
+            if zig:ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+            if rc:raise AssertionError('Actual GPU wrapper scenario '+str(mode)+' control failed:'+str(rc))
+    return 7
+
+
+def usb_request_controls(compiler,zig):
+    usb=(DEVICE/'package/UsbDebugCdc.cpp').read_text()
+    begin=usb.index('        unsigned mode=11;bool valid=strEq(raw,"gpu.start");')
+    end=usb.index('        snprintf(buf,sizeof(buf),"[usb] GPUSTART:',begin)
+    body=usb[begin:end]
+    prefix=r'''#include <stdint.h>
+static unsigned calls,last;static constexpr int kIOReturnBadArgument=-1;
+static bool strEq(const char*a,const char*b){while(*a && *a==*b){++a;++b;}return *a==*b;}
+static int nio_gpu_request(unsigned n){++calls;last=n;return 23;}
+static int command(const char*raw){
+'''
+    suffix=r'''
+return rc;}
+extern "C" int test(unsigned){
+ const char*good[]={"gpu.start","gpu.start 1","gpu.start 3","gpu.start 7","gpu.start 9","gpu.start 11","gpu.start 11 \t"};
+ const unsigned expected[]={11,1,3,7,9,11,11};
+ for(unsigned i=0;i<7;++i){unsigned before=calls;if(command(good[i])!=23 || calls!=before+1 || last!=expected[i])return 1;}
+ const char*bad[]={"gpu.start ","gpu.start -1","gpu.start 12","gpu.start 4294967307","gpu.start 999999999999999999999999999999999999999999","gpu.start 11x","gpu.start 11 1"};
+ for(const char*line:bad){unsigned before=calls;if(command(line)!=-1 || calls!=before)return 2;}
+ return 0;}
+'''
+    flags=['-std=c++17','-O1','-ffreestanding','-fno-builtin','-fno-exceptions','-fno-rtti',
+           '-fno-stack-protector','-fno-sanitize=all','-Werror']
+    with tempfile.TemporaryDirectory() as td:
+        p=Path(td);src=p/'command.cpp';obj=p/'command.o'
+        src.write_text(prefix+body+suffix)
+        target=['-target','aarch64-ios'] if zig else ['-target','arm64-apple-ios17.0','-isysroot',run(['xcrun','--sdk','iphoneos','--show-sdk-path']).strip()]
+        run([*compiler,*target,*flags,'-c',src,'-o',obj])
+        if zig:
+            src.write_text((prefix+body+suffix).replace('extern "C" int test','extern "C" __declspec(dllexport) int test'))
+            dll=p/'command.dll';run([*compiler,'-target','x86_64-windows-gnu',*flags,'-c',src,'-o',obj])
+            run([zig,'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),obj])
+        else:
+            dll=p/'command.dylib';run(['xcrun','--sdk','macosx','clang++','-isysroot',run(['xcrun','--sdk','macosx','--show-sdk-path']).strip(),*flags,'-dynamiclib',src,'-o',dll])
+        lib=ctypes.CDLL(str(dll));rc=lib.test(0)
+        if zig:ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+        if rc:raise AssertionError('Actual GPU USB parser failed:'+str(rc))
+    return 14
+
+
+def current_peer(builder,test,text):
+    # These upstream tests still count the old attach-time WPTR=0 write.
+    # The pinned production source deliberately programs six registers and
+    # reads the A650 RPTR shadow; keep every refusal case with measured indices.
+    if test=='ring':
+        text=builder.once(text,'failure<=7','failure<=6')
+        text=builder.once(text,'7 write/1 read attach failures','6 write/1 read attach failures')
+        text=builder.once(text,'(12u)|(2u<<8)|(1u<<27)','(12u)|(2u<<8)')
+        text=builder.once(text,'uint32_t end=0;\n        CHECK(r.submitFramed(words,4,&end)==kIOReturnSuccess);\n        /* a6xx_set_pagetable()',
+                         'uint32_t end=0;\n        r.useContext(1);CHECK(r.submitFramed(words,4,&end)==kIOReturnSuccess);\n        /* a6xx_set_pagetable()')
+        text=builder.once(text,'ring[8]==0x70460001u && ring[9]==0x18','ring[15]==0x70460001u && ring[16]==0x18')
+        text=builder.once(text,'ring[10]==0x70460001u && ring[11]==0x19','ring[17]==0x70460001u && ring[18]==0x19')
+        text=builder.once(text,'ring[12]==0x70bc8006u && ring[13]==3u','ring[8]==0x70bc8006u && ring[9]==3u')
+        builder.need(text.count('0x705f0001u')==2,'Protected-mode header controls changed')
+        text=text.replace('0x705f0001u','0x70df0001u')
+        text=builder.once(text,'A6xx ring takes NO_UPDATE in CP_RB_CNTL, the six-word a6xx_submit() prologue',
+                         'A650 APRIV ring clears NO_UPDATE, carries the context-switch entry and CCU pair')
+    if test=='cpinit':
+        text=builder.once(text,'peer.writes.size()==8','peer.writes.size()==7')
+        text=builder.once(text,'peer.writes.size()>=9 && peer.writes[7]==0x0830 && peer.writes[8]==0x0831',
+                         'peer.writes.size()>=8 && peer.writes[6]==0x0830 && peer.writes[7]==0x0831')
+    return text
+
+
+def windows_peer(zig,common,test,sources,root):
+    """Run the audited peer body with libc++ templates and the Windows CRT.
+
+    Use the system CRT directly, so a Zig stdlib/runtime rebuild is unnecessary.
+    The explicit DLL entry runs COFF global initializers before the original main.
+    No GPU or kernel interface is replaced here.
+    """
+    exports='malloc calloc realloc free memcpy memmove memset memcmp strcmp strlen puts exit abort _aligned_malloc _aligned_free __acrt_iob_func __stdio_common_vfprintf __stdio_common_vsprintf'.split()
+    definition=root/'ucrt.def';library=root/'ucrt.lib'
+    definition.write_text('LIBRARY ucrtbase.dll\nEXPORTS\n'+'\n'.join(exports)+'\n')
+    run([zig,'dlltool','-m','i386:x86-64','-d',definition,'-l',library])
+    runtime=root/(test+'-runtime.cpp')
+    runtime.write_text(r'''#include <cstdlib>
+#include <cstdio>
+#include <cstdarg>
+#include <new>
+#include <stdexcept>
+void *operator new(size_t n){void*p=std::malloc(n?n:1);if(!p)std::abort();return p;}
+void *operator new[](size_t n){return ::operator new(n);}
+void operator delete(void*p)noexcept{std::free(p);}
+void operator delete[](void*p)noexcept{std::free(p);}
+void operator delete(void*p,size_t)noexcept{std::free(p);}
+void operator delete[](void*p,size_t)noexcept{std::free(p);}
+namespace std {inline namespace __1 {
+[[noreturn]] void __throw_bad_array_new_length(){std::abort();}
+[[noreturn]] void __throw_bad_alloc(){std::abort();}
+[[noreturn]] void __libcpp_verbose_abort(const char*,...)noexcept{std::abort();}
+}}
+__asm__(".text\n.globl ___chkstk_ms\n___chkstk_ms:\n pushq %rcx\n pushq %rax\n leaq 24(%rsp),%rcx\n cmpq $4096,%rax\n jb 2f\n1:\n subq $4096,%rcx\n testb $0,(%rcx)\n subq $4096,%rax\n cmpq $4096,%rax\n ja 1b\n2:\n subq %rax,%rcx\n testb $0,(%rcx)\n popq %rax\n popq %rcx\n retq\n");
+extern "C" int printf(const char*format,...){va_list a;va_start(a,format);int n=__stdio_common_vfprintf(0,__acrt_iob_func(1),format,nullptr,a);va_end(a);return n;}
+extern "C" int fprintf(FILE*stream,const char*format,...){va_list a;va_start(a,format);int n=__stdio_common_vfprintf(0,stream,format,nullptr,a);va_end(a);return n;}
+extern "C" int atexit(void(*)()){return 0;}
+extern "C" void __cxa_pure_virtual(){std::abort();}
+using Init=void(*)();
+__attribute__((section(".CRT$XCA"),used)) Init firstInit[1]={nullptr};
+__attribute__((section(".CRT$XCZ"),used)) Init lastInit[1]={nullptr};
+extern "C" void __main(){}  // Initializers are run explicitly by test(), once.
+int main();
+extern "C" __declspec(dllexport) int test(){for(Init*p=firstInit+1;p<lastInit;++p)if(*p)(*p)();return main();}
+''')
+    objects=[]
+    for index,source in enumerate([*sources,runtime]):
+        obj=root/(test+'-'+str(index)+'.obj')
+        run([zig,'c++','-target','x86_64-windows-gnu',*common,'-fno-exceptions','-fno-rtti',
+             '-fno-threadsafe-statics','-fno-stack-protector','-fno-sanitize=all','-x','c++','-c',source,'-o',obj])
+        objects.append(obj)
+    dll=root/(test+'.dll')
+    run([zig,'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),*objects,library])
+    lib=ctypes.CDLL(str(dll));rc=lib.test()
+    ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+    if rc:raise AssertionError('Actual '+test+' peer failed:'+str(rc))
+    return 'PASS: original '+test+' controls executed through a system-CRT host DLL'
+
+
+def main():
+    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--zig',type=Path);args=ap.parse_args()
+    builder=load(DEVICE/'scripts/build-nio-gpu.py')
+    driver=builder.fixed_source(os.environ['NIO_GPU_SOURCE'],builder.GPU_REV)
+    kits={name:builder.fixed_source(os.environ['NIO_GPU_'+name.upper()],rev) for name,rev in builder.KIT_REVISIONS.items()}
+    _,arrays=builder.read_firmware(Path(os.environ['NIO_GPU_FIRMWARE']))
+    for name,digest in builder.BOARD_HASHES.items():
+        import hashlib
+        if hashlib.sha256((DEVICE/'package'/name).read_bytes().replace(b'\r\n',b'\n')).hexdigest()!=digest:
+            raise AssertionError('Fixed board source drift:'+name)
+    actual=builder.adapt_probe((DEVICE/'package/GpuProbe.cpp').read_text())
+    if 'memBench()' in actual or 'IOSleep(5000)' in actual or 'PE_parse_boot_argn("nio-gpu",' in actual:
+        raise AssertionError('GPU startup delay/benchmark/implicit boot request remained')
+    if 'NativeAdrenoPublish' in builder.GPU_OBJECTS or 'NativeAdrenoAccelerator' in builder.GPU_OBJECTS:
+        raise AssertionError('Historical user-space publication must not enter hardware stage')
+    adapted=builder.adapt_driver('NativeAdrenoSmmuContext',(driver/'NativeAdrenoSmmuContext.cpp').read_text())
+    if '.coherent_walk=0,' not in adapted:raise AssertionError('NIO noncoherent SMMU walk not selected')
+    compiler=[str(args.zig),'c++'] if args.zig else ['xcrun','--sdk','iphoneos','clang++']
+    requests=request_controls(builder,compiler,args.zig)
+    hardware=hardware_controls(compiler,args.zig)
+    usb=usb_request_controls(compiler,args.zig)
+    outputs={}
+    with tempfile.TemporaryDirectory() as td:
+        p=Path(td);inc=p/'include';(inc/'IOKit').mkdir(parents=True);(inc/'pexpert').mkdir()
+        (inc/'IOKit/IOTypes.h').write_text('#pragma once\n#include "XnuMemoryFixture.h"\n')
+        (inc/'IOKit/IOLib.h').write_text('#pragma once\n#include "XnuMemoryFixture.h"\n')
+        (inc/'pexpert/pexpert.h').write_text('#pragma once\nstatic inline int PE_parse_boot_argn(const char*,void*,int){return 0;}\n')
+        if args.zig:
+            (inc/'host_alignment.h').write_text('#pragma once\n#include <cstdlib>\n#include <malloc.h>\ninline int nio_host_posix_memalign(void**out,size_t alignment,size_t bytes){*out=_aligned_malloc(bytes,alignment);return *out?0:12;}\n#define posix_memalign nio_host_posix_memalign\n')
+        fixture=p/'XnuMemoryFixture.h'
+        fixture.write_text((driver/'tests/XnuMemoryFixture.h').read_text().replace('std::free(raw)','_aligned_free(raw)') if args.zig else (driver/'tests/XnuMemoryFixture.h').read_text())
+        common=['-std=c++17','-O1','-Wall','-Wextra','-Werror','-Wno-unused-parameter',
+                '-Wno-missing-field-initializers','-Wno-misleading-indentation',
+                '-Wno-deprecated-volatile','-I'+str(inc),'-I'+str(driver),'-I'+str(driver/'tests'),'-I'+str(kits['AdrenoPM4']),
+                '-include',str(fixture)]
+        if args.zig:common=['-include',str(inc/'host_alignment.h'),*common]
+        host=[str(args.zig),'c++'] if args.zig else ['xcrun','--sdk','macosx','clang++','-isysroot',run(['xcrun','--sdk','macosx','--show-sdk-path']).strip()]
+        for test,sources in [('ring',['NativeAdrenoRing']),('cpinit',['NativeAdrenoRing','NativeAdrenoCpInit']),('irq',['NativeAdrenoIrq'])]:
+            peer=p/('test_'+test+'.cpp')
+            peer.write_text(current_peer(builder,test,(driver/'tests'/peer.name).read_text()))
+            inputs=[peer,*[driver/(name+'.cpp') for name in sources],kits['AdrenoPM4']/'AdrenoPM4.c']
+            if args.zig:
+                outputs[test]=windows_peer(args.zig,common,test,inputs,p)
+            else:
+                exe=p/test
+                run([*host,*common,'-x','c++',*inputs,'-o',exe])
+                outputs[test]=run([exe]).strip()
+    print(json.dumps({'driver_revision':builder.GPU_REV,'kit_revisions':builder.KIT_REVISIONS,
+        'firmware_arrays':arrays,'actual_request_ARM64_host_modes':requests,'actual_wrapper_ARM64_host_modes':hardware,'actual_USB_request_cases':usb,'hardware_peers':outputs,
+        'no_implicit_boot_hardware_access':True,'no_historical_publication_or_Apple_accelerator':True,
+        'production8796compile':'required in fullARM64macOS CI','runtime_verified':False},indent=2))
+
+
+if __name__=='__main__':main()

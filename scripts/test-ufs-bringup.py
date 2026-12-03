@@ -291,9 +291,14 @@ def main():
     require('CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y' in defconfig and
             'component:AppleKeyStoreState' in board['kernel']['archives'] and 'GopFramebuffer' in board['components']['include'],
             'CPU display stage must use the explicit measured20F66 archive')
-    for name in ('NATIVE_IOSTORAGE', 'NATIVE_VIRTIO_BLOCK',
-                 'NATIVE_MOBILE_DISPLAY', 'NATIVE_ADRENO'):
+    for name in ('NATIVE_IOSTORAGE', 'NATIVE_VIRTIO_BLOCK', 'NATIVE_MOBILE_DISPLAY'):
         require('CONFIG_XNU_%s=n' % name in defconfig, 'unqualified transport enabled: ' + name)
+    require('CONFIG_XNU_NATIVE_ADRENO=y' in defconfig and
+            'CONFIG_XNU_NATIVE_OFFLINE_GPU=n' in defconfig and
+            board['qualification'].get('gpu_hardware_stage') is True and
+            board['qualification'].get('gpu_metal_ui_qualified') is False and
+            'build-nio-gpu.py' in board['kernel']['archives'],
+            'Only the explicit A650 hardware-stage recipe may accompany the qualified UFS path')
 
     patches = DEVICE / 'patches/xnu-8796'
     names = [line.strip() for line in (patches / 'series').read_text().splitlines()

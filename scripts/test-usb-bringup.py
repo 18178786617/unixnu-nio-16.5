@@ -1667,7 +1667,7 @@ int main(void) {
     uint64_t bytes = 42;
     if (native_ram_block_gpu_addon(&data, &bytes) || data || bytes) return 2;
     if (native_ufs_store_mode() != 0) return 3;
-    if (sizeof(native_gpu_rows) != 31 * 256) return 4;
+    if (sizeof(native_gpu_rows) != 32 * 256) return 4;
     return 0;
 }
 '''

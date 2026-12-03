@@ -59,7 +59,7 @@ def inspect_config(config, switches):
     # by CONFIG_XNU_EXTRA_LD_ARCHIVES. They add no storage/display/HID ABI.
     require(config['kernel']['archives'] == ['build-corecrypto-14.py', 'build-corecrypto-14.py --namespace',
             'component:ArmDTPlatform', 'component:ArmCpu', 'component:SoftwareAES', 'build-libpthread-kernel.py',
-            'build-nio-ufs.py', 'component:RamBlock', 'component:AppleKeyStoreState', 'build-link-stubs.py', 'build-usb-debug.py'], 'Unexpected archive plan')
+            'build-nio-ufs.py', 'component:RamBlock', 'component:AppleKeyStoreState', 'build-link-stubs.py', 'build-nio-gpu.py', 'build-usb-debug.py'], 'Unexpected archive plan')
     require(bool(os.environ.get('NIO_RAM_SOURCE')) and switches.get('XNU_NATIVE_RAM_BLOCK') is True,
             'RAM source/driver must be explicit')
     require('component:RamBlock' in config['kernel']['archives'], 'RAM archive must have an actual build step')
@@ -93,10 +93,18 @@ def inspect_config(config, switches):
     require(lock['source']['AppleKeyStoreState']['commit']=='42ff83e08b2265fe741d4adaf084bebe003452ba' and
             bool(os.environ.get('NIO_KEYEVENTS_SOURCE')), 'R91 MKB event source must be explicit and fixed')
     for name in ('NATIVE_IOSTORAGE', 'NATIVE_MOBILE_DISPLAY',
-                 'NATIVE_ADRENO', 'NATIVE_VIRTIO_BLOCK',
+                 'NATIVE_VIRTIO_BLOCK',
                  'OWNER_BOOT_MANIFEST', 'OWNER_CACHE_STARTUP',
                  'OWNER_CACHE_CARRIER', 'OWNER_CRYPTEX_FILES'):
         require(switches.get('XNU_' + name) is False, 'Unqualified source-stage switch: ' + name)
+    require(switches.get('XNU_NATIVE_ADRENO') is True and
+            config['qualification'].get('gpu_hardware_stage') is True and
+            config['qualification'].get('gpu_metal_ui_qualified') is False and
+            switches.get('XNU_NATIVE_OFFLINE_GPU') is False,
+            'Only the explicit A650 hardware stage may be selected; Metal UI remains unqualified')
+    require(all(os.environ.get(key) for key in ('NIO_GPU_SOURCE','NIO_GPU_ARMSMMU4K',
+            'NIO_GPU_ADRENOFIRMWARE','NIO_GPU_ADRENOPM4','NIO_GPU_FIRMWARE')),
+            'Actual A650 driver/kits/firmware must be explicit')
     require(switches.get('XNU_OWNER_CACHE_MOUNT') is True and
             switches.get('XNU_OWNER_UNION_SYSTEMOS') is True,
             'R78 needs the original read-only SystemOS cache union before launchd')
@@ -229,6 +237,11 @@ def load_shared(framework, soc=None, source=None):
     require(key and key_module is not None and key_module.path is not None and
             Path(key_module.path).resolve()==Path(key).resolve(),'Actual event-only source resolver mismatch')
     gop_builder.read_keyevents_source(Path(key_module.path))
+    gpu_spec=importlib.util.spec_from_file_location('actual_gpu_source_contract',DEVICE/'scripts/build-nio-gpu.py')
+    gpu=importlib.util.module_from_spec(gpu_spec);gpu_spec.loader.exec_module(gpu)
+    gpu.fixed_source(os.environ['NIO_GPU_SOURCE'],gpu.GPU_REV)
+    for name,revision in gpu.KIT_REVISIONS.items():gpu.fixed_source(os.environ['NIO_GPU_'+name.upper()],revision)
+    gpu.read_firmware(Path(os.environ['NIO_GPU_FIRMWARE']))
     aes_source = inspect_aes_source(modules.get(('driver', 'SoftwareAES')), aes)
     ctx.component_specs = components.selected(ctx, modules)
     switches = {}
@@ -1060,6 +1073,14 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             require(marker in data, 'USB candidate missing code/descriptor: ' + marker.decode())
     matching_report, storage_report, trust_report, security_report, vm_report, pan_report, aes_report, sandbox_report, gop_report = (None,) * 9
     if require_ufs:
+        for name in ('_nio_gpu_request','_native_gpu_probe','_native_gpu_rows','_native_gpu_step',
+                     '_native_adreno_publish','_native_adreno_published_service',
+                     '__ZTV20NioGpuHardwareClient','__ZTV21NioGpuHardwareService'):
+            require(name in symbols,'Actual A650 hardware provider absent:'+name)
+        for marker in (b'provider=real-A650-hardware-only',b'NioKernelHardwareTestOnly',b'NioA650HardwareTest'):
+            require(marker in data,'Actual A650 request/status boundary missing')
+        require('__ZTV19AGXDeviceUserClient' not in symbols and '__ZTV14AGXAccelerator' not in symbols,
+                'Historical Apple accelerator ABI must not leak into A650 hardware stage')
         aes_report = inspect_aes_provider(data, image, np)
         pan_report = inspect_native_pan_scopes(data, image, np)
         vm_report = inspect_native_vm_geometry(data, image, np)

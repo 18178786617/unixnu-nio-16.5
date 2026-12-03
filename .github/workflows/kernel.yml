@@ -60,6 +60,11 @@ jobs:
       NIO_GOP_SOURCE: ${{ github.workspace }}/dependencies/GopFramebuffer
       NIO_KEYEVENTS_SOURCE: ${{ github.workspace }}/dependencies/AppleKeyStoreState
       NIO_TOUCH_FIRMWARE: ${{ github.workspace }}/dependencies/NioTouchFirmware/rootfs/tsfw.bin
+      NIO_GPU_SOURCE: ${{ github.workspace }}/dependencies/Adreno650
+      NIO_GPU_ARMSMMU4K: ${{ github.workspace }}/dependencies/ArmSmmu4K
+      NIO_GPU_ADRENOPM4: ${{ github.workspace }}/dependencies/AdrenoPM4
+      NIO_GPU_ADRENOFIRMWARE: ${{ github.workspace }}/dependencies/AdrenoFirmware
+      NIO_GPU_FIRMWARE: ${{ github.workspace }}/dependencies/NioTouchFirmware/package/GpuFirmwareA650.c
       NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-26' }}
     steps:
       - name: Check out the exact device source
@@ -115,8 +120,38 @@ jobs:
           repository: 18178786617/UniXNU-nio
           ref: 76508c6db3d374c0c8ca4c50ee2e949464204a04
           path: dependencies/NioTouchFirmware
-          sparse-checkout: rootfs/tsfw.bin
+          sparse-checkout: |
+            rootfs/tsfw.bin
+            package/GpuFirmwareA650.c
           sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Check out the pinned A650 hardware driver
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: FFT-infra/Adreno650
+          ref: 70771a71795d7e1a78afdb82badd7943adb0a3a0
+          path: dependencies/Adreno650
+          persist-credentials: false
+      - name: Check out the pinned native4K SMMU kit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/ArmSmmu4K
+          ref: 83969cd874503e65997ff7639f7dcf3d0a92cd17
+          path: dependencies/ArmSmmu4K
+          persist-credentials: false
+      - name: Check out the pinned GMU HFI protocol kit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/AdrenoFirmware
+          ref: 20ad3d7aca14bd46aecab6335c780f5413fa054b
+          path: dependencies/AdrenoFirmware
+          persist-credentials: false
+      - name: Check out the pinned PM4 packet kit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/AdrenoPM4
+          ref: 282606b528b2595bc4274ea7490b62b323f35a5f
+          path: dependencies/AdrenoPM4
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
@@ -233,6 +268,7 @@ jobs:
           python3 device/scripts/test-nio-ram-block.py --source "$NIO_RAM_SOURCE" 2>&1 | tee out/ci/ram-preflight.log
           python3 device/scripts/test-nio-gop.py --source "$NIO_GOP_SOURCE" --keyevents-source "$NIO_KEYEVENTS_SOURCE" 2>&1 | tee out/ci/gop-preflight.log
           python3 device/scripts/test-nio-hid.py 2>&1 | tee out/ci/hid-preflight.log
+          python3 device/scripts/test-nio-gpu.py 2>&1 | tee out/ci/gpu-preflight.log
       - name: Verify UFS stage inputs before the full build
         run: |
           set -euo pipefail

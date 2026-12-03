@@ -179,7 +179,8 @@ extern volatile unsigned native_touch_stroke_count __attribute__((weak_import));
 extern char native_touch_rows[4][120] __attribute__((weak_import));
 
 extern volatile unsigned native_gpu_step __attribute__((weak_import));
-extern char native_gpu_rows[31][256] __attribute__((weak_import));
+extern char native_gpu_rows[32][256] __attribute__((weak_import));
+extern int nio_gpu_request(unsigned mode);
 extern volatile unsigned native_mdss_step __attribute__((weak_import));
 extern char native_mdss_rows[31][120] __attribute__((weak_import));
 extern char native_flip_rows[16][120] __attribute__((weak_import));
@@ -1638,7 +1639,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if (strEq(raw, "ping")) {
         s.reply.writeStr("[usb] PONG TB-J716F\r\n");
     } else if (strEq(raw, "features")) {
-        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag ioclient.state vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag ioclient.state vsync addon.status addon.inspect gpu.clients ping status info smp metal uptime bootargs display usb touch gpu.status gpu.start data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "help")) {
         s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "info") || strEq(raw, "uptime") || strEq(raw, "status")) {
@@ -1842,11 +1843,28 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                  s.hw.rd(QSCRATCH_SS_PHY_CTRL),
                  s.hw.usbEvents, s.hw.usbResets);
         s.reply.writeStr(buf);
+    } else if (strEq(raw, "gpu.start") || strStarts(raw, "gpu.start ")) {
+        unsigned mode=11;bool valid=strEq(raw,"gpu.start");
+        if(!valid) {
+            const char*p=raw+10;while(*p==' ' || *p=='\t')++p;
+            mode=0;valid=*p>='0' && *p<='9';
+            while(*p>='0' && *p<='9') {
+                const unsigned digit=static_cast<unsigned>(*p-'0');
+                if(mode>1u || mode*10u+digit>11u)valid=false;
+                if(valid)mode=mode*10u+digit;
+                ++p;
+            }
+            while(*p==' ' || *p=='\t')++p;
+            valid=valid && !*p;
+        }
+        const int rc=valid?nio_gpu_request(mode):kIOReturnBadArgument;
+        snprintf(buf,sizeof(buf),"[usb] GPUSTART: mode=%u request_rc=%x provider=real-A650-hardware-only runtime_completion=separate-gpu.status\r\n",mode,rc);
+        s.reply.writeStr(buf);
     } else if (strEq(raw, "gpu") || strEq(raw, "gpu.status") || strEq(raw, "gpu.observe")) {
         snprintf(buf, sizeof(buf), "[usb] GPU: step=%u\r\n", &native_gpu_step ? native_gpu_step : 0u);
         s.reply.writeStr(buf);
         if (&native_gpu_rows) {
-            for (unsigned i = 0; i < 31; ++i) {
+            for (unsigned i = 0; i < 32; ++i) {
                 if (!native_gpu_rows[i][0]) continue;
                 snprintf(buf, sizeof(buf), "[usb] GPU[%u]: %s\r\n", i, native_gpu_rows[i]);
                 s.reply.writeStr(buf);
