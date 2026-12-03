@@ -895,7 +895,53 @@ def process_snapshot_boundary_controls(source, refused):
                     word in result.stderr for word in ('conflicting types', 'typedef redefinition')):
                 raise AssertionError('Actual R63 declaration clash was not reproduced: ' + label + '\n' + result.stderr)
             refused.append(label)
+        # R83 BSD compilation hides struct thread. Compile the actual access
+        # expression against the original public declarations, with no layout.
+        thread_type = actual('osfmk/mach/mach_types.h', r'^typedef struct thread\s+\*thread_t[^;]*;')
+        saved_type = actual('osfmk/mach/arm/thread_status.h', r'^typedef struct arm_saved_state arm_saved_state_t;')
+        accessor = actual('osfmk/arm/thread.h', r'^extern struct arm_saved_state\s*\*\s*get_user_regs\(thread_t\);')
+        current = actual('osfmk/kern/thread.h', r'^extern thread_t current_thread\(void\) __pure2;')
+        desktop = patch.split('+static uint64_t nio_desktop_exit_rows', 1)[1].split('+/* PID1 abort diagnostics:', 1)[0]
+        match = re.search(r'^\+\s*(arm_saved_state_t \*saved = [^;]+;)', desktop, re.M)
+        if match is None:
+            raise AssertionError('Actual desktop saved-state expression absent')
+        expression = match[1]
+        preface = '\n'.join(['#define __pure2 __attribute__((const))', thread_type, saved_type, accessor, current])
+        opaque = preface + '\narm_saved_state_t *actual_desktop_state(void) { ' + expression + ' return saved; }\n'
+        path.write_text(opaque)
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode:
+            raise AssertionError('Actual BSD opaque-thread accessor failed ARM64 compile: ' + result.stderr)
+        data = obj.read_bytes()
+        if struct.unpack_from('<4I', data) != (0xfeedfacf, 0x100000c, 0, 1):
+            raise AssertionError('BSD boundary did not compile actual ARM64')
+        offset, table = 32, None
+        for _ in range(struct.unpack_from('<I', data, 16)[0]):
+            kind, length = struct.unpack_from('<II', data, offset)
+            if kind == 2:
+                table = struct.unpack_from('<4I', data, offset + 8)
+            offset += length
+        if table is None:
+            raise AssertionError('BSD boundary object missing symbol table')
+        start, count, strings, size = table
+        thread_imports = set()
+        for index in range(count):
+            key, kind, section, _, value = struct.unpack_from('<IBBHQ', data, start + index * 16)
+            if kind == 1 and section == 0 and value == 0:
+                end = data.find(b'\0', strings + key, strings + size)
+                thread_imports.add(data[strings + key:end].decode())
+        if thread_imports != {'_current_thread', '_get_user_regs'}:
+            raise AssertionError('BSD accessor imports changed: ' + repr(thread_imports))
+        old = 'arm_saved_state_t *saved = current_thread()->machine.upcb;'
+        if expression == old:
+            raise AssertionError('R83 private thread dereference returned')
+        path.write_text(opaque.replace(expression, old))
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode == 0 or "incomplete definition of type 'struct thread'" not in result.stderr:
+            raise AssertionError('R83 actual incomplete thread failure not reproduced: ' + result.stderr)
+        refused.append('R83 BSD direct private thread field access')
     print(json.dumps({'actual_8796_opaque_boundary_compiled_arm64': True,
+                      'BSD_accessor_imports': sorted(thread_imports), 'r83_private_thread_compile_failure_reproduced': True,
                       'actual_core_imports': sorted(undefined), 'r63_actual_declaration_clashes_reproduced': 4,
                       'full_core_compilation': 'requires next macOS CI', 'runtime_verified': False}))
 
@@ -1012,9 +1058,14 @@ def process_snapshot_source_contract(source):
     if abort_patch.count('nio_record_desktop_exit(p, rv, exit_reason);') != 1:
         raise AssertionError('Named desktop context must observe original exit entry exactly once')
     desktop = abort_patch.split('+static uint64_t nio_desktop_exit_rows', 1)[1].split('+/* PID1 abort diagnostics:', 1)[0]
-    if ('p == current_proc()' not in desktop or 'current_thread()->machine.upcb' not in desktop or
+    if ('p == current_proc()' not in desktop or 'get_user_regs(current_thread())' not in desktop or
+            'current_thread()->' in desktop or 'MACH_KERNEL_PRIVATE' in abort_patch or
             'proc_uniqueid(p)' not in desktop):
-        raise AssertionError('Desktop context must identify the process instance and copy self-thread only')
+        raise AssertionError('Desktop context must use the original opaque BSD accessor and copy self-thread only')
+    if (not re.search(r'^extern struct arm_saved_state\s*\*\s*get_user_regs\(thread_t\);', headers['machine'], re.M) or
+            not re.search(r'get_user_regs\(thread_t thread\)\s*\{\s*return thread->machine\.upcb;\s*\}',
+                          (source / 'osfmk/arm64/status.c').read_text())):
+        raise AssertionError('Original8796 get_user_regs declaration/implementation changed')
     for field in ('proc_uniqueid', 'current_proc'):
         if field not in ((source / 'bsd/sys/proc.h').read_text() + proc_header):
             raise AssertionError('Original8796 desktop identity API absent: ' + field)

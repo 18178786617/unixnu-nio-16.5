@@ -704,7 +704,7 @@ diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
 +	__atomic_store_n(row + 11, mach_absolute_time(), __ATOMIC_RELAXED);
 +	if (p == current_proc()) {
 +		__atomic_store_n(row + 27, 1, __ATOMIC_RELAXED);
-+		arm_saved_state_t *saved = current_thread()->machine.upcb;
++		arm_saved_state_t *saved = get_user_regs(current_thread());
 +		if (saved && is_saved_state64(saved)) {
 +			__atomic_store_n(row + 12, 1, __ATOMIC_RELAXED);
 +			__atomic_store_n(row + 13, get_saved_state_pc(saved), __ATOMIC_RELAXED);

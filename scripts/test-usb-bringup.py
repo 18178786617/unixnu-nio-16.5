@@ -1193,12 +1193,16 @@ def desktop_exit_controls(cc, target, zig):
 typedef struct {unsigned valid;uint64_t pc,lr,sp,fp,cpsr,x[17];} arm_saved_state_t;
 struct process {int pid,p_ppid;uint64_t unique;char p_name[32];};typedef struct process*proc_t;
 static proc_t active_process;
-static struct {struct {arm_saved_state_t*upcb;} machine;} active_thread;
+struct thread;typedef struct thread*thread_t;
+static char active_thread_token;
+static arm_saved_state_t*active_saved;
+static unsigned saved_reads;
 static int proc_getpid(proc_t p){return p->pid;}
 static uint64_t proc_uniqueid(proc_t p){return p->unique;}
 static proc_t current_proc(void){return active_process;}
-#define current_thread() (&active_thread)
-static uint64_t thread_tid(void*p){(void)p;return 1309;}
+static thread_t current_thread(void){return (thread_t)&active_thread_token;}
+static arm_saved_state_t*get_user_regs(thread_t thread){if(thread!=current_thread())return 0;++saved_reads;return active_saved;}
+static uint64_t thread_tid(thread_t p){(void)p;return 1309;}
 static uint64_t mach_absolute_time(void){return 2829395940ULL;}
 #define is_saved_state64(p) ((p)->valid)
 #define get_saved_state_pc(p) ((p)->pc)
@@ -1226,7 +1230,7 @@ static int controls(void){
  other.pid=0;nio_record_desktop_exit(&other,0,0);other=spring;other.p_ppid=2;nio_record_desktop_exit(&other,0,0);
  if(nio_desktop_exit_rows[0][0])return 2;
  arm_saved_state_t regs={0};regs.valid=1;regs.pc=0x1d9001000;regs.lr=0x1e9003000;regs.sp=0x16f100000;regs.fp=regs.sp+32;regs.cpsr=0x60000000;regs.x[16]=0xabc;
- for(unsigned i=0;i<4;++i)regs.x[i]=100+i;active_thread.machine.upcb=&regs;
+ for(unsigned i=0;i<4;++i)regs.x[i]=100+i;active_saved=&regs;
  const unsigned char text[]="actual framework failed\n\\end";
  struct kcbuf b={{1,KCDATA_BUFFER_BEGIN_OS_REASON,0,0},{1,EXIT_REASON_USER_DESC,sizeof(text),text}};
  struct reason reason={25,5,0x246,&b,128};
@@ -1236,11 +1240,11 @@ static int controls(void){
  for(unsigned i=0;i<sizeof(text)-1;++i)if(((r[32+i/8]>>((i%8)*8))&255)!=text[i])return 5;
  spring.pid=2183;spring.unique=999;nio_record_desktop_exit(&spring,5,0);
  if(nio_desktop_exit_snapshot(0,out+1,128) || r[3]!=2183 || r[5]!=999 || r[8] || r[24] || r[32])return 6;
- active_process=&other;nio_record_desktop_exit(&spring,5,0);
- if(nio_desktop_exit_snapshot(0,out+1,128) || r[12] || r[13] || r[27])return 7;
- active_process=&spring;active_thread.machine.upcb=0;nio_record_desktop_exit(&spring,5,0);
- if(nio_desktop_exit_snapshot(0,out+1,128) || r[12] || r[13] || r[27]!=1)return 8;
- active_thread.machine.upcb=&regs;regs.valid=0;nio_record_desktop_exit(&spring,5,0);
+ unsigned own_reads=saved_reads;active_process=&other;nio_record_desktop_exit(&spring,5,0);
+ if(nio_desktop_exit_snapshot(0,out+1,128) || r[12] || r[13] || r[27] || saved_reads!=own_reads)return 7;
+ active_process=&spring;active_saved=0;nio_record_desktop_exit(&spring,5,0);
+ if(nio_desktop_exit_snapshot(0,out+1,128) || r[12] || r[13] || r[27]!=1 || saved_reads!=own_reads+1)return 8;
+ active_saved=&regs;regs.valid=0;nio_record_desktop_exit(&spring,5,0);
  if(nio_desktop_exit_snapshot(0,out+1,128) || r[12])return 9;regs.valid=1;
  unsigned char longtext[600];for(unsigned i=0;i<600;++i)longtext[i]='a';b.desc.data=longtext;b.desc.size=600;
  nio_record_desktop_exit(&spring,5,&reason);if(nio_desktop_exit_snapshot(0,out+1,128) || r[24]!=511 || r[25]!=1)return 10;
@@ -1310,6 +1314,7 @@ static int controls(){Session s;for(mode=0;mode<16;++mode){calls=allocated=frees
     return {'actual_core_arm64_and_host_executed': True, 'core_controls': 20, 'USB_modes': 16,
             'fixed_named_slots': 8, 'description_cap': 511, 'original_reason_only': True,
             'foreign_task_saved_state_refused': True, 'PID_reuse_uniqueid_retained': True,
+            'BSD_thread_layout_opaque': True, 'saved_state_accessor_self_only': True,
             'original_signal_and_exit_unchanged': True, 'runtime_verified': False}
 
 
