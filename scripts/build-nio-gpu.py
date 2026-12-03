@@ -116,12 +116,29 @@ def late_init_source(initializers):
             '\n'.join(calls) + '\n}\n')
 
 
-def object_symbols(data, np):
-    image = np.macho(data)
-    tables = [at for kind, at, _ in image['commands'] if kind == 2]
-    need(image['kind'] == 1 and len(tables) == 1, 'GPU closure requires one relocatable symbol table')
+def object_symbols(data):
+    """Read the ARM64 object symbol table before framework kits are fetched."""
+    need(len(data) >= 32, 'GPU closure object header truncated')
+    magic, cpu, subtype, kind, count, commands_size = struct.unpack_from('<6I', data)
+    need((magic, cpu, subtype, kind) == (0xfeedfacf, 0x100000c, 0, 1),
+         'GPU closure requires an ordinary ARM64 relocatable object')
+    end = 32 + commands_size
+    need(end <= len(data) and count <= commands_size // 8, 'GPU closure load commands outside object')
+    at, tables = 32, []
+    for _ in range(count):
+        need(at + 8 <= end, 'GPU closure load command header truncated')
+        command, length = struct.unpack_from('<2I', data, at)
+        need(length >= 8 and length % 8 == 0 and at + length <= end,
+             'GPU closure invalid load command size')
+        if command == 2:
+            need(length == 24, 'GPU closure symbol command size differs')
+            tables.append(at)
+        at += length
+    need(at == end and len(tables) == 1, 'GPU closure requires one complete symbol table command')
     start, count, strings, size = struct.unpack_from('<4I', data, tables[0] + 8)
-    need(start + count * 16 <= len(data) and strings + size <= len(data), 'GPU symbol table outside object')
+    need(start >= end and strings >= end and size > 0 and
+         start + count * 16 <= len(data) and strings + size <= len(data),
+         'GPU symbol table outside object')
     result = []
     for index in range(count):
         key, kind, section, desc, value = struct.unpack_from('<IBBHQ', data, start + index * 16)
@@ -133,9 +150,9 @@ def object_symbols(data, np):
     return result
 
 
-def verify_initializer_closure(objects, initializers, np):
+def verify_initializer_closure(objects, initializers):
     late_init_source(initializers)  # Validate exact constructor identities too.
-    symbols = [symbol for path in objects for symbol in object_symbols(path.read_bytes(), np)]
+    symbols = [symbol for path in objects for symbol in object_symbols(path.read_bytes())]
     wanted = {'_nio_gpu_static_init': True,
               '__GLOBAL__sub_I_GpuProbe.cpp': initializers['GpuProbe.cpp'] is not None,
               '__GLOBAL__sub_I_NioGpuHardware.cpp': True}
@@ -284,7 +301,7 @@ def main():
                          for s in seg['sections']), 'GPU early constructor remained')
             objects.append(obj)
     need(not failures, 'A650 real8796 compile failures:\n' + '\n'.join(failures))
-    initializer_closure = verify_initializer_closure(objects, initializers, np)
+    initializer_closure = verify_initializer_closure(objects, initializers)
     listing = run(['xcrun', 'nm', '-gP', *objects])
     need('IOAcceleratorES' not in listing and 'AGXDeviceUserClient' not in listing,
          'Unqualified Apple accelerator or historical user-client leaked into hardware backend')

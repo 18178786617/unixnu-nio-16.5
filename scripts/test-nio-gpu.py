@@ -10,7 +10,9 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import struct
 import sys
 import tempfile
 
@@ -100,11 +102,8 @@ def initializer_link_controls(builder,compiler,zig):
     The named providers model staged constructors only. No hardware or original
     kernel ABI is claimed from these freestanding fixtures.
     """
-    framework=Path(os.environ.get('NIO_FRAMEWORK',str(DEVICE.parents[1]/'tmp/ios16-framework-qualification')))
-    if not (framework/'kits/XnuPrelink/native_prelink.py').is_file():
-        framework=DEVICE.parent/'framework'
-    spec=importlib.util.spec_from_file_location('gpu_init_macho',framework/'kits/XnuPrelink/native_prelink.py')
-    np=importlib.util.module_from_spec(spec);spec.loader.exec_module(np)
+    # This runs before workflow step22 fetches framework kits. The production
+    # symbol reader is self-contained; no local populated checkout may mask it.
     target=['-target','aarch64-ios'] if zig else ['-target','arm64-apple-ios17.0','-isysroot',run(['xcrun','--sdk','iphoneos','--show-sdk-path']).strip()]
     flags=['-std=c++17','-O1','-ffreestanding','-fno-builtin','-fno-exceptions','-fno-rtti',
            '-fno-threadsafe-statics','-fno-stack-protector','-fno-sanitize=all','-Werror']
@@ -125,10 +124,35 @@ def initializer_link_controls(builder,compiler,zig):
             for name,text in inputs.items():
                 src=p/name;obj=src.with_suffix('.o');src.write_text(text)
                 run([*compiler,*target,*flags,'-c',src,'-o',obj]);objects.append(obj)
-            report=builder.verify_initializer_closure(objects,initializers,np)
+            report=builder.verify_initializer_closure(objects,initializers)
+            # Malformed real compiler objects must fail before symbol scanning.
+            # All controls use this production parser without fetched kits.
+            raw=objects[0].read_bytes()
+            mutations=[('truncated header',raw[:20]),('truncated object',raw[:-1])]
+            def changed32(offset,value):
+                data=bytearray(raw);struct.pack_into('<I',data,offset,value);return bytes(data)
+            mutations.extend((('wrong CPU',changed32(4,0x1000007)),
+                              ('wrong file kind',changed32(12,2)),
+                              ('command outside object',changed32(20,len(raw))),
+                              ('zero command size',changed32(36,0))))
+            offset=32
+            for _ in range(struct.unpack_from('<I',raw,16)[0]):
+                kind,length=struct.unpack_from('<2I',raw,offset)
+                if kind==2:break
+                offset+=length
+            if kind!=2:raise AssertionError('Real object symbol table command missing')
+            mutations.append(('symbol table outside object',changed32(offset+8,len(raw))))
+            start,count,strings,size=struct.unpack_from('<4I',raw,offset+8)
+            first=next(start+i*16 for i in range(count)
+                       if struct.unpack_from('<B',raw,start+i*16+4)[0]&1)
+            mutations.append(('symbol string outside table',changed32(first,size)))
+            for label,mutated in mutations:
+                try:builder.object_symbols(mutated)
+                except ValueError:refused.append(label+' '+str(present))
+                else:raise AssertionError('Malformed ARM64 symbol object accepted: '+label)
             if report['__GLOBAL__sub_I_GpuProbe.cpp']['definitions']!=present:
                 raise AssertionError('Measured ARM64 optional constructor verdict differs')
-            try:builder.verify_initializer_closure([obj for obj in objects if obj.stem!='hardware'],initializers,np)
+            try:builder.verify_initializer_closure([obj for obj in objects if obj.stem!='hardware'],initializers)
             except ValueError:refused.append('missing real hardware constructor '+str(present))
             else:raise AssertionError('Missing hardware constructor accepted')
             bad=p/'bad-glue.cpp'
@@ -136,7 +160,7 @@ def initializer_link_controls(builder,compiler,zig):
                                                     'NioGpuHardware.cpp':'__GLOBAL__sub_I_NioGpuHardware.cpp'}))
             badobj=bad.with_suffix('.o');run([*compiler,*target,*flags,'-c',bad,'-o',badobj])
             if not present:
-                try:builder.verify_initializer_closure([badobj,*[o for o in objects if o.stem!='glue']],initializers,np)
+                try:builder.verify_initializer_closure([badobj,*[o for o in objects if o.stem!='glue']],initializers)
                 except ValueError:refused.append('R105 nonexistent optional constructor still referenced')
                 else:raise AssertionError('R105 missing constructor accepted by closure')
             # Separate objects plus the production-generated glue must strictly
@@ -413,8 +437,38 @@ extern "C" __declspec(dllexport) int test(){for(Init*p=firstInit+1;p<lastInit;++
     return 'PASS: original '+test+' controls executed through a system-CRT host DLL'
 
 
+def isolated_preflight(zig):
+    """Execute the actual preflight in a checkout with no fetched framework kits."""
+    builder=load(DEVICE/'scripts/build-nio-gpu.py')
+    with tempfile.TemporaryDirectory(prefix='nio-gpu-pre-fetch-') as td:
+        root=Path(td);device=root/'device'
+        (device/'scripts').mkdir(parents=True)
+        (device/'package/pipa').mkdir(parents=True)
+        for name in ('build-nio-gpu.py','test-nio-gpu.py'):
+            shutil.copy2(DEVICE/'scripts'/name,device/'scripts'/name)
+        for name in (*builder.BOARD_HASHES,'NioGpuHardware.cpp','UsbDebugCdc.cpp'):
+            shutil.copy2(DEVICE/'package'/name,device/'package'/name)
+        if (root/'framework').exists() or (root/'tmp').exists():
+            raise AssertionError('Pre-fetch test layout unexpectedly contains framework kits')
+        env={**os.environ,'NIO_FRAMEWORK':str(root/'framework'),'PYTHONPATH':''}
+        command=[sys.executable,str(device/'scripts/test-nio-gpu.py')]
+        if zig:command+=['--zig',str(zig.resolve())]
+        result=subprocess.run(command,cwd=root,env=env,capture_output=True,text=True)
+        if result.returncode:
+            raise RuntimeError('Isolated pre-fetch GPU preflight failed:\n'+result.stdout+result.stderr)
+        print(result.stdout,end='')
+        print(json.dumps({'isolated_pre_fetch_layout':True,'framework_directory_present':False,
+                          'actual_preflight_executed':True,'runtime_verified':False}))
+
+
 def main():
-    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--zig',type=Path);args=ap.parse_args()
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--zig',type=Path)
+    ap.add_argument('--isolated-layout',action='store_true')
+    args=ap.parse_args()
+    if args.isolated_layout:
+        isolated_preflight(args.zig)
+        return
     builder=load(DEVICE/'scripts/build-nio-gpu.py')
     driver=builder.fixed_source(os.environ['NIO_GPU_SOURCE'],builder.GPU_REV)
     kits={name:builder.fixed_source(os.environ['NIO_GPU_'+name.upper()],rev) for name,rev in builder.KIT_REVISIONS.items()}
