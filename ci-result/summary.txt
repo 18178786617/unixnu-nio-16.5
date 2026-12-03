@@ -1,0 +1,14 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: fd2588a01f816bcda6c6e28fa13cea98074254cf
+Run: 47128116137 / 106
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- ci/gpu-preflight.log ---
+11:   File "<frozen importlib._bootstrap_external>", line 1156, in get_code
+12:   File "<frozen importlib._bootstrap_external>", line 1214, in get_data
+13: FileNotFoundError: [Errno 2] No such file or directory: '/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/framework/kits/XnuPrelink/native_prelink.py'
+```
