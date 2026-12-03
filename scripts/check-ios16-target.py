@@ -1052,7 +1052,9 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             require(text['va']<=owned_slots[i]<text['va']+text['filesize'], 'GOP pure backend slot unresolved: '+str(i))
         frame_info = gop.inspect_frame_info_backend(data, np)
         for name in ('__ZTV13AppleKeyStore','_native_keyevents_allocate','_native_keystore_probe',
-                     '_nio_keyevents_event','_nio_keyevents_interests','_nio_keyevents_general_interests'):
+                     '_nio_keyevents_event','_nio_keyevents_interests','_nio_keyevents_general_interests',
+                     '_native_hid_input_probe','_nio_hid_stage','_nio_hid_family_status','_nio_hid_event_status',
+                     '_nio_chinese_preference_blob','_nio_locale_stage','_nio_locale_status'):
             require(name in symbols,'Actual event-only service/lifecycle absent: '+name)
         require('__ZTV23AppleKeyStoreUserClient' not in symbols and
                 '_native_aks_encode_state' not in symbols and '_native_aks_device_id' not in symbols,

@@ -327,6 +327,9 @@ def measure(data, np, *, linked=False):
          '38284373f329a4a19a22338ae5ceb2af35ea9ab95488715d955c7d276896c415',
          'selector74 original three-argument slot212 caller changed')
     need(read(0xfffffff005c1d838, 12) == bytes.fromhex('ff0302d1fd7b07a9fdc30191'), 'original vsync sender start')
+    need(hashlib.sha256(read(0xfffffff00571c000,276644)).hexdigest() ==
+         'f50ee9543f8a27cb87eebdcc868559b4c38cdc4f76a11df1036b36d13584054d',
+         'complete original20F66 HID family code changed')
     return image, slots
 
 

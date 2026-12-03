@@ -1712,6 +1712,43 @@ static int mount(proc_t p,struct mount_args*a,int32_t*r){(void)p;(void)r;++mount
 static void*vfs_context_current(void){return 0;}static int vnode_lookup(const char*p,int f,vnode_t*v,void*c){(void)p;(void)f;(void)c;*v=&object;return mode==10?2:0;}
 static mount_t vnode_mount(vnode_t v){return v;}static vnode_t vfs_devvp(mount_t m){return m;}static dev_t vnode_specrdev(vnode_t v){return v->dev;}
 static void vnode_put(vnode_t v){(void)v;++puts;}static unsigned vfs_flags(mount_t m){return m->flags;}static struct fs*vfs_statfs(mount_t m){return &m->fs;}
+#define EIO 5
+#define ENOTSUP 45
+#define VREG 1
+#define FREAD 1
+#define FWRITE 2
+#define O_CREAT 0x200
+#define O_NOFOLLOW 0x100
+#define UIO_WRITE 1
+#define UIO_READ 0
+#define UIO_SYSSPACE 1
+#define IO_UNIT 1
+#define MNT_WAIT 1
+#define VATTR_INIT(v) (*(v)=(struct vnode_attr){0})
+#define VATTR_SET(v,f,x) ((v)->f=(x))
+#define VATTR_WANTED(v,f) ((void)(v))
+typedef void *vfs_context_t;typedef char *caddr_t;
+struct vnode_attr{uint64_t va_data_size;unsigned va_mode,va_uid,va_gid;};
+static struct vnode_attr fileattrs;
+static unsigned locale_mode,opens,closes,writecalls,readcalls;
+static uint8_t filebytes[512];
+static const uint8_t blob[]="actual-language-plist";
+int nio_chinese_preference_blob(const char**p,const uint8_t**d,unsigned*n){
+ *p=locale_mode==2?"/private/var/wrong":"/private/var/mobile/Library/Preferences/.GlobalPreferences.plist";
+ *d=blob;*n=locale_mode==3?513:sizeof(blob)-1;return locale_mode!=1;}
+static int vnode_open(const char*p,int f,int perm,int z,vnode_t*v,void*c){
+ (void)p;(void)f;(void)perm;(void)z;(void)c;++opens;*v=&object;return locale_mode==4?13:0;}
+static int vnode_vtype(vnode_t v){(void)v;return locale_mode==5?2:VREG;}
+static int vnode_close(vnode_t v,int f,void*c){(void)v;(void)f;(void)c;++closes;return locale_mode==17?5:0;}
+static int vnode_setattr(vnode_t v,struct vnode_attr*a,void*c){(void)v;(void)c;fileattrs=*a;return locale_mode==6?13:0;}
+static int vnode_getattr(vnode_t v,struct vnode_attr*a,void*c){(void)v;(void)c;*a=fileattrs;if(locale_mode==16)a->va_uid=0;return locale_mode==15?5:0;}
+static void*vfs_context_ucred(void*c){return c;}static void*vfs_context_proc(void*c){return c;}
+static int VNOP_FSYNC(vnode_t v,int f,void*c){(void)v;(void)f;(void)c;return locale_mode==9?5:0;}
+static int vn_rdwr(int rw,vnode_t v,caddr_t bytes,int n,int off,int seg,int flags,void*cred,int*resid,void*p){
+ (void)v;(void)off;(void)seg;(void)flags;(void)cred;(void)p;*resid=0;
+ if(rw==UIO_WRITE){++writecalls;if(locale_mode==7)return 5;if(locale_mode==8)*resid=1;memcpy(filebytes,bytes,(unsigned)n);fileattrs.va_data_size=(unsigned)n;}
+ else{++readcalls;if(locale_mode==10)return 5;if(locale_mode==11)*resid=1;memcpy(bytes,filebytes,(unsigned)n);if(locale_mode==12)bytes[0]^=1;}
+ return 0;}
 '''
     end=r'''
 static int controls(void){
@@ -1727,6 +1764,21 @@ static int controls(void){
   uint64_t row[18];for(unsigned i=0;i<18;++i)row[i]=0xface;
   if(nio_data_snapshot(row+1,16) || row[0]!=0xface || row[17]!=0xface || row[1]!=1 || row[2]!=(uint64_t)native_owner_data_stage)return 60+mode;
   if(nio_data_snapshot(0,16)!=22 || nio_data_snapshot(row+1,15)!=22 || nio_data_snapshot(row+1,17)!=22)return 80+mode;
+ }
+ for(locale_mode=0;locale_mode<19;++locale_mode){
+  opens=closes=writecalls=readcalls=0;nio_locale_stage=0;nio_locale_bytes=0;
+  native_owner_data_stage=4;native_owner_data_readonly=0;native_owner_data_device=42;
+  object.dev=42;object.flags=0;object.fs.f_fstypename="apfs";
+  if(locale_mode==13)object.dev=43;if(locale_mode==14)object.flags=1;
+  if(locale_mode==18)native_owner_data_stage=3;
+  int rc=nio_locale_prepare();
+  if(!locale_mode){if(rc || nio_locale_stage!=4 || nio_locale_bytes!=sizeof(blob)-1 ||
+   opens!=1 || closes!=1 || writecalls!=1 || readcalls!=1)return 100;}
+  else if(!rc)return 100+locale_mode;
+  if(locale_mode>=1 && locale_mode<=3 && (opens || writecalls))return 130+locale_mode;
+  if(locale_mode==18 && (opens || writecalls))return 160;
+  if(locale_mode!=4 && locale_mode!=18 && locale_mode>3 && closes!=1)return 170+locale_mode;
+  if((locale_mode==5 || locale_mode==13 || locale_mode==14) && writecalls)return 200+locale_mode;
  }
  return 0;
 }
@@ -1748,7 +1800,7 @@ static int controls(void){
             if v:raise AssertionError('Actual volatile mount control failed: '+str(v))
         else:
             exe=p/'test';src.write_text(text+'\nint main(void){return controls();}\n');subprocess.run([*cc,*flags,'-fhosted',str(src),'-o',str(exe)],check=True);subprocess.run([str(exe)],check=True)
-    print(json.dumps({'actual_Data_mount_arm64_compiled_and_host_executed':True,'original_mount_fault_controls':14,'actual_shell_dependency_cases':len(cases),
+    print(json.dumps({'actual_Data_mount_arm64_compiled_and_host_executed':True,'original_mount_fault_controls':14,'locale_write_readback_fault_controls':19,'actual_shell_dependency_cases':len(cases),
                       'no_replacement_manifest':True,'seed_hash_uuid_device_enforced':True,'runtime_verified':False}))
 
 

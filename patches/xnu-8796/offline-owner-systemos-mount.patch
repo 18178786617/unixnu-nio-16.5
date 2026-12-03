@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index 1d71c66..40e0c13 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -6766,8 +6766,319 @@ create_unix_stack(vm_map_t map, load_result_t* load_result,
+@@ -6766,8 +6766,391 @@ create_unix_stack(vm_map_t map, load_result_t* load_result,
   *		word width of the kernel. Once the self-exec completes, the
   *		initproc might be different.
   */
@@ -223,6 +223,8 @@ index 1d71c66..40e0c13 100644
 +extern int mdevgetrange(int, uint64_t *, uint64_t *);
 +volatile int native_owner_data_status = -1;
 +int nio_data_snapshot(uint64_t *, unsigned int);
++volatile int nio_locale_stage = 0, nio_locale_status = -1;
++volatile uint64_t nio_locale_bytes = 0;
 +volatile int native_owner_data_stage = 0;
 +extern volatile int native_owner_data_readonly;
 +extern volatile dev_t native_owner_data_device;
@@ -237,10 +239,79 @@ index 1d71c66..40e0c13 100644
 +	out[3]=(uint64_t)(int64_t)native_owner_data_readonly; out[4]=(uint64_t)(int64_t)native_owner_data_device;
 +	out[5]=native_owner_data_seed_base; out[6]=native_owner_data_seed_size;
 +	memcpy(out+8,native_owner_data_seed_sha256,32);
++	out[12]=(uint64_t)(int64_t)nio_locale_stage;
++	out[13]=(uint64_t)(int64_t)nio_locale_status;
++	out[14]=nio_locale_bytes;
 +	return 0;
 +}
 +volatile int native_owner_data_readonly = -1;
 +volatile dev_t native_owner_data_device = NODEV;
++/* Language-only write to the measured volatile Data before launchd. */
++extern int nio_chinese_preference_blob(const char **, const uint8_t **, unsigned *);
++static int
++nio_locale_prepare(void)
++{
++#if defined(XNU_NIO_VOLATILE_DATA) && XNU_NIO_VOLATILE_DATA
++	const char *path = NULL;
++	const uint8_t *data = NULL;
++	unsigned size = 0;
++	vnode_t vp = NULLVP, device_node = NULLVP;
++	int error = 0, resid = 0;
++	uint8_t verify[512];
++	nio_locale_stage = 1;
++	if (native_owner_data_stage != 4 || native_owner_data_readonly ||
++	    native_owner_data_device == NODEV) return EAUTH;
++	if (!nio_chinese_preference_blob(&path, &data, &size)) return ENOENT;
++	if (!path || !data || !size || size > sizeof(verify) ||
++	    strcmp(path, "/private/var/mobile/Library/Preferences/.GlobalPreferences.plist")) return EINVAL;
++	vfs_context_t ctx = vfs_context_current();
++	error = vnode_open(path, FREAD | FWRITE | O_CREAT | O_NOFOLLOW, 0644, 0, &vp, ctx);
++	if (error) return error;
++	mount_t selected = vnode_mount(vp);
++	device_node = vfs_devvp(selected);
++	if (!device_node || vnode_specrdev(device_node) != native_owner_data_device ||
++	    vnode_vtype(vp) != VREG || (vfs_flags(selected) & MNT_RDONLY) ||
++	    strcmp(vfs_statfs(selected)->f_fstypename, "apfs")) error = EAUTH;
++	if (device_node) vnode_put(device_node);
++	if (error) goto close;
++	nio_locale_stage = 2;
++	struct vnode_attr va;
++	VATTR_INIT(&va);
++	VATTR_SET(&va, va_data_size, 0);
++	VATTR_SET(&va, va_mode, 0644);
++	VATTR_SET(&va, va_uid, 501);
++	VATTR_SET(&va, va_gid, 501);
++	error = vnode_setattr(vp, &va, ctx);
++	if (error) goto close;
++	error = vn_rdwr(UIO_WRITE, vp, (caddr_t)(uintptr_t)data, (int)size, 0,
++	    UIO_SYSSPACE, IO_UNIT, vfs_context_ucred(ctx), &resid, vfs_context_proc(ctx));
++	if (!error && resid) error = EIO;
++	if (error) goto close;
++	nio_locale_bytes = size;
++	nio_locale_stage = 3;
++	error = VNOP_FSYNC(vp, MNT_WAIT, ctx);
++	if (error) goto close;
++	error = vn_rdwr(UIO_READ, vp, (caddr_t)verify, (int)size, 0, UIO_SYSSPACE,
++	    0, vfs_context_ucred(ctx), &resid, vfs_context_proc(ctx));
++	if (!error && (resid || memcmp(verify, data, size))) error = EIO;
++	if (error) goto close;
++	VATTR_INIT(&va);
++	VATTR_WANTED(&va, va_data_size);
++	VATTR_WANTED(&va, va_mode);
++	VATTR_WANTED(&va, va_uid);
++	VATTR_WANTED(&va, va_gid);
++	error = vnode_getattr(vp, &va, ctx);
++	if (!error && (va.va_data_size != size || (va.va_mode & 07777) != 0644 ||
++	    va.va_uid != 501 || va.va_gid != 501)) error = EIO;
++	if (!error) nio_locale_stage = 4;
++close:;
++	int close_error = vnode_close(vp, FREAD | FWRITE, ctx);
++	if (close_error && !error) { error = close_error; nio_locale_stage = 3; }
++	return error;
++#else
++	return ENOTSUP;
++#endif
++}
 +uint64_t native_owner_data_seed_base, native_owner_data_seed_size;
 +uint8_t native_owner_data_seed_sha256[32];
 +char native_owner_data_device_path[64];
@@ -314,6 +385,7 @@ index 1d71c66..40e0c13 100644
 +done:
 +	if (data_root) vnode_put(data_root);
 +	native_owner_data_status = error;
++	if (!error) nio_locale_status = nio_locale_prepare();
 +	return error;
 +}
 +#endif

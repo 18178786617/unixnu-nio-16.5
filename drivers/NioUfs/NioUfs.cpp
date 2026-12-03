@@ -2070,6 +2070,22 @@ extern "C" int native_verified_block_volume_device(const char *uuid, dev_t *devi
     return 1;
 }
 
+// Language only for the current volatile20F66 Data mount. This provider does
+// not expose the historical setup/activation preference table to the new caller.
+extern "C" int nio_chinese_preference_blob(const char **path, const uint8_t **data, unsigned *size) {
+    if(path)*path=nullptr;
+    if(data)*data=nullptr;
+    if(size)*size=0;
+    unsigned chinese=0,persist=~0u;
+    if(!path || !data || !size ||
+       !PE_parse_boot_argn("nio-zh-cn",&chinese,sizeof(chinese)) || chinese!=1 ||
+       !PE_parse_boot_argn("sheng-data-persist",&persist,sizeof(persist)) || persist!=0)return 0;
+    *path="/private/var/mobile/Library/Preferences/.GlobalPreferences.plist";
+    *data=reinterpret_cast<const uint8_t *>(kNioChinesePreferences);
+    *size=sizeof(kNioChinesePreferences)-1;
+    return 1;
+}
+
 // Skip-Setup plist table for the kernel's native_*_skip_setup_prepare hook
 // (patches/xnu/j716f-skip-setup.patch). The five binary plists are the
 // official 21H461 Setup-Assistant skip preferences, shared by every device on

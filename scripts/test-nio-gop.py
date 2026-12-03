@@ -92,6 +92,47 @@ static int controls(){
             'all_key_state_clients_removed':True,'runtime_verified':False}
 
 
+def hid_load_controls(compiler,target,flags,zig):
+    probe=(DEVICE/'package/NioKeyStoreProbe.cpp').read_text().split('#else',1)[0]
+    start=probe.index('void native_hid_input_probe(void) {')
+    body=probe[start:probe.index('void nio_keyevents_event',start)]
+    text=r'''#include <stdint.h>
+using UInt32=uint32_t;
+constexpr int kOSKextExcludeNone=0;
+volatile uint32_t nio_hid_stage;
+volatile int nio_hid_family_status=-1,nio_hid_event_status=-1;
+static unsigned mode,calls;
+static bool equal(const char*a,const char*b){while(*a && *a==*b){++a;++b;}return *a==*b;}
+struct OSKext{static int loadKextWithIdentifier(const char*name,bool a,bool b,int c,int d,void*p){
+ if(!a || b || c || d || p)return 99;
+ ++calls;if(calls==1 && !equal(name,"com.apple.iokit.IOHIDFamily"))return 98;
+ if(calls==2 && !equal(name,"com.apple.iokit.IOHIDEventDriver"))return 97;
+ return mode==calls?5:0;}};
+'''+body+r'''
+static int controls(){
+ for(mode=0;mode<3;++mode){calls=nio_hid_stage=0;nio_hid_family_status=nio_hid_event_status=-1;
+  native_hid_input_probe();
+  if(mode==0 && (calls!=2 || nio_hid_stage!=3 || nio_hid_family_status || nio_hid_event_status))return 1;
+  if(mode==1 && (calls!=1 || nio_hid_stage!=1 || nio_hid_family_status!=5 || nio_hid_event_status!=-1))return 2;
+  if(mode==2 && (calls!=2 || nio_hid_stage!=2 || nio_hid_family_status || nio_hid_event_status!=5))return 3;
+  unsigned n=calls;native_hid_input_probe();if(calls!=n)return 4;
+ }
+ return 0;
+}
+'''
+    with tempfile.TemporaryDirectory() as td:
+        p=Path(td);cpp=p/'hidload.cpp';obj=p/'hidload.o';cpp.write_text(text+'\n__attribute__((used)) int test(){return controls();}\n')
+        run([*compiler,*target,*flags,'-c',cpp,'-o',obj])
+        if obj.read_bytes()[:8]!=bytes.fromhex('cffaedfe0c000001'):raise AssertionError('HID lifecycle notARM64')
+        if zig:
+            cpp.write_text(text+'\nextern "C" __declspec(dllexport) int test(){return controls();}\n');dll=p/'hidload.dll'
+            run([*compiler,'-target','x86_64-windows-gnu',*flags,'-c',cpp,'-o',obj]);run([str(zig),'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),obj]);lib=ctypes.CDLL(str(dll));rc=lib.test();ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+        else:
+            cpp.write_text(text+'\nextern "C" int test(){return controls();}\n');dll=p/'hidload.dylib';sdk=run(['xcrun','--sdk','macosx','--show-sdk-path']).strip();run(['xcrun','--sdk','macosx','clang++','-isysroot',sdk,*flags,'-dynamiclib',cpp,'-o',dll]);rc=ctypes.CDLL(str(dll)).test()
+        if rc:raise AssertionError('Actual HID lifecycle control failed: '+str(rc))
+    return {'actual_ARM64_and_host':True,'ordered_success_failure_once_controls':4,'family_not_device_claim':True,'runtime_verified':False}
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--source',type=Path,required=True)
@@ -172,6 +213,7 @@ def main():
     compiler=[str(args.zig),'c++']if args.zig else ['clang++']
     target=['-target','aarch64-ios']if args.zig else ['-target','arm64-apple-ios17.0']
     flags=['-std=c++17','-O2','-ffreestanding','-fno-builtin','-fno-exceptions','-fno-rtti','-fno-stack-protector','-fno-sanitize=all','-Werror']
+    hid_report=hid_load_controls(compiler,target,flags,args.zig)
     if not args.zig:
         compiler=['xcrun','--sdk','iphoneos','clang++']
         target += ['-isysroot',run(['xcrun','--sdk','iphoneos','--show-sdk-path']).strip()]
@@ -280,7 +322,7 @@ static int controls(){
     print(json.dumps({'fixed_official_source':b.SOURCE,'fixed_git_blobs':len(sources),
                       'measured338_and1660':bool(args.donor),'actual_generated_queue_and_pixel_ARM64':True,
                       'host_queue_geometry_pixels_controls':15,'frame_info_ABI_controls':9,
-                      'keyevent_notification_controls':keyevent_report,
+                      'keyevent_notification_controls':keyevent_report,'HID_load_controls':hid_report,
                       'actual_R90_low32_vptr_corruption_reproduced':True,
                       'source_and_donor_refusals':refused,
                       'foreign_DPU_execution_removed':True,'original_start_completion_preserved':True,

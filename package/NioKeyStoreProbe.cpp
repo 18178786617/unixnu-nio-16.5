@@ -17,6 +17,20 @@ volatile uint32_t nio_keyevents_refused_opens;
 volatile int nio_keyevents_status = -1;
 volatile int nio_keyevents_interest_status = -1;
 volatile uint64_t nio_keyevents_service;
+// Load only the same20F66 original families. A loaded family is not a device.
+volatile uint32_t nio_hid_stage;
+volatile int nio_hid_family_status = -1, nio_hid_event_status = -1;
+void native_hid_input_probe(void) {
+    if(nio_hid_stage)return;
+    nio_hid_stage=1;
+    nio_hid_family_status=OSKext::loadKextWithIdentifier("com.apple.iokit.IOHIDFamily",
+        true,false,kOSKextExcludeNone,kOSKextExcludeNone,nullptr);
+    if(nio_hid_family_status)return;
+    nio_hid_stage=2;
+    nio_hid_event_status=OSKext::loadKextWithIdentifier("com.apple.iokit.IOHIDEventDriver",
+        true,false,kOSKextExcludeNone,kOSKextExcludeNone,nullptr);
+    if(!nio_hid_event_status)nio_hid_stage=3;
+}
 void nio_keyevents_event(unsigned stage,unsigned general,int status) {
     if(stage==2) {nio_keyevents_stage=4;nio_keyevents_status=status;}
     else if(stage==3) __atomic_add_fetch(&nio_keyevents_refused_opens,1U,__ATOMIC_RELAXED);
