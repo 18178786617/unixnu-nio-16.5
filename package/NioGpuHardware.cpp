@@ -2,6 +2,7 @@
 // Kernel-only A650 BO/IB/fence harness against the original8796 IOKit classes.
 // No user process, Metal discovery, selector tunnel or alternate admission path.
 #include <IOKit/IOService.h>
+#include <IOKit/IOPlatformExpert.h>
 #include <IOKit/IOUserClient.h>
 #include <IOKit/IOBufferMemoryDescriptor.h>
 #include <IOKit/IOLib.h>

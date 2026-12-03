@@ -690,6 +690,52 @@ def page_geometry_linkage_controls(source, refused):
                       'runtime_verified': False}))
 
 
+def gpu_platform_type_controls(source, refused):
+    """Compile exact8796 platform declarations, including the real base relation.
+
+    This narrow check reproduces R104's incomplete-type error. The full kernel
+    headers and wrapper are still compiled by the real XNU record in CI.
+    """
+    import hashlib
+    import re
+    service = (source / 'iokit/IOKit/IOService.h').read_bytes()
+    platform = (source / 'iokit/IOKit/IOPlatformExpert.h').read_bytes()
+    if (hashlib.sha256(service).hexdigest() != 'f009f09b6e6fdaa6380a024fab56653e114556190b7d92096226e10e21b79203' or
+            hashlib.sha256(platform).hexdigest() != '7efd532b5794a815d89c94ce14a10da67564f60c51070a3643691bb6849adae5'):
+        raise AssertionError('Actual8796 platform declarations changed')
+    production = (DEVICE / 'package/NioGpuHardware.cpp').read_text()
+    if '#include <IOKit/IOPlatformExpert.h>' not in production:
+        raise AssertionError('R104 platform complete-type header missing from actual GPU wrapper')
+    call = 'service->attach(IOService::getPlatform())'
+    if production.count(call) != 1:
+        raise AssertionError('Actual GPU platform attachment must keep checked implicit base conversion')
+    getter = re.search(r'static IOPlatformExpert \* getPlatform\( void \);', service.decode())[0]
+    attach = re.search(r'virtual bool attach\( IOService \* provider \);', service.decode())[0]
+    inheritance = re.search(r'class IOPlatformExpert : public IOService', platform.decode())[0] + ' {};\n'
+    prefix = 'class IOPlatformExpert;\nclass IOService {public:\n' + getter + '\n' + attach + '\n};\n'
+    consumer = 'bool actual_gpu_attach(IOService *service){return ' + call + ';}\n'
+    if sys.platform == 'win32':
+        compiler = [str(DEVICE.parents[1] / 'toolchain/bin/zig.exe'), 'c++', '-target', 'aarch64-ios']
+    else:
+        sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
+        compiler = ['xcrun', '--sdk', 'iphoneos', 'clang++', '-target', 'arm64-apple-ios17.0', '-isysroot', sdk]
+    with tempfile.TemporaryDirectory() as td:
+        src, obj = Path(td) / 'gpu-platform.cpp', Path(td) / 'gpu-platform.o'
+        command = [*compiler, '-ffreestanding', '-std=c++17', '-Werror', '-c', str(src), '-o', str(obj)]
+        src.write_text(prefix + inheritance + consumer)
+        good = subprocess.run(command, capture_output=True, text=True)
+        if good.returncode or obj.read_bytes()[:8] != bytes.fromhex('cffaedfe0c000001'):
+            raise AssertionError('Actual8796 GPU platform declaration consumer failed: ' + good.stderr)
+        src.write_text(prefix + consumer)
+        bad = subprocess.run(command, capture_output=True, text=True)
+        if bad.returncode == 0 or 'IOPlatformExpert' not in bad.stderr or 'cannot initialize' not in bad.stderr:
+            raise AssertionError('R104 missing complete-type error was not reproduced')
+    refused.append('R104 actual8796 incomplete IOPlatformExpert base conversion')
+    print(json.dumps({'actual8796_platform_type_declarations_compiled_ARM64': True,
+                      'R104_incomplete_type_reproduced': True, 'production_complete_header_required': True,
+                      'full_kernel_headers_and_link': 'required in next CI', 'runtime_verified': False}))
+
+
 def process_snapshot_binary_controls(audit, framework, refused):
     """Reject missing, weak, tiny and non-kernel snapshot providers."""
     sys.path.insert(0, str(framework / 'kits/XnuPrelink'))
@@ -1934,6 +1980,7 @@ def main():
     if not report.get('source', {}).get('path'):
         raise AssertionError('Real immutable XNU source required for VM header linkage regression')
     page_geometry_linkage_controls(Path(report['source']['path']), refused)
+    gpu_platform_type_controls(Path(report['source']['path']), refused)
     process_snapshot_source_contract(Path(report['source']['path']))
     process_snapshot_boundary_controls(Path(report['source']['path']), refused)
     native_pan_source_controls(Path(report['source']['path']), args.framework, refused)

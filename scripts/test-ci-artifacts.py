@@ -2,6 +2,8 @@
 """Verify CI publishes the kernel and diagnostics as separate artifacts."""
 from pathlib import Path
 import importlib.util
+import contextlib
+import io
 import json
 import os
 import re
@@ -168,11 +170,12 @@ try:
         console = root / 'out/ci/build-console.log'
         console.parent.mkdir(parents=True)
         console.write_text('ValueError: R103 archive object differs from compiled input: NativeLegacyDisplay.late.o\n', encoding='utf-8')
-        with mock.patch.dict(os.environ, env, clear=True):
+        with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(io.StringIO()) as captured:
             result = collector.collect(root / 'out', root / 'stage')
         summary = (root / 'stage/ci-result/summary.txt').read_text()
         if ('Exact-source failure digest:' not in summary or
                 'NativeLegacyDisplay.late.o' not in summary or
+                summary.rstrip() not in captured.getvalue() or
                 len(summary.encode('utf-8')) > 26000):
             errors.append('R103 real failure must survive unavailable SSH/artifact uploads in bounded job output')
         written = json.loads((root / 'stage/ci-result/inputs.json').read_text())

@@ -117,13 +117,15 @@ extern "C" int atexit(void(*)()){return 0;}
 #define OSDeclareDefaultStructors(T) public:T()=default;
 #define OSDefineMetaClassAndStructors(T,B)
 class OSObject {public:virtual ~OSObject()=default;virtual void free(){++freed;}void retain(){}void release(){free();++releases;}};
-struct OSDictionary:OSObject{};class IOUserClient;
+struct OSDictionary:OSObject{};class IOUserClient;class IOPlatformExpert;
 class IOService:public OSObject {public:virtual bool init(OSDictionary*=nullptr){return true;}
  virtual bool attach(IOService*){return true;}virtual bool start(IOService*){return scenario!=4;}
  virtual void stop(IOService*){++stopped;}virtual void detach(IOService*){++detached;}
  virtual IOReturn newUserClient(task_t,void*,UInt32,OSDictionary*,IOUserClient**){return kIOReturnUnsupported;}
- static IOService*getPlatform(){static IOService s;return &s;}void setName(const char*){}void setProperty(const char*,bool){}void registerService(){}
+ static IOPlatformExpert*getPlatform();void setName(const char*){}void setProperty(const char*,bool){}void registerService(){}
 };
+class IOPlatformExpert:public IOService{};
+IOPlatformExpert*IOService::getPlatform(){static IOPlatformExpert p;return &p;}
 struct IOExternalMethodArguments{unsigned version=2,selector=0,asyncWakePort=0,asyncReferenceCount=0,scalarInputCount=0,scalarOutputCount=0;void*structureInputDescriptor=nullptr,*structureOutputDescriptor=nullptr;const void*structureInput=nullptr;size_t structureInputSize=0;void*structureOutput=nullptr;size_t structureOutputSize=0;};
 struct IOExternalMethodDispatch{};struct IOAddressRange{uint64_t address,length;};
 class IOMemoryDescriptor:public OSObject {public:unsigned refs=1;void retain(){++refs;}void release(){if(!refs)__builtin_trap();--refs;}
