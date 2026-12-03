@@ -99,7 +99,10 @@ def verify_archive(data, expected):
 
     Apple ar lists its ranlib member while LLVM ar hides it. The symbol index
     is metadata, never a third object. Every non-index member must exactly be
-    one of the two compiled inputs, once each; a reference class is forbidden.
+    one of the compiled inputs, once each; a reference class is forbidden.
+    Darwin ar/ranlib may count up to seven trailing newline bytes inside a
+    member to align its Mach-O data to eight bytes. Every original object byte
+    must remain identical; only that exact, length-derived padding is allowed.
     """
     check(data[:8] == b'!<arch>\n', 'not a regular archive')
     index_names = {'__.SYMDEF', '__.SYMDEF SORTED', '__.SYMDEF_64', '__.SYMDEF_64 SORTED'}
@@ -133,9 +136,17 @@ def verify_archive(data, expected):
             indices.append((name, body))
         else:
             check(name in expected, 'unexpected archive object: ' + name)
-            check(body == expected[name], 'archive object differs from compiled input: ' + name)
-            members[name] = {'offset': header_at, 'bytes': len(body),
-                             'sha256': hashlib.sha256(body).hexdigest()}
+            original = expected[name]
+            padding = (-len(original)) % 8
+            aligned = (padding and len(body) == len(original) + padding and
+                       body[:len(original)] == original and
+                       body[len(original):] == b'\n' * padding)
+            check(body == original or aligned,
+                  'archive object differs from compiled input: ' + name +
+                  ' (input=' + str(len(original)) + ', member=' + str(len(body)) + ')')
+            members[name] = {'offset': header_at, 'bytes': len(original),
+                             'archive_bytes': len(body), 'darwin_padding_bytes': len(body) - len(original),
+                             'sha256': hashlib.sha256(original).hexdigest()}
         at += size
         if size & 1:
             check(at < len(data) and data[at:at + 1] == b'\n', 'invalid archive padding')

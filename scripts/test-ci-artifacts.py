@@ -165,8 +165,16 @@ try:
                'GITHUB_RUN_ID': '123', 'GITHUB_RUN_NUMBER': '9', 'GITHUB_RUN_ATTEMPT': '1',
                'BUILD_RESULT': 'failure', 'RUNNER_OS': 'macOS', 'RUNNER_ARCH': 'X64',
                'RUNNER_NAME': 'measured-intel-test-runner', 'ImageOS': 'macos15', 'ImageVersion': 'test-image'}
+        console = root / 'out/ci/build-console.log'
+        console.parent.mkdir(parents=True)
+        console.write_text('ValueError: R103 archive object differs from compiled input: NativeLegacyDisplay.late.o\n', encoding='utf-8')
         with mock.patch.dict(os.environ, env, clear=True):
             result = collector.collect(root / 'out', root / 'stage')
+        summary = (root / 'stage/ci-result/summary.txt').read_text()
+        if ('Exact-source failure digest:' not in summary or
+                'NativeLegacyDisplay.late.o' not in summary or
+                len(summary.encode('utf-8')) > 26000):
+            errors.append('R103 real failure must survive unavailable SSH/artifact uploads in bounded job output')
         written = json.loads((root / 'stage/ci-result/inputs.json').read_text())
         wanted = {key: env[key] for key in ('RUNNER_OS', 'RUNNER_ARCH', 'RUNNER_NAME', 'ImageOS', 'ImageVersion')}
         if (result != written or result.get('runner_execution') != wanted or

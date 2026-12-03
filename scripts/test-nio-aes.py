@@ -270,9 +270,46 @@ def archive_controls(builder, compiler, target, flags, zig):
         replacement.write_bytes(bindings.read_bytes())
         run([*ar, 'rcs', swapped, replacement, bindings])
         reject('same-name replacement object', swapped.read_bytes())
+        # R103: llvm-objcopy's staged Mach-O can end between eight-byte
+        # boundaries. Real Darwin ar counts newline padding in the member.
+        # The object remains valid with this fixture's trailing zero bytes;
+        # every byte, including those zeros, is part of the exact input.
+        for padding in range(1, 8):
+            staged = root / 'NativeLegacyDisplay.late.o'
+            original = expected['NativeAES.o']
+            residue = (-padding) % 8
+            original += b'\0' * ((residue - len(original)) % 8)
+            staged.write_bytes(original)
+            padded = root / ('darwin-padding-%d.a' % padding)
+            run([*ar, 'rcs', padded, staged])
+            blob = padded.read_bytes()
+            wanted = {staged.name: original}
+            report = builder.verify_archive(blob, wanted)
+            member = report['members'][staged.name]
+            if (member['darwin_padding_bytes'] != padding or member['bytes'] != len(original) or
+                    member['sha256'] != hashlib.sha256(original).hexdigest()):
+                raise AssertionError('Real Darwin member padding evidence differs')
+            where = member['offset']
+            field = blob[where:where + 16].decode().strip()
+            payload = where + 60 + (int(field[3:]) if field.startswith('#1/') else 0)
+            tail = payload + len(original)
+            for label, byte in (('zero', 0), ('non-newline', 0x41)):
+                changed = bytearray(blob)
+                changed[tail] = byte
+                reject('R103 %s padding %d' % (label, padding), bytes(changed), wanted)
+            changed = bytearray(blob)
+            changed[payload + 8] ^= 1
+            reject('R103 prefix mutation with padding %d' % padding, bytes(changed), wanted)
+            # Adding another whole alignment unit must not be silently trimmed.
+            changed = bytearray(blob)
+            size = int(blob[where + 48:where + 58])
+            changed[where + 48:where + 58] = str(size + 8).ljust(10).encode('ascii')
+            changed.extend(b'\n' * 8)
+            reject('R103 excessive padding %d' % padding, bytes(changed), wanted)
     return {'real_arm64_objects_and_darwin_archive': True,
             'apple_vs_llvm_listing_difference_reproduced': True,
             'compiled_members_byte_identical': True, 'index_checked_not_blanket_ignored': True,
+            'real_darwin_padding_cases': 7,
             'refused': refused, 'runtime_verified': False}
 
 

@@ -168,6 +168,12 @@ def collect(out, stage):
                + 'Result: ' + label + '\n'
                + 'Runtime: NOT VERIFIED; no phone or partition changes\n'
                + 'Next: 20F66 storage/display/HID/AES and root/Data qualification\n')
+    if not qualified:
+        # R103 lost both SSH publication and artifact upload during runner DNS
+        # failure. Keep the bounded real error visible in the job log/summary
+        # without depending on either external upload finishing.
+        excerpt = digest_text[:24000].replace('```', '` ` `').rstrip()
+        summary += '\nExact-source failure digest:\n```text\n' + excerpt + '\n```\n'
     (stage / 'summary.txt').write_text(summary)
     print(summary)
     return result
