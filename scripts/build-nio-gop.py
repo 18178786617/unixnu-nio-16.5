@@ -388,6 +388,86 @@ def inspect_frame_info_backend(data, np):
             'runtime_verified': False}
 
 
+HID_TABLE = 0xfffffff006cbdc90
+HID_META = 0xfffffff007a0d8e0
+HID_CTOR = 0xfffffff005729b9c
+HID_DTOR = 0xfffffff005729bbc
+HID_BASE = {
+    12:('IOReturn Dispatch(IORPC)', 'return kIOReturnUnsupported;'),
+    14:('void free()', ''),
+    21:('bool init(OSDictionary *properties=nullptr)', 'return false;'),
+    23:('bool setProperty(const OSSymbol *,OSObject *)', 'return false;'),
+    76:('bool willTerminate(IOService *,IOOptionBits)', 'return false;'),
+    81:('IOReturn configureReport(IOReportChannelList *,IOReportConfigureAction,void *,void *)', 'return kIOReturnUnsupported;'),
+    82:('IOReturn updateReport(IOReportChannelList *,IOReportUpdateAction,void *,void *)', 'return kIOReturnUnsupported;'),
+    86:('bool start(IOService *)', 'return false;'),
+    87:('void stop(IOService *)', ''),
+    91:('bool handleOpen(IOService *,IOOptionBits,void *)', 'return false;'),
+    92:('void handleClose(IOService *,IOOptionBits)', ''),
+    93:('bool handleIsOpen(const IOService *) const', 'return false;'),
+    101:('bool matchPropertyTable(OSDictionary *,SInt32 *)', 'return false;'),
+    132:('IOReturn message(UInt32,IOService *,void *)', 'return kIOReturnUnsupported;'),
+    140:('IOReturn newUserClient(task_t,void *,UInt32,OSDictionary *,IOUserClient **)', 'return kIOReturnUnsupported;'),
+}
+HID_TAIL = {
+    171:('OSString *newTransportString() const', 'return nullptr;'),
+    173:('OSString *newProductString() const', 'return nullptr;'),
+    180:('IOReturn newReportDescriptor(IOMemoryDescriptor **) const', None),
+    181:('IOReturn handleReport(IOMemoryDescriptor *,unsigned,IOOptionBits)', 'return kIOReturnUnsupported;'),
+}
+
+
+def hid_header():
+    lines=['// Generated from the exact20F66 207-slot/0xd0 IOHIDDevice.', '#pragma once',
+           '#include <IOKit/IOService.h>', '#include <IOKit/IOMemoryDescriptor.h>',
+           '#include <libkern/c++/OSString.h>',
+           'class IOHIDDevice : public IOService {',
+           ' OSDeclareAbstractStructors(IOHIDDevice)',
+           ' unsigned char originalPrivate[0xd0-sizeof(IOService)];', 'public:',
+           ' using IOService::setProperty;']
+    for signature,_ in HID_BASE.values():lines.append(' '+signature+' override;')
+    for slot in range(168,207):
+        if slot in HID_TAIL:
+            signature,body=HID_TAIL[slot]
+            lines.append(' virtual '+signature+('=0;' if body is None else ';'))
+        else:lines.append(' virtual void opaque%d();'%slot)
+    return '\n'.join(lines+['};','static_assert(sizeof(IOHIDDevice)==0xd0);'])+'\n'
+
+
+def hid_reference():
+    lines=['#include "NioHidDeviceABI20F66.h"', 'OSDefineMetaClassAndAbstractStructors(IOHIDDevice,IOService)']
+    for signature,body in [*HID_BASE.values(), *[(HID_TAIL.get(i) or ('void opaque%d()'%i,'')) for i in range(168,207)]]:
+        if body is None:continue
+        before,after=signature.split('(',1);result,name=before.rsplit(' ',1)
+        if name.startswith('*'):result+=' *';name=name[1:]
+        lines.append(result+' IOHIDDevice::'+name+'('+after.replace('=nullptr','')+' {'+body+'}')
+    return '\n'.join(lines)+'\n'
+
+
+def measure_hid(data,np,*,linked=False):
+    image=np.macho(data);delta=SHIFT if linked else 0
+    need(linked or hashlib.sha256(data).hexdigest()==DONOR,'HID wrong donor identity')
+    def read(a,n):
+        at=np.backed_offset(image['segments'],a+delta,n,len(data));return data[at:at+n]
+    need(hashlib.sha256(read(0xfffffff00571c000,276644)).hexdigest()==
+         'f50ee9543f8a27cb87eebdcc868559b4c38cdc4f76a11df1036b36d13584054d','original20F66 HID instructions changed')
+    need(read(HID_TABLE-16,16)==bytes(16) and read(HID_TABLE+207*8,24)==bytes(24),'HID207 table boundary')
+    need(struct.unpack('<Q',read(HID_TABLE-32,8))[0]==HID_META+delta,'HID metaclass identity')
+    need(read(0xfffffff004e375d4,12)==b'IOHIDDevice\0' and
+         read(0xfffffff005729b7c,4)==struct.pack('<I',0x52801a03),'HID actual name/0xd0 size')
+    slots=list(struct.unpack('<207Q',read(HID_TABLE,207*8)))
+    names=np.exports(data,image)
+    need([i for i,a in enumerate(slots)if '___cxa_pure_virtual' in names.get(a,())]==[180],'HID pure descriptor slot')
+    need(read(HID_CTOR,28)==bytes.fromhex('fd7bbfa9fd030091c2d60094a8ac009008413291080000f9fd7bc1a8') and
+         read(HID_DTOR,4)==bytes.fromhex('bfd60014'),'HID constructor/vptr/destructor code')
+    need(read(0xfffffff00572a190,52)==bytes.fromhex('680240f908a142f9e00313aae10314aa00013fd6803d0036680240f908d142f9e1630091e00313aa00013fd6a02d0035e00f40f9'),
+         'HID originalstart handleStart168/descriptor180 ABI')
+    need(slots[181]==0xfffffff00572d730+delta and
+         read(0xfffffff00572d77c,28)==bytes.fromhex('680240f9081543f9e00313aae20316aae30315aae40314aa00013fd6'),
+         'HID actual handleReport181 timestamp forwarding ABI')
+    return slots
+
+
 def globalize(path, symbol, np):
     data = bytearray(path.read_bytes());image = np.macho(data)
     at = next(at for cmd, at, _ in image['commands'] if cmd == 2)
@@ -459,6 +539,46 @@ def main():
     selected_probe='#define NIO_KEYEVENTS_NOTIFY_ONLY 1\n#include "'+str(keyprobe)+'"\n'
     (out/'NioKeyStoreNotifyProbe.cpp').write_text(selected_probe)
     compile_one(out/'NioKeyStoreNotifyProbe.cpp',out/'NioKeyStoreNotifyProbe.o')
+    # Original20F66 IOHIDDevice is never recompiled or archived. Only reference
+    # method names are compiled against the real8796 IOService declarations.
+    hid_slots=measure_hid(donor,np)
+    (out/'NioHidDeviceABI20F66.h').write_text(hid_header())
+    (out/'Hid.reference.cpp').write_text(hid_reference())
+    compile_one(out/'Hid.reference.cpp',out/'Hid.reference.o')
+    hidprobe=tree/'kits/nio/NioHidInput20F66.cpp'
+    need(hidprobe.is_file(),'NIO measured20F66 input publisher missing')
+    compile_one(hidprobe,out/'NioHidInput20F66.o')
+    firmware=Path(os.environ['NIO_TOUCH_FIRMWARE'])
+    firmware_bytes=firmware.read_bytes()
+    need(len(firmware_bytes)==88308 and hashlib.sha256(firmware_bytes).hexdigest()==
+         '7ac8fe91759759ca46ea4a7232ed74ad858194aaa741986a060c4de3d1b272c4','actual NIO sensor firmware identity')
+    (out/'NioTouchFirmware.h').write_text('// FixedNIO sensor SRAM input, never a disk image.\n#pragma once\nstatic const unsigned char nioTouchFirmware[]={\n'+
+        '\n'.join(','.join('0x%02x'%v for v in firmware_bytes[i:i+32])+','for i in range(0,len(firmware_bytes),32))+'\n};\n')
+    touchprobe=tree/'kits/nio/NioNovatekTouch.cpp'
+    compile_one(touchprobe,out/'NioNovatekTouch.o')
+    need(not any(s['name']=='__mod_init_func'for seg in np.macho((out/'NioNovatekTouch.o').read_bytes())['segments']for s in seg['sections']),
+         'NIO sensor must not start from a module constructor')
+    ufs.VTABLE='__ZTV11IOHIDDevice';ufs.SLOTS=207
+    hid_names=ufs.vtable_names(out/'Hid.reference.o')
+    ufs.VTABLE='__ZTV16NioHidInput20F66'
+    hid_concrete=ufs.vtable_names(out/'NioHidInput20F66.o')
+    hid_own=[i for i,name in enumerate(hid_concrete)if name.startswith(('__ZN16NioHidInput20F66','__ZNK16NioHidInput20F66'))]
+    need(len(hid_names)==len(hid_concrete)==207 and hid_own==[0,1,7,14,86,87,111,171,173,180],
+         'actual207-slot NIO input overrides differ: '+repr(hid_own))
+    hid_bindings={'__ZTV11IOHIDDevice':HID_TABLE-16+SHIFT,'__ZN11IOHIDDevice10gMetaClassE':HID_META+SHIFT,
+        '__ZN11IOHIDDevice9metaClassE':HID_TABLE-32+SHIFT,
+        '__ZN11IOHIDDeviceC1EPK11OSMetaClass':HID_CTOR+SHIFT,'__ZN11IOHIDDeviceC2EPK11OSMetaClass':HID_CTOR+SHIFT,
+        '__ZN11IOHIDDeviceD2Ev':HID_DTOR+SHIFT}
+    original_exports=np.exports(donor,image)
+    for i,name in enumerate(hid_names):
+        if i==180:continue
+        if '11IOHIDDevice'in name:hid_bindings[name]=hid_slots[i]+SHIFT
+        else:need(name in original_exports.get(hid_slots[i],()),'HID actual ancestor signature differs: '+str(i)+' '+name)
+    for i,name in enumerate(hid_concrete):
+        need(name!='___cxa_pure_virtual','NIO input missing descriptor')
+        if i not in hid_own:need(name==hid_names[i],'NIO input inherited slot differs: '+str(i))
+    (out/'hid-bindings.S').write_text(''.join('.globl %s\n.set %s, %#x\n'%(k,k,v)for k,v in sorted(hid_bindings.items())))
+    subprocess.run(['xcrun','clang','-target',TRIPLE,'-Werror','-Wno-incompatible-sysroot','-c',str(out/'hid-bindings.S'),'-o',str(out/'hid-bindings.o')],check=True)
     ufs.VTABLE='__ZTV25IOMobileFramebufferLegacy';ufs.SLOTS=SLOTS
     names=ufs.vtable_names(out/'Legacy.reference.o')
     original_exports=np.exports(donor,image)
@@ -488,8 +608,8 @@ def main():
     asm=out/'original-bindings.S';bound=out/'original-bindings.o'
     asm.write_text(''.join('.globl %s\n.set %s, %#x\n'%(name,name,address)for name,address in sorted(bindings.items())))
     subprocess.run(['xcrun','clang','-target',TRIPLE,'-Werror','-Wno-incompatible-sysroot','-c',str(asm),'-o',str(bound)],check=True)
-    objects=[out/'LegacyDisplayProbe.o',out/'NioKeyStoreNotifyProbe.o',bound]
-    for name in ('NativeLegacyDisplay','NativeGOPPresenter','NativeKeyStoreEvents'):
+    objects=[out/'LegacyDisplayProbe.o',out/'NioKeyStoreNotifyProbe.o',out/'NioNovatekTouch.o',out/'hid-bindings.o',bound]
+    for name in ('NativeLegacyDisplay','NativeGOPPresenter','NativeKeyStoreEvents','NioHidInput20F66'):
         original=out/(name+'.o');late=out/(name+'.late.o')
         subprocess.run(['llvm-objcopy','--remove-section=__DATA,__mod_init_func',str(original),str(late)],check=True)
         globalize(late,'__GLOBAL__sub_I_'+name+'.cpp',np)
@@ -501,10 +621,13 @@ def main():
     subprocess.run(['xcrun','ar','rcs',str(archive),*map(str,objects)],check=True)
     aes=load('actual_gop_archive_verifier',device/'scripts/build-nio-aes.py')
     aes.verify_archive(archive.read_bytes(),{p.name:p.read_bytes()for p in objects})
-    source_files=[Path(__file__),probe,keyprobe,out/'NativeKeyStoreEvents.cpp',*[out/name for name in HASHES],out/'OriginalLegacyFramebufferABI.h']
+    source_files=[Path(__file__),probe,keyprobe,hidprobe,touchprobe,out/'NioTouchFirmware.h',out/'NioHidDeviceABI20F66.h',out/'NativeKeyStoreEvents.cpp',*[out/name for name in HASHES],out/'OriginalLegacyFramebufferABI.h']
     report={'source':SOURCE,'keyevents_source':KEYEVENTS_SOURCE,'keyevents_mode':'genuine-IOKit-notifications-only-no-key-or-state-queries',
             'donor':DONOR,'original_family_text_sha256':FAMILY_SHA,'virtual_entries':SLOTS,
             'instance_bytes':SIZE,'pure_slots':list(PURE),'owned_entries':own,'bindings':{k:hex(v)for k,v in bindings.items()},
+            'HID20F66':{'slots':207,'instance':0xd0,'pure_descriptor':180,'report':181,'owned':hid_own,
+                        'original_instructions_unchanged':True,'reference_not_archived':True},
+            'NIO_sensor_firmware_sha256':hashlib.sha256(firmware_bytes).hexdigest(),
             'archive_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),
             'source_sha256':{str(p.relative_to(tree)):hashlib.sha256(p.read_bytes()).hexdigest()for p in source_files},
             'CPU_GOP_only':True,'foreign_DPU_code_removed':True,'reference_is_not_archived':True,'runtime_verified':False}

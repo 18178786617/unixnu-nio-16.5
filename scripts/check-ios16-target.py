@@ -1051,6 +1051,15 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
         for i in gop.PURE:
             require(text['va']<=owned_slots[i]<text['va']+text['filesize'], 'GOP pure backend slot unresolved: '+str(i))
         frame_info = gop.inspect_frame_info_backend(data, np)
+        hid_slots = gop.measure_hid(data,np,linked=True)
+        for name in ('__ZTV16NioHidInput20F66','_nio_virtual_home_report','_nio_physical_hid_report',
+                     '_nio_nvt_copy_touch','_nio_nvt_report','_native_touch_stage'):
+            require(name in symbols,'Actual20F66 input/sensor provider missing: '+name)
+        hid_at=np.backed_offset(image['segments'],symbols['__ZTV16NioHidInput20F66']+16,207*8,len(data))
+        hid_owned=struct.unpack_from('<207Q',data,hid_at)
+        require(hid_owned[181]==hid_slots[181] and
+                text['va']<=hid_owned[180]<text['va']+text['filesize'],
+                'Input must use original20F66 handleReport and concrete report descriptor')
         for name in ('__ZTV13AppleKeyStore','_native_keyevents_allocate','_native_keystore_probe',
                      '_nio_keyevents_event','_nio_keyevents_interests','_nio_keyevents_general_interests',
                      '_native_hid_input_probe','_nio_hid_stage','_nio_hid_family_status','_nio_hid_event_status',

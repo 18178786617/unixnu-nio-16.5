@@ -59,6 +59,7 @@ jobs:
       NIO_RAM_SOURCE: ${{ github.workspace }}/dependencies/RamBlock
       NIO_GOP_SOURCE: ${{ github.workspace }}/dependencies/GopFramebuffer
       NIO_KEYEVENTS_SOURCE: ${{ github.workspace }}/dependencies/AppleKeyStoreState
+      NIO_TOUCH_FIRMWARE: ${{ github.workspace }}/dependencies/NioTouchFirmware/rootfs/tsfw.bin
       NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-26' }}
     steps:
       - name: Check out the exact device source
@@ -107,6 +108,15 @@ jobs:
           repository: UniXNU/AppleKeyStoreState
           ref: 42ff83e08b2265fe741d4adaf084bebe003452ba
           path: dependencies/AppleKeyStoreState
+          persist-credentials: false
+      - name: Check out the pinned NIO sensor firmware input
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: 18178786617/UniXNU-nio
+          ref: 76508c6db3d374c0c8ca4c50ee2e949464204a04
+          path: dependencies/NioTouchFirmware
+          sparse-checkout: rootfs/tsfw.bin
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
@@ -222,6 +232,7 @@ jobs:
           python3 device/scripts/test-nio-aes.py --source "$NIO_AES_SOURCE" 2>&1 | tee out/ci/aes-preflight.log
           python3 device/scripts/test-nio-ram-block.py --source "$NIO_RAM_SOURCE" 2>&1 | tee out/ci/ram-preflight.log
           python3 device/scripts/test-nio-gop.py --source "$NIO_GOP_SOURCE" --keyevents-source "$NIO_KEYEVENTS_SOURCE" 2>&1 | tee out/ci/gop-preflight.log
+          python3 device/scripts/test-nio-hid.py 2>&1 | tee out/ci/hid-preflight.log
       - name: Verify UFS stage inputs before the full build
         run: |
           set -euo pipefail
@@ -248,6 +259,7 @@ jobs:
           ./unixnu ipsw fetch KernelCache --local-module "driver:ArmCpu=$ARMCPU_SOURCE" --local-module "driver:SoftwareAES=$NIO_AES_SOURCE" --local-module "driver:RamBlock=$NIO_RAM_SOURCE" --local-module "driver:GopFramebuffer=$NIO_GOP_SOURCE" --local-module "driver:AppleKeyStoreState=$NIO_KEYEVENTS_SOURCE" 2>&1 | tee ../out/ci/donor.log
           python3 ../device/scripts/check-ios16-target.py --framework . --donor ../out/ipsw/20F66/kernelcache.decompressed --output ../out/ci/target-audit.json 2>&1 | tee ../out/ci/target-audit.log
           python3 ../device/scripts/test-ios16-target.py --framework . --donor ../out/ipsw/20F66/kernelcache.decompressed 2>&1 | tee ../out/ci/target-tests.log
+          python3 ../device/scripts/test-nio-hid.py --framework . --donor ../out/ipsw/20F66/kernelcache.decompressed 2>&1 | tee ../out/ci/hid-donor-preflight.log
       - name: Build once and verify the resulting kernel
         working-directory: framework
         env:
