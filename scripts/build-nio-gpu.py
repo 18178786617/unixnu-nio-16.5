@@ -19,7 +19,7 @@ import subprocess
 GPU_REV = '70771a71795d7e1a78afdb82badd7943adb0a3a0'
 BOARD_REV = '76508c6db3d374c0c8ca4c50ee2e949464204a04'
 BOARD_HASHES = {
-    'GpuProbe.cpp': 'ffb667731d401be066b1893a979a7b392e7609b0ef36c05d69779371a904feb0',
+    'GpuProbe.cpp': '760f4b61d11676b6f9dafff48b359807a24f18e0731bb038accf3a8185749d03',
     'GpuPowerBoard.h': '5f93516e58e51d12818abec8b2245f82aafd035aa230bb18921374f06fe6dba4',
     'pipa/A650Gmu.c': 'be556a4c22f680d76efbf50fc9e1ad7e8da30f5601c64091a9a2408cd3a749b6',
     'pipa/A650Gmu.h': '1b4ed3fdffc5e9442f3915ef15a24e825aae8ce18dba61f1872e3248135f7423',
@@ -269,7 +269,7 @@ def main():
             elif value not in ('-MD', '-MMD', '-MP') and not value.startswith('-W'):cmd.append(value)
             i += 1
         cmd += ['-I' + str(path) for path in includes]
-        cmd += ['-DPIPA_GPU_ACCELERATOR=0', '-mgeneral-regs-only', '-Wall', '-Wextra', '-Werror', *warnings['supported']]
+        cmd += ['-DPIPA_GPU_ACCELERATOR=1', '-mgeneral-regs-only', '-Wall', '-Wextra', '-Werror', *warnings['supported']]
         result = subprocess.run(cmd, cwd=record['directory'], capture_output=True, text=True)
         (out / (source.stem + '.compile.log')).write_text(result.stdout + result.stderr)
         if result.returncode:failures.append(source.name + '\n' + result.stderr[-5500:])
@@ -314,6 +314,7 @@ def main():
     verifier.verify_archive(archive.read_bytes(), {p.name: p.read_bytes() for p in objects})
     report = {'driver_revision': GPU_REV, 'board_revision': BOARD_REV, 'kit_revisions': KIT_REVISIONS,
               'mode': 'A650-hardware-backend-explicit-USB-only', 'target': TRIPLE, 'Apple_accelerator_bound': False,
+              'Measured_IOAcceleratorES_superclass_patch': True,
               'Metal_UI_verified': False, 'runtime_verified': False,
               'firmware_source': {'sha256': hashlib.sha256(firmware).hexdigest(), 'bytes': len(firmware), 'arrays':firmware_arrays},
               'objects': [p.name for p in objects], 'late_initializers': initializers,

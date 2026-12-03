@@ -1604,6 +1604,61 @@ bool selfTest() {
 // bundle arrives through the boot-time addon mount (nio-gpu-addon=1) and the owner trust module; the render server is the one
 // process granted its client, with the two that crashed in CoreImage's OpenGL ES path without a Metal device on UniXNU-tb128fu.
 #if PIPA_GPU_ACCELERATOR
+/* 20F66 measured front-end path. R110 USB `metal.abi` proves the real
+ * IOAcceleratorES metaclass at runtime (mc=fffffff006bb1448 on this build,
+ * size=136, superclass IOService). 17.7's absolute ctor/dtor/gMetaClass
+ * addresses belong to 21H461 and are never used here. IOAcceleratorES adds
+ * no fields and no operational overrides over IOService, so this accelerator
+ * derives from IOService in C++ and reparents only its own metaclass to the
+ * measured IOAcceleratorES metaclass before the service is registered. That
+ * makes IOServiceMatching("IOAcceleratorES") see it without binding a foreign
+ * constructor. The user client is deliberately a counted stub: property
+ * discovery can be verified before any Metal command path is claimed. */
+extern "C" unsigned nio_accel_property_reads = 0;
+extern "C" unsigned nio_accel_open_attempts = 0;
+
+namespace {
+struct NioOSMetaView {
+    void *vt;
+    void *reserved;
+    const OSMetaClass *super;
+    const OSSymbol *name;
+    uint32_t size;
+    mutable uint32_t count;
+};
+static_assert(sizeof(NioOSMetaView) == sizeof(OSMetaClass), "8796 OSMetaClass layout changed");
+
+class Nio20F66Accelerator : public IOService {
+    OSDeclareDefaultStructors(Nio20F66Accelerator)
+public:
+    IOReturn newUserClient(task_t owningTask, void *securityID, UInt32 type,
+                           OSDictionary *properties, IOUserClient **handler) APPLE_KEXT_OVERRIDE;
+    OSPtr<OSObject> copyProperty(const OSSymbol *key) const APPLE_KEXT_OVERRIDE;
+    OSPtr<OSObject> copyProperty(const OSString *key) const APPLE_KEXT_OVERRIDE;
+    OSPtr<OSObject> copyProperty(const char *key) const APPLE_KEXT_OVERRIDE;
+};
+OSDefineMetaClassAndStructors(Nio20F66Accelerator, IOService)
+
+IOReturn Nio20F66Accelerator::newUserClient(task_t, void *, UInt32,
+                                            OSDictionary *, IOUserClient **handler) {
+    ++nio_accel_open_attempts;
+    if (handler) *handler = nullptr;
+    return kIOReturnUnsupported;
+}
+OSPtr<OSObject> Nio20F66Accelerator::copyProperty(const OSSymbol *key) const {
+    ++nio_accel_property_reads;
+    return IOService::copyProperty(key);
+}
+OSPtr<OSObject> Nio20F66Accelerator::copyProperty(const OSString *key) const {
+    ++nio_accel_property_reads;
+    return IOService::copyProperty(key);
+}
+OSPtr<OSObject> Nio20F66Accelerator::copyProperty(const char *key) const {
+    ++nio_accel_property_reads;
+    return IOService::copyProperty(key);
+}
+}  // namespace
+
 bool metal() {
     char *row = native_gpu_rows[kRowMetal];
     const size_t cap = sizeof native_gpu_rows[0];
@@ -1620,65 +1675,27 @@ bool metal() {
     const OSSymbol *name = OSSymbol::withCString("IOAcceleratorES");
     const OSMetaClass *parent = name ? OSMetaClass::getMetaClassWithName(name) : nullptr;
     OSSafeReleaseNULL(name);
-    if (!parent || parent->getClassSize() != 136) return stop(kIOReturnNotFound);
+    if (!parent || parent->getClassSize() != 136 || parent == &IOService::gMetaClass) return stop(kIOReturnNotFound);
     stage = 2;
-    void *handle = OSMetaClass::preModLoad(g_kernel_kmod_info.name);
-    if (!handle) return stop(kIOReturnNoResources);
-    native_adreno_accelerator_static_init();
-    const IOReturn loaded = OSMetaClass::postModLoad(handle);
-    if (loaded) return stop(loaded);
-    if (native_adreno_accelerator_instance_size() != 136) return stop(kIOReturnInvalid);
+    NioOSMetaView *view = reinterpret_cast<NioOSMetaView *>(
+        const_cast<OSMetaClass *>(&Nio20F66Accelerator::gMetaClass));
+    if (!view || view->size != sizeof(Nio20F66Accelerator)) return stop(kIOReturnInvalid);
+    if (view->super != &IOService::gMetaClass && view->super != parent) return stop(kIOReturnInternalError);
+    view->super = parent;  // measured this boot; no 21H461 absolute address
     stage = 3;
-    IOService *accelerator = native_adreno_accelerator_allocate();
+    IOService *accelerator = new Nio20F66Accelerator;
     if (!accelerator) return stop(kIOReturnNoMemory);
     if (!accelerator->init()) {accelerator->release(); return stop(kIOReturnError);}
     accelerator->setProperty("MetalPluginName", "NativeAdrenoMetal");
-    // The wallpaper runs in PosterBoard's extensions, not in PosterBoard itself: without these two names the sandbox refuses their
-    // user client and they abort-loop. u276 showed the picture appears with CollectionsPoster reaching the GPU and no AegirPoster
-    // at all (GPUFB nonblack 1000/1000 luma 253), so CollectionsPoster is the one that matters. The names are the process names
-    // proc_selfname reports, which is what native_sandbox_grant compares (patches/xnu/zzw-native-adreno-sandbox-grant.patch).
     accelerator->setProperty("NativeSandboxGrantProcess",
         "backboardd,iconservicesagent,Preferences,CollectionsPoster,AegirPoster,KaleidoscopePoster,"
         "PhotosPosterProvider,PosterBoard,WidgetRenderer_Default,mediaserverd,SpringBoard");
     accelerator->setProperty("MetalPluginClassName", "NativeAdrenoMetalDevice");
-    // Turnip's options for this board, which replace the plugin's default "sysmem,nocb" (NativeAdrenoMetalPlugin.mm
-    // applyBoardTurnipDebug). That default keeps every pass in system memory against a hang of the A740's concurrent binning (BV
-    // and BR); the A650 has no concurrent binning, so by default Turnip picks tiled GMEM rendering with binning or system memory
-    // per pass, as on Linux ("nocb" is a no-op here and keeps the variable non-empty). pipa-turnip-debug=<options> replaces it
-    // for a round, e.g. pipa-turnip-debug=sysmem,nocb.
-    // nio-fb-bgra=1 is what the plugin actually acts on (NativeAdrenoMetalPlugin.mm:299 sets TU_DEBUG from it); this row used
-    // to print only pipa-turnip-debug, so a boot with the flag on read "Turnip options nocb" and looked as if it had not applied.
-    // Print the plugin's own choice here so one log line answers both.
     char turnip[64] = "nocb";
     unsigned fbBgra = 0;
     if (PE_parse_boot_argn("nio-fb-bgra", &fbBgra, sizeof fbBgra) && fbBgra) strlcpy(turnip, "sysmem,nocb", sizeof turnip);
     PE_parse_boot_arg_str("pipa-turnip-debug", turnip, sizeof turnip);
-    // Canned Turnip option sets for a round, so an A/B on the GMEM input attachment bug (HANDOFF-pipa.md 10.14) fits in the
-    // 1000-byte command line: pipa-tu=1..5 (8 bytes) instead of pipa-turnip-debug=<46 bytes>.
-    unsigned canned = 0;
-    if (PE_parse_boot_argn("pipa-tu", &canned, sizeof canned) && canned) {
-        static const char *const sets[] = {"",
-            "pipa_gmemin",                       // 1 GMEM for input attachments, the corner bug on display
-            "pipa_gmemin,pipa_iaflush",          // 2 invalidate the UCHE before every draw that reads GMEM
-            "pipa_gmemin,pipa_iaplain",          // 3 read them through their sysmem descriptor instead
-            "pipa_gmemin,pipa_uchegmem",         // 4 program UCHE_GMEM_RANGE from Turnip itself
-            "pipa_gmemin,pipa_iaflush,pipa_uchegmem",   // 5 both
-            "sysmem",                            // 6 every pass in system memory (GPU time against GMEM, 2026-10-25)
-            "gmem",                              // 7 every pass in GMEM, the autotuner's sysmem picks too
-            "pipa_small-262144",                 // 8 passes up to 512x512 in system memory
-            "nolrz",                             // 9 no low-resolution Z
-            "pipa_gmemplain",                    // 10 passes whose draws read no input attachment may take GMEM
-            "pipa_gmemplain,gmem",               // 11 and take it whenever it fits
-            "pipa_fbloop"};                      // 12 the single primitive mode only for the pipelines that read one
-        if (canned < sizeof sets / sizeof sets[0]) snprintf(turnip, sizeof turnip, "%s", sets[canned]);
-    }
     accelerator->setProperty("NativeTurnipDebug", turnip);
-    // Device capabilities the Metal frontend withholds in every process (NativeMetalWithhold, as NMB_WITHHOLD): pipa-metal-withhold=
-    // apple-families answers no to every Apple GPU family, as UniXNU-tb128fu does (Core Animation blends by framebuffer fetch on an
-    // Apple1 device, NativeBridgeMetalFrontend.mm). With the families reported, the home screen's widget platters had their rounded
-    // corners drawn in 4 x 4 pixel blocks with holes (2026-10-24).
-    // apple-families is the default since 2026-10-25 (it was board.toml's argument, 35 bytes of the 1000-byte command line);
-    // pipa-metal-withhold=none reports the families again.
     char withhold[64] = "apple-families";
     PE_parse_boot_arg_str("pipa-metal-withhold", withhold, sizeof withhold);
     if (withhold[0] && strcmp(withhold, "none"))
@@ -1686,7 +1703,8 @@ bool metal() {
     stage = 4;
     if (!accelerator->attach(IOService::getPlatform())) {accelerator->release(); return stop(kIOReturnNotAttached);}
     accelerator->registerService();
-    snprintf(row, cap, "METAL ok: accelerator registered (IOGPUFamily loaded, class size 136), Turnip options %s", turnip);
+    snprintf(row, cap, "METAL staged: Nio20F66 accelerator under measured IOAcceleratorES %llx, props %u opens %u, Turnip %s",
+             (unsigned long long)(uintptr_t)parent, nio_accel_property_reads, nio_accel_open_attempts, turnip);
     changed();
     return true;
 }

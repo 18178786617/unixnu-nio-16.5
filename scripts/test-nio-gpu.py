@@ -345,10 +345,10 @@ static int command(const char*raw){
     suffix=r'''
 return rc;}
 extern "C" int test(unsigned){
- const char*good[]={"gpu.start","gpu.start 1","gpu.start 3","gpu.start 7","gpu.start 9","gpu.start 11","gpu.start 11 \t"};
- const unsigned expected[]={11,1,3,7,9,11,11};
- for(unsigned i=0;i<7;++i){unsigned before=calls;if(command(good[i])!=23 || calls!=before+1 || last!=expected[i])return 1;}
- const char*bad[]={"gpu.start ","gpu.start -1","gpu.start 12","gpu.start 4294967307","gpu.start 999999999999999999999999999999999999999999","gpu.start 11x","gpu.start 11 1"};
+ const char*good[]={"gpu.start","gpu.start 1","gpu.start 3","gpu.start 7","gpu.start 9","gpu.start 11","gpu.start 12","gpu.start 12 \t"};
+ const unsigned expected[]={11,1,3,7,9,11,12,12};
+ for(unsigned i=0;i<8;++i){unsigned before=calls;if(command(good[i])!=23 || calls!=before+1 || last!=expected[i])return 1;}
+ const char*bad[]={"gpu.start ","gpu.start -1","gpu.start 13","gpu.start 4294967307","gpu.start 999999999999999999999999999999999999999999","gpu.start 11x","gpu.start 11 1"};
  for(const char*line:bad){unsigned before=calls;if(command(line)!=-1 || calls!=before)return 2;}
  return 0;}
 '''
@@ -494,6 +494,14 @@ def main():
         raise AssertionError('GPU startup delay/benchmark/implicit boot request remained')
     if 'NativeAdrenoPublish' in builder.GPU_OBJECTS or 'NativeAdrenoAccelerator' in builder.GPU_OBJECTS:
         raise AssertionError('Historical user-space publication must not enter hardware stage')
+    builder_text=(DEVICE/'scripts/build-nio-gpu.py').read_text()
+    if '-DPIPA_GPU_ACCELERATOR=1' not in builder_text or '-DPIPA_GPU_ACCELERATOR=0' in builder_text:
+        raise AssertionError('Measured 20F66 accelerator must be compiled without the old compile-out gate')
+    for old in ('0xFFFFFFF004BD3B20','0xFFFFFFF004BD3B64','0xFFFFFFF006AEB688'):
+        if old in actual or old in builder_text:
+            raise AssertionError('Forbidden 21H461 absolute accelerator binding remained')
+    if 'Nio20F66Accelerator' not in actual or 'view->super = parent' not in actual:
+        raise AssertionError('Measured IOAcceleratorES superclass staging missing')
     adapted=builder.adapt_driver('NativeAdrenoSmmuContext',(driver/'NativeAdrenoSmmuContext.cpp').read_text())
     if '.coherent_walk=0,' not in adapted:raise AssertionError('NIO noncoherent SMMU walk not selected')
     compiler=[str(args.zig),'c++'] if args.zig else ['xcrun','--sdk','iphoneos','clang++']
