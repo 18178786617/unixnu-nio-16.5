@@ -527,6 +527,43 @@ def measure_hid(data,np,*,linked=False):
     return slots
 
 
+def measure_edge(data,np,*,linked=False):
+    """Measure actual20F66 event dispatch/getter ABI, never the old220-slot table."""
+    image=np.macho(data);delta=SHIFT if linked else 0
+    need(linked or hashlib.sha256(data).hexdigest()==DONOR,'Edge wrong donor identity')
+    def read(a,n):
+        at=np.backed_offset(image['segments'],a+delta,n,len(data));return data[at:at+n]
+    driver,event=0xfffffff006cc0130,0xfffffff006cc09d8
+    d=list(struct.unpack('<219Q',read(driver,219*8)))
+    e=list(struct.unpack('<37Q',read(event,37*8)))
+    need(read(driver-16,16)==bytes(16) and read(driver+219*8,24)==bytes(24),'Edge actual219 driver boundary')
+    need(read(event-16,16)==bytes(16) and read(event+37*8,24)==bytes(24),'Edge actual37 event boundary')
+    expected_d={7:0xfffffff005741094,198:0xfffffff00574aff8}
+    expected_e={7:0xfffffff00574b4c0,18:0xfffffff00574d208,23:0xfffffff00574d230,
+                24:0xfffffff00574f09c,25:0xfffffff00574e620}
+    need(all(d[i]==a+delta for i,a in expected_d.items()),'Edge actual driver dispatch/getMetaClass differs')
+    need(all(e[i]==a+delta for i,a in expected_e.items()),'Edge actual event getter/setter differs')
+    for address,digest in {
+        0xfffffff00574aff8:'f8eb718d6264e10949d5406f571aa2f98412c04f64b4f48ce9736dca1cc897cf',
+        0xfffffff00574b734:'5f0a068bcc5a68f783923672d7157d20a4f49beb081c8ec9dadf5cafcff9755a',
+        0xfffffff00574d208:'d9b4a74f2a33effda9e3a68635ea12f768e7a91d5c8ae8da70e252b6499c1cf0',
+        0xfffffff00574d230:'50f55ca93daadda4cf32004cb139eba4175c34ab792a03f3c86c96cfbddcffef',
+        0xfffffff00574f09c:'a9cb55dfcefe6f44786d87c1843297165654a5d77dfd7bb06fed48633ff80011',
+        0xfffffff00574e620:'2b6c7c9ae4aa8b0bdcc214ce105a45947bc0d59d3b8774fee587cd99734f8afe',
+    }.items():
+        need(hashlib.sha256(read(address,128)).hexdigest()==digest,'Edge original method/children-layout instructions changed')
+    need(read(0xfffffff00574b530,12)==struct.pack('<3I',0xb000aba8,0x91276108,0xf9000008),
+         'Edge actual event allocation vptr anchor differs')
+    return {'driver_table':driver+delta,'driver_meta':d[7],'dispatch':d[198],
+            'event_table':event+delta,'event_meta':e[7],'type':e[18],
+            'integer':e[23],'set_integer':e[24],'fixed':e[25]}
+
+
+def edge_header(values):
+    return '// Generated from complete original20F66 event method measurements.\n#pragma once\n' + ''.join(
+        '#define NIO_EDGE_'+key.upper()+' '+hex(value)+'ULL\n' for key,value in values.items())
+
+
 def globalize(path, symbol, np):
     data = bytearray(path.read_bytes());image = np.macho(data)
     at = next(at for cmd, at, _ in image['commands'] if cmd == 2)
@@ -604,6 +641,8 @@ def main():
     (out/'NioHidDeviceABI20F66.h').write_text(hid_header())
     (out/'Hid.reference.cpp').write_text(hid_reference())
     compile_one(out/'Hid.reference.cpp',out/'Hid.reference.o')
+    edge_values=measure_edge(donor,np)
+    (out/'NioTouchEdgeABI20F66.h').write_text(edge_header({k:v+SHIFT for k,v in edge_values.items()}))
     hidprobe=tree/'kits/nio/NioHidInput20F66.cpp'
     need(hidprobe.is_file(),'NIO measured20F66 input publisher missing')
     compile_one(hidprobe,out/'NioHidInput20F66.o')
@@ -680,10 +719,11 @@ def main():
     subprocess.run(['xcrun','ar','rcs',str(archive),*map(str,objects)],check=True)
     aes=load('actual_gop_archive_verifier',device/'scripts/build-nio-aes.py')
     aes.verify_archive(archive.read_bytes(),{p.name:p.read_bytes()for p in objects})
-    source_files=[Path(__file__),probe,keyprobe,hidprobe,touchprobe,out/'NioTouchFirmware.h',out/'NioHidDeviceABI20F66.h',out/'NativeKeyStoreEvents.cpp',*[out/name for name in HASHES],out/'OriginalLegacyFramebufferABI.h']
+    source_files=[Path(__file__),probe,keyprobe,hidprobe,touchprobe,out/'NioTouchFirmware.h',out/'NioHidDeviceABI20F66.h',out/'NioTouchEdgeABI20F66.h',out/'NativeKeyStoreEvents.cpp',*[out/name for name in HASHES],out/'OriginalLegacyFramebufferABI.h']
     report={'source':SOURCE,'keyevents_source':KEYEVENTS_SOURCE,'keyevents_mode':'genuine-IOKit-notifications-and-verified-blank-volatile-readonly-state',
             'donor':DONOR,'original_family_text_sha256':FAMILY_SHA,'virtual_entries':SLOTS,
             'instance_bytes':SIZE,'pure_slots':list(PURE),'owned_entries':own,'bindings':{k:hex(v)for k,v in bindings.items()},
+            'Edge20F66':{'driver_slots':219,'event_slots':37,'measured_methods':{k:hex(v)for k,v in edge_values.items()},'physical_only':True,'runtime_verified':False},
             'HID20F66':{'slots':207,'instance':0xd0,'pure_descriptor':180,'report':181,'owned':hid_own,
                         'original_instructions_unchanged':True,'reference_not_archived':True},
             'NIO_sensor_firmware_sha256':hashlib.sha256(firmware_bytes).hexdigest(),

@@ -1102,6 +1102,9 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
         require(b'CONSOLE: abi=' in data and '_native_legacy_prepare_scanout' in symbols,
                 'Actual console status/scanout consumer missing')
         hid_slots = gop.measure_hid(data,np,linked=True)
+        gop.measure_edge(data,np,linked=True)
+        require('_nio_touch_edge_report' in symbols and b'source=real20F66-physical-only' in data and b'touch.edge.status' in data,
+                'Actual20F66 physical edge metadata provider/USB consumer missing')
         for name in ('__ZTV16NioHidInput20F66','_nio_virtual_home_report','_nio_physical_hid_report',
                      '_nio_nvt_copy_touch','_nio_nvt_report','_native_touch_stage'):
             require(name in symbols,'Actual20F66 input/sensor provider missing: '+name)

@@ -2,6 +2,7 @@
 // Original20F66 HID parser, actual NIO sensor snapshots; USB Home is explicit.
 #include "NioHidDeviceABI20F66.h"
 #include "NioTouchSnapshot.h"
+#include "NioTouchEdgeABI20F66.h"
 #include <IOKit/IOCatalogue.h>
 #include <IOKit/IOBufferMemoryDescriptor.h>
 #include <IOKit/IOWorkLoop.h>
@@ -76,6 +77,91 @@ static IOService*registeredDriver(IORegistryEntry*root,unsigned depth){
  it->release();return found;
 }
 }
+namespace nio_edge20 {
+// Actual20F66 original parser/event methods measured before compilation and
+// again in the linked candidate. Only this physical driver's vptr is wrapped.
+static constexpr unsigned slots=219,dispatchSlot=198;
+static uintptr_t copied[slots+2];static IOService *bound;
+static bool active[10],origin[10];static uint64_t reports;
+static volatile int installStatus=-1;
+static volatile uint32_t dispatches,begins,edgeBegins,marked,skipped;
+struct Trace {uint32_t serial,id,phase,before,after;int32_t x,y;};
+static Trace trace[32];static uint32_t traceLock,traceWritten;
+template<typename R,typename... A>static R call(void *o,unsigned i,A... a){
+ return reinterpret_cast<R(*)(void*,A...)>((*reinterpret_cast<uintptr_t**>(o))[i])(o,a...);
+}
+static bool eventABI(OSObject*o){
+ if(!o || !o->metaCast("IOHIDEvent"))return false;
+ const uintptr_t*t=*reinterpret_cast<uintptr_t**>(o);
+ return reinterpret_cast<uintptr_t>(t)==NIO_EDGE_EVENT_TABLE && t[7]==NIO_EDGE_EVENT_META &&
+  t[18]==NIO_EDGE_TYPE && t[23]==NIO_EDGE_INTEGER && t[24]==NIO_EDGE_SET_INTEGER &&
+  t[25]==NIO_EDGE_FIXED && !t[37] && !t[38] && !t[39];
+}
+static void record(unsigned id,unsigned phase,unsigned before,unsigned after,int32_t x,int32_t y){
+ if(__atomic_exchange_n(&traceLock,1u,__ATOMIC_ACQUIRE))return;
+ const uint32_t n=traceWritten+1;trace[traceWritten%32]={n,id,phase,before,after,x,y};traceWritten=n;
+ __atomic_store_n(&traceLock,0u,__ATOMIC_RELEASE);
+}
+static bool mark(OSObject*e){
+ if(!eventABI(e) || call<uint32_t>(e,18)!=11){skipped=skipped+1;return false;}
+ const unsigned id=uint32_t(call<int32_t,uint32_t,IOOptionBits>(e,23,0xb0005,0));
+ if(id>=10){skipped=skipped+1;return false;}
+ const uint32_t before=uint32_t(call<int32_t,uint32_t,IOOptionBits>(e,23,0xb0007,0));
+ const bool touch=call<int32_t,uint32_t,IOOptionBits>(e,23,0xb0009,0)!=0;
+ const int32_t x=call<int32_t,uint32_t,IOOptionBits>(e,25,0xb0000,0);
+ const int32_t y=call<int32_t,uint32_t,IOOptionBits>(e,25,0xb0001,0);
+ unsigned phase=0;
+ if(touch && !active[id]){
+  const unsigned type=uint32_t(call<int32_t,uint32_t,IOOptionBits>(e,23,0xb0006,0));
+  // NIO physical panel67x157mm,3mm band. Origin is latched on the actual
+  // first touch, never inferred when a center-start drag later reaches an edge.
+  origin[id]=type==2 && x>=0 && x<=65536 && y>=0 && y<=65536 &&
+   (x<=3*65536/67 || x>=65536-3*65536/67 || y<=3*65536/157 || y>=65536-3*65536/157);
+  active[id]=true;phase=1;begins=begins+1;if(origin[id])edgeBegins=edgeBegins+1;
+ }else if(!touch && active[id])phase=2;
+ const bool edge=origin[id];const unsigned after=before|(edge?0x800u:0u);
+ if(edge){call<void,uint32_t,int32_t,IOOptionBits>(e,24,0xb0007,int32_t(after),0);marked=marked+1;}
+ if(phase)record(id,phase,before,after,x,y);
+ if(!touch || (before&0x80u)){active[id]=false;origin[id]=false;}
+ return edge;
+}
+static void dispatch(IOService*self,OSObject*e,IOOptionBits options){
+ if(self==bound && eventABI(e) && call<uint32_t>(e,18)==11){
+  dispatches=dispatches+1;
+  OSArray*children=*reinterpret_cast<OSArray**>(reinterpret_cast<uint8_t*>(e)+24);
+  bool edge=false;
+  if(children && OSDynamicCast(OSArray,children) && children->getCount()<=12){
+   for(unsigned i=0;i<children->getCount();++i)edge|=mark(children->getObject(i));
+   if(edge){int32_t mask=call<int32_t,uint32_t,IOOptionBits>(e,23,0xb0007,0);
+    call<void,uint32_t,int32_t,IOOptionBits>(e,24,0xb0007,mask|0x800,0);}
+  }else if(!children)(void)mark(e);else skipped=skipped+1;
+ }
+ // Preserve original parser dispatch, including all vendor/non-touch events.
+ reinterpret_cast<void(*)(IOService*,OSObject*,IOOptionBits)>(NIO_EDGE_DISPATCH)(self,e,options);
+}
+static bool install(IOService*d){
+ if(bound){installStatus=bound==d?0:kIOReturnUnsupported;return bound==d;}
+ if(!d)return false;
+ const uintptr_t*t=*reinterpret_cast<uintptr_t**>(d);
+ if(reinterpret_cast<uintptr_t>(t)!=NIO_EDGE_DRIVER_TABLE || t[7]!=NIO_EDGE_DRIVER_META ||
+  t[dispatchSlot]!=NIO_EDGE_DISPATCH || t[219] || t[220] || t[221]){installStatus=kIOReturnUnsupported;return false;}
+ memcpy(copied,t-2,sizeof(copied));copied[dispatchSlot+2]=reinterpret_cast<uintptr_t>(&dispatch);
+ d->retain();bound=d;__atomic_store_n(reinterpret_cast<uintptr_t**>(d),copied+2,__ATOMIC_RELEASE);
+ installStatus=0;return true;
+}
+static void report(char*out,size_t capacity){
+ if(!out || !capacity)return;
+ Trace rows[32];uint32_t count=0;
+ if(__atomic_exchange_n(&traceLock,1u,__ATOMIC_ACQUIRE)){snprintf(out,capacity,"NIOEDGE20 snapshot-busy\n");return;}
+ memcpy(rows,trace,sizeof(rows));count=traceWritten;__atomic_store_n(&traceLock,0u,__ATOMIC_RELEASE);
+ int n=snprintf(out,capacity,"NIOEDGE20 installed=%u rc=%x original_slots=219 dispatches=%u begins=%u edge_begins=%u marked=%u skipped=%u physical_reports=%llu trace_written=%u band_mm=3 panel_mm=67x157 source=real20F66-physical-only\n",bound?1u:0u,installStatus,dispatches,begins,edgeBegins,marked,skipped,static_cast<unsigned long long>(reports),count);
+ if(n<=0 || size_t(n)>=capacity)return;size_t used=size_t(n);
+ for(unsigned i=count>32?count-32:0;i<count;++i){const Trace&t=rows[i%32];
+  n=snprintf(out+used,capacity-used,"EDGE20 serial=%u id=%u phase=%s x_fixed=%d y_fixed=%d mask_before=%x mask_after=%x\n",t.serial,t.id,t.phase==1?"down":"up",t.x,t.y,t.before,t.after);
+  if(n<=0 || size_t(n)>=capacity-used)return;used+=size_t(n);}
+}
+}
+extern "C" void nio_touch_edge_report(char*out,size_t capacity){nio_edge20::report(out,capacity);}
 class NioHidInput20F66 : public IOHIDDevice {
  OSDeclareDefaultStructors(NioHidInput20F66)
  IOWorkLoop*loop=nullptr;IOTimerEventSource*timer=nullptr;
@@ -94,6 +180,7 @@ class NioHidInput20F66 : public IOHIDDevice {
   OSNumber*page=OSDynamicCast(OSNumber,d->getProperty("PrimaryUsagePage"));
   OSNumber*usage=OSDynamicCast(OSNumber,d->getProperty("PrimaryUsage"));
   physicalQualified=classified && page && usage && page->unsigned32BitValue()==13 && usage->unsigned32BitValue()==4;
+  if(physicalQualified)(void)nio_edge20::install(d);
   d->release();if(!physicalQualified)return;
   NioTouchSnapshot f={};copyStatus=nio_nvt_copy_touch(&f);
   if(copyStatus || !f.sequence || f.sequence==sequence || f.count>10 || !f.max_x || !f.max_y)return;
@@ -110,7 +197,7 @@ class NioHidInput20F66 : public IOHIDDevice {
    if(held[id]){if(previous[id])++nm;else ++nd;}else ++nu;
   }
   if(!used){sequence=f.sequence;return;}
-  bytes[61]=used;reportStatus=send(bytes,sizeof(bytes));++physicalReports;
+  bytes[61]=used;reportStatus=send(bytes,sizeof(bytes));++physicalReports;++nio_edge20::reports;
   if(reportStatus)return; // Failed releases keep the previous state for retry.
   sequence=f.sequence;downs+=nd;moves+=nm;ups+=nu;
   for(unsigned id=1;id<=10;++id){previous[id]=held[id];if(held[id]){px[id]=x[id];py[id]=y[id];}}
