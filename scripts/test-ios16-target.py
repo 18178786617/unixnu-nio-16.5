@@ -1774,6 +1774,8 @@ def main():
         ('R80 volatile Data driver disabled', lambda c, s: s.update(XNU_NATIVE_RAM_BLOCK=False)),
         ('R80 writable RAM mount disabled', lambda c, s: s.update(XNU_OWNER_DATA_MOUNT=False)),
         ('RAM volatile-only policy disabled', lambda c, s: s.update(XNU_NIO_VOLATILE_DATA=False)),
+        ('CPU display archive disabled', lambda c, s: s.update(XNU_NATIVE_LEGACY_DISPLAY=False)),
+        ('unqualified GPU selected before CPU display', lambda c, s: s.update(XNU_NATIVE_ADRENO=True)),
         ('replacement boot manifest enabled', lambda c, s: s.update(XNU_OWNER_BOOT_MANIFEST=True)),
         ('wrong actual SystemOS cache UUID', lambda c, s: s.update(XNU_OWNER_CACHE_VOLUME_UUID='8846FE78-2910-4297-AF97-D59BB6F8FC16')),
         ('unrelated volume override', lambda c, s: s.update(XNU_OWNER_DATA_VOLUME_UUID='0'*36)),

@@ -11,6 +11,9 @@ commit = "e060206f9128b40569edf12b46991828fa4633d3"
 [source."RamBlock"]
 commit = "4be2d7eb05ef5a98126c91e0302c149140c0e3e1"
 
+[source."GopFramebuffer"]
+commit = "19ef3a75ad2c53da85b8d923553d922716fce377"
+
 [source."AvailabilityVersions"]
 commit = "933f9360f1b70dfbda5548386a3d65e0358b4f7d"
 

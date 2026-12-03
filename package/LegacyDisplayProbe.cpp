@@ -20,10 +20,8 @@
 #include <libkern/c++/OSData.h>
 // What the screenshot collector answered when the frame buffer was offered. -1 not tried.
 static int native_screenshot_register_status = -1;
-#include <kern/task.h>
-#include <sys/proc.h>
-// allproc and struct proc's list entry, for the process-table walk in the state dump.
-#include <sys/proc_internal.h>
+// Keep the BSD/Mach task layouts opaque in this board archive.
+extern "C" int proc_selfpid(void);
 #include <pexpert/pexpert.h>
 #include <console/video_console.h>
 #include <mach/kmod.h>
@@ -152,9 +150,6 @@ bool native_legacy_prepare_scanout(void) {
 	native_legacy_prepare_calls = native_legacy_prepare_calls + 1;
 	native_legacy_prepare_reason = 0;
 	native_legacy_prepare_attempts = 0;
-	if (!boot_progress_prepare_scanout) {
-		return true;
-	}
 	if (ml_at_interrupt_context()) {
 		native_legacy_prepare_reason = 1;
 		return false;
@@ -218,7 +213,7 @@ static void recordRejectedSwap(unsigned reason, const void *request, const void 
 	}
 	native_legacy_rej_reason = reason;
 	uint64_t surfaces[4] = {};
-	memcpy(surfaces, bytes + 2624, sizeof(surfaces));
+	memcpy(surfaces, bytes + 0x888, sizeof(surfaces));
 	for (unsigned i = 0; i < 4; ++i) {
 		native_legacy_rej_surfaces[i] = surfaces[i];
 	}
@@ -398,12 +393,12 @@ extern "C" bool native_gop_gpu_offer(IOService *, void *display, IOMemoryDescrip
 extern "C" void native_gop_presenter_set_source(IOService *presenter, IOService *nub);
 
 static IOService *gpuHandoffPresenter;
-static volatile uint32_t native_legacy_gpu_fallbacks;
+static volatile uint32_t native_legacy_gpu_fallbacks = 0;
 static volatile int native_legacy_gpu_last_status;
 
 bool native_legacy_gpu_offer(void *display, IOMemoryDescriptor *memory, uint64_t stride, uint32_t width, uint32_t height,
                              uint32_t format) {
-	if (!gpuHandoffPresenter || !&native_gop_gpu_offer) return false;
+	if (!gpuHandoffPresenter) return false;
 	return native_gop_gpu_offer(gpuHandoffPresenter, display, memory, stride, width, height, format);
 }
 
@@ -418,11 +413,11 @@ __attribute__((noinline)) void native_legacy_retirement_observed(IOService *disp
 	const unsigned char *bytes = reinterpret_cast<const unsigned char *>(display);
 	uint64_t current = 0, pending = 0;
 	uint32_t completed = 0, presented = 0, frames = 0;
-	memcpy(&current, bytes + 5472, 8);
-	memcpy(&pending, bytes + 5480, 8);
-	memcpy(&completed, bytes + 5820, 4);
-	memcpy(&presented, bytes + 5824, 4);
-	memcpy(&frames, bytes + 252, 4);
+	memcpy(&current, bytes + 0x1308, 8);
+	memcpy(&pending, bytes + 0x1310, 8);
+	memcpy(&completed, bytes + 0x1464, 4);
+	memcpy(&presented, bytes + 0x1468, 4);
+	memcpy(&frames, bytes + 0xac, 4);
 	native_legacy_retired_current = current;
 	native_legacy_retired_pending = pending;
 	native_legacy_retired_generation = completed;
@@ -484,7 +479,7 @@ void native_legacy_client_enter(task_t task, uint32_t type) {
 	native_legacy_client_calls = native_legacy_client_calls + 1;
 	native_legacy_client_task = (uintptr_t)task;
 	native_legacy_client_type = type;
-	native_legacy_client_pid = task ? proc_pid((proc_t)get_bsdtask_info(task)) : 0;
+	native_legacy_client_pid = task ? proc_selfpid() : 0;
 	// No band here any more: band 15 now carries the exit hook's abnormal-exit marker, and a
 	// client opening the device is already implied by band 8 (a swap was submitted), which is
 	// the observation that actually matters. The pid is still recorded in
@@ -856,7 +851,8 @@ void native_legacy_count_exec(void) {
 		return;
 	}
 	execCount = execCount + 1u;
-	// Process-count thresholds, one solid band each. A cell bitmap was tried first and abandoned:
+	// Optional diagnostic execution-count thresholds, never a process-table or desktop verdict.
+	// A cell bitmap was tried first and abandoned:
 	// reading 32 cells out of a phone photograph needs the sampling grid to line up, and
 	// compression plus the panel's moire made the reading unreliable. A solid band is a yes or no
 	// that survives any camera, so the count is reported as thresholds instead of a number.
@@ -871,11 +867,8 @@ void native_legacy_count_exec(void) {
 	// Each threshold keeps its own flag: the process count grows over time, so a single latch
 	// would paint the first threshold reached and then freeze the picture at that value.
 	static uint32_t thresholdPainted;
-	uint32_t live = 0;
-	proc_t walk;
-	LIST_FOREACH(walk, &allproc, p_list) {
-		live = live + 1u;
-	}
+	// The real bounded process table is provided separately by kern_exit/bsd_kern.
+	uint32_t live = execCount;
 	if (live >= 1u && !(thresholdPainted & 1u)) {
 		native_legacy_paint_band(10, 0xFF00FFFFu);   // cyan
 		thresholdPainted |= 1u;
@@ -975,6 +968,8 @@ void native_legacy_display_late_probe(void) {
 	// "the kernel stopped earlier", which the panel otherwise cannot tell apart, because both
 	// leave the DarwinBoot frame in place.
 	native_legacy_paint_reached_band();
+#if 0
+	// Historical peripheral bring-up is outside the20F66 CPU display archive.
 	// The HID publisher. It is an IOHIDDevice compiled into this kernel, so IOKit has no
 	// personality for it and nothing would start it: the board starts it explicitly, which the
 	// driver adaption guide names as the second of the two start paths and places in this
@@ -1096,6 +1091,7 @@ void native_legacy_display_late_probe(void) {
 			}
 		}
 	}
+#endif
 	IOService *display = pendingLegacyDisplay;
 	if (!display) {
 		// Either the graphics kext load failed, so bsd_init never called the first entry, or the
@@ -1191,16 +1187,7 @@ void native_legacy_display_late_probe(void) {
 				}
 				if (attached) {
 					native_legacy_stage = 5;
-					// The display bank's stage-1 window, built here and not earlier: porting/ufs.md step 5 and drivers.md
-					// section 2 put storage before display, and the display's own startDirect() checks this window once and
-					// does not retry. Both symbols are weak, so a build without the storage driver or without the direct
-					// path still links and simply skips this.
-					extern uintptr_t native_ufs_smmu_base(void) __attribute__((weak_import));
-					extern int native_ufs_dpu_window_build(uintptr_t) __attribute__((weak_import));
-					if (&native_ufs_smmu_base && &native_ufs_dpu_window_build) {
-						uintptr_t smmu = native_ufs_smmu_base();
-						if (smmu) native_ufs_dpu_window_build(smmu);
-					}
+					//20F66 CPU GOP keeps the firmware scanout; no DPU/SMMU reprogramming.
 					started = display->start(nub);
 					native_legacy_start_result = started;
 				}
@@ -1210,7 +1197,7 @@ void native_legacy_display_late_probe(void) {
 					 * display's node: a presenter attached under the display made SpringBoard find no
 					 * display and crash (sheng recorded that), so the placement is deliberate. */
 					unsigned gpu = 0;
-					if (PE_parse_boot_argn("sheng-fb-gpu", &gpu, sizeof gpu) && gpu == 1 && &native_gop_presenter_create) {
+					if (PE_parse_boot_argn("sheng-fb-gpu", &gpu, sizeof gpu) && gpu == 1) {
 						IOService *handoff = native_gop_presenter_create();
 						IOService *home = IOService::getResourceService();
 						bool attached = false;

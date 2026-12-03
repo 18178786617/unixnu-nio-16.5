@@ -51,6 +51,68 @@ def run(command):
     return result.stdout
 
 
+def attach_owner_boot_manifest(tree, inputs, *, source, kernel_sha256, unique_chip_id):
+    """Hash an explicit local predecessor recipe, never assert an Apple manifest.
+
+    The ADT input is the exact manifest-free handoff; hashing the final tree
+    would be self-referential. Root-container metadata describes expected read-
+    only windows, not a fresh full-window measurement or an authenticated seal.
+    The original Image4 consumer/verifier and its error paths are untouched.
+    """
+    from nio_adt import decode
+    chosen = tree.at('/chosen')
+    keys = ('boot-manifest-hash', 'owner-boot-manifest-domain', 'owner-boot-manifest-algorithm')
+    if any(key in chosen.properties for key in keys):
+        raise ValueError('Do not replace a firmware or pre-existing boot-manifest identity')
+    if (not re.fullmatch(r'[0-9a-f]{40}', source) or
+            not re.fullmatch(r'[0-9a-f]{64}', kernel_sha256) or unique_chip_id <= 0):
+        raise ValueError('Owner predecessor manifest requires an exact source/kernel/device identity')
+    if tree.at('/chosen/asmb').properties != {'lp-smb0': struct.pack('<I', 1),
+                                             'lp-smb1': struct.pack('<I', 1)}:
+        raise ValueError('A local predecessor identity requires the explicit local-owner mode')
+    required = {'SILICIUM_UEFI.fd', 'NIOHELLO.EFI', 'UNIXNU.EFI',
+                'PAYLOAD.TXT', 'EFI/UniXNU/unixnu.toml',
+                'EFI/UniXNU/Payloads/kernel.macho',
+                'EFI/UniXNU/Payloads/kernel.macho.adt.manifest-free',
+                'EFI/UniXNU/Payloads/kernel.macho.trustcache',
+                'EFI/UniXNU/Payloads/scratch-data.img', 'root-container-header.bin'}
+    if set(inputs) != required or any(not isinstance(value, bytes) or not value for value in inputs.values()):
+        raise ValueError('Local predecessor manifest inputs must be complete exact file bytes')
+    adt_key = 'EFI/UniXNU/Payloads/kernel.macho.adt.manifest-free'
+    if inputs[adt_key] != tree.encode():
+        raise ValueError('Owner manifest-free ADT does not match the actual handoff')
+    header = inputs['root-container-header.bin']
+    if (len(header) != 4096 or header[:8] != b'SHNGROOT' or
+            sha(header) != '7b388c281ebaf520c419e0abcf0cb5aab14157fbd68e9a8eaa340f359d766388' or
+            header[4064:] != hashlib.sha256(header[:4064]).digest()):
+        raise ValueError('Owner predecessor manifest root metadata is not the pinned deployed20F66 header')
+    domain = 'NIO.LocalOwner.BootHandoff.v1'
+    record = {'domain': domain, 'schema': 1, 'algorithm': 'sha2-384',
+              'source': source, 'ci_kernel_sha256': kernel_sha256,
+              'unique_chip_id': hex(unique_chip_id), 'system': 'iOS16.5/20F66/arm64/XNU8796.101.5',
+              'security_scope': 'local predecessor recipe identity; NOT an Apple signature, signed LocalPolicy, nonce, fuse or root seal',
+              'adt_scope': 'exact manifest-free ADT, excluding the three subsequently attached identity properties',
+              'root_scope': 'pinned container-header expectations, NOT a live complete-window authorization',
+              'inputs': {name: {'bytes': len(value), 'sha384': hashlib.sha384(value).hexdigest()}
+                         for name, value in sorted(inputs.items())}}
+    canonical = (json.dumps(record, ensure_ascii=True, sort_keys=True, separators=(',', ':')) + '\n').encode('ascii')
+    digest = hashlib.sha384(canonical).digest()
+    if len(digest) != 48 or not any(digest):
+        raise ValueError('Invalid local predecessor manifest digest')
+    chosen.properties.update({'boot-manifest-hash': digest,
+                              'owner-boot-manifest-domain': domain.encode('ascii') + b'\0',
+                              'owner-boot-manifest-algorithm': b'sha2-384\0'})
+    encoded = tree.encode()
+    back = decode(encoded)
+    if back.at('/chosen').properties['boot-manifest-hash'] != digest:
+        raise ValueError('Owner predecessor manifest failed actual ADT byte readback')
+    for key in keys:
+        del back.at('/chosen').properties[key]
+    if back.encode() != inputs[adt_key]:
+        raise ValueError('Owner manifest attachment changed unrelated handoff bytes')
+    return canonical, digest
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--candidate-dir', type=Path, required=True)
@@ -64,6 +126,8 @@ def main():
     parser.add_argument('--allow-no-usb', action='store_true',
                         help='Control image: kernel without the USB port, for A/B only')
     parser.add_argument('--run-number', type=int, default=0, help='CI run number for the record')
+    parser.add_argument('--owner-boot-manifest', action='store_true',
+                        help='Attach a real SHA384 local predecessor recipe identity; never Apple authentication')
     args = parser.parse_args()
     if not args.out.parent.is_dir() or args.out.exists():
         raise ValueError('Use a new output directory below an existing parent')
@@ -241,6 +305,9 @@ def main():
         raise ValueError('21H461 root UUID leaked into ADT root-matching')
     if 'GpuAddon' in back.at('/chosen/memory-map').properties:
         raise ValueError('UFS bring-up must not carry the unqualified GPU addon')
+    if back.at('/chosen/asmb').properties != {'lp-smb0': struct.pack('<I', 1),
+                                              'lp-smb1': struct.pack('<I', 1)}:
+        raise ValueError('Actual RAM handoff lost the explicit local-owner Image4 policy')
     menu = '''version = 1
 [boot]
 timeout = 0
@@ -261,6 +328,34 @@ args = "keepsyms=1 -v vm_compressor=2 kt_fixed_zones=120 native-ufs-root=1 j716f
     for required in ('native-ufs-root=1', 'nio-root-lba=58840832'):
         if required not in cfg['entry'][0]['args']:
             raise ValueError('UFS root argument missing from menu: ' + required)
+    owner_record = None
+    if args.owner_boot_manifest:
+        # Bind the actual already-verified local payload. The known live root
+        # header was read independently; no block-device write occurs here.
+        with (PROJECT / 'out/userdata/userdata-root-20F66-20261130.img').open('rb') as stream:
+            root_header = stream.read(4096)
+        manifest_inputs = {files[key][0]: files[key][1]
+                           for key in ('unixnu.efi', 'niohello.efi', 'payload.txt')}
+        manifest_inputs.update({'SILICIUM_UEFI.fd': fd, 'EFI/UniXNU/unixnu.toml': menu.encode(),
+                                'EFI/UniXNU/Payloads/kernel.macho': kernel,
+                                'EFI/UniXNU/Payloads/kernel.macho.adt.manifest-free': adt,
+                                'EFI/UniXNU/Payloads/kernel.macho.trustcache': trust,
+                                'EFI/UniXNU/Payloads/scratch-data.img': seed,
+                                'root-container-header.bin': root_header})
+        canonical, digest = attach_owner_boot_manifest(tree, manifest_inputs,
+            source=meta['source'], kernel_sha256=sha(original), unique_chip_id=args.unique_chip_id)
+        (dest / 'owner-boot-manifest.json').write_bytes(canonical)
+        (dest / 'kernel.macho.adt.manifest-free').write_bytes(adt)
+        (dest / 'root-container-header.bin').write_bytes(root_header)
+        adt = tree.encode()
+        back = decode(adt)
+        if (back.encode() != adt or back.at('/chosen').properties['boot-manifest-hash'] !=
+                hashlib.sha384((dest / 'owner-boot-manifest.json').read_bytes()).digest()):
+            raise ValueError('Actual packed ADT lost its real local predecessor manifest hash')
+        owner_record = {'domain': 'NIO.LocalOwner.BootHandoff.v1',
+                        'algorithm': 'sha2-384', 'digest': digest.hex(),
+                        'manifest_file': 'owner-boot-manifest.json',
+                        'apple_authenticated': False, 'runtime_verified': False}
     (dest / 'kernel.macho.adt').write_bytes(adt)
     (dest / 'unixnu.toml').write_text(menu)
     selected = [(files[key][0], files[key][1]) for key in ('unixnu.efi', 'niohello.efi', 'payload.txt')]
@@ -305,7 +400,7 @@ args = "keepsyms=1 -v vm_compressor=2 kt_fixed_zones=120 native-ufs-root=1 j716f
               'root_match_volume_uuid': OS_UUID, 'systemos_volume_uuid': SYSTEMOS_UUID,
               'ufs_root_bringup_image': True, 'runtime_ufs_verified': False,
               'runtime_usb_verified': False, 'phone_changed': False, 'partition_write': False,
-              'usb_startup_control': startup_control,
+              'usb_startup_control': startup_control, 'owner_boot_manifest': owner_record,
               'created': datetime.now().astimezone().isoformat()}
     (dest / 'ram-identity.json').write_text(json.dumps(report, indent=2) + '\n')
     if sha((PROJECT / 'out/Mu-nio-0-raw.img').read_bytes()) != BASELINE_SHA:

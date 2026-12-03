@@ -45,7 +45,7 @@ def inspect_config(config, switches):
     require(config['kernel']['prelink']['tool'] == 'scripts/emit-prelink-nio.py', 'Wrong prelink entry')
     require(config['kernel']['prelink']['kernel'].endswith('.unstripped'), '8796 has no .unstripped.noctf output')
     require(config['kernel']['patch_series'] == ['device:patches/xnu-8796/series'], 'Darwin23 patch leakage')
-    require(set(config['components']['include']) == {'ArmDTPlatform', 'ArmCpu', 'SoftwareAES', 'RamBlock', 'XnuPrelink'},
+    require(set(config['components']['include']) == {'ArmDTPlatform', 'ArmCpu', 'SoftwareAES', 'RamBlock', 'GopFramebuffer', 'XnuPrelink'},
             'Unqualified original-driver wrapper selected in source stage')
     # The USB CDC diagnostic console is a user-authorized bring-up transport:
     # j716f-usb=1 hands live kernel logs to a CDC-ACM port so boots are read
@@ -55,7 +55,7 @@ def inspect_config(config, switches):
     # by CONFIG_XNU_EXTRA_LD_ARCHIVES. They add no storage/display/HID ABI.
     require(config['kernel']['archives'] == ['build-corecrypto-14.py', 'build-corecrypto-14.py --namespace',
             'component:ArmDTPlatform', 'component:ArmCpu', 'component:SoftwareAES', 'build-libpthread-kernel.py',
-            'build-nio-ufs.py', 'component:RamBlock', 'build-link-stubs.py', 'build-usb-debug.py'], 'Unexpected archive plan')
+            'build-nio-ufs.py', 'component:RamBlock', 'build-nio-gop.py', 'build-link-stubs.py', 'build-usb-debug.py'], 'Unexpected archive plan')
     require(bool(os.environ.get('NIO_RAM_SOURCE')) and switches.get('XNU_NATIVE_RAM_BLOCK') is True,
             'RAM source/driver must be explicit')
     require('component:RamBlock' in config['kernel']['archives'], 'RAM archive must have an actual build step')
@@ -82,7 +82,11 @@ def inspect_config(config, switches):
     lock = tomllib.loads((DEVICE / 'unixnu.lock').read_text())
     require(lock['source']['SoftwareAES']['commit'] == 'e060206f9128b40569edf12b46991828fa4633d3',
             'SoftwareAES source must be pinned to the audited implementation')
-    for name in ('NATIVE_IOSTORAGE', 'NATIVE_LEGACY_DISPLAY', 'NATIVE_MOBILE_DISPLAY',
+    require(switches.get('XNU_NATIVE_LEGACY_DISPLAY') is True and bool(os.environ.get('NIO_GOP_SOURCE')),
+            'R86 main-CADisplay failure requires the explicit measured20F66 CPU GOP archive')
+    require(lock['source']['GopFramebuffer']['commit'] == '19ef3a75ad2c53da85b8d923553d922716fce377',
+            'GOP source not fixed')
+    for name in ('NATIVE_IOSTORAGE', 'NATIVE_MOBILE_DISPLAY',
                  'NATIVE_ADRENO', 'NATIVE_VIRTIO_BLOCK',
                  'OWNER_BOOT_MANIFEST', 'OWNER_CACHE_STARTUP',
                  'OWNER_CACHE_CARRIER', 'OWNER_CRYPTEX_FILES'):
@@ -189,6 +193,9 @@ def load_shared(framework, soc=None, source=None):
     ram = os.environ.get('NIO_RAM_SOURCE')
     if ram:
         args += ['--local-module', 'driver:RamBlock=' + ram]
+    gop = os.environ.get('NIO_GOP_SOURCE')
+    if gop:
+        args += ['--local-module', 'driver:GopFramebuffer=' + gop]
     ctx = Context(parser().parse_args(args))
     modules = feeds.resolve(ctx)
     ram_module = modules.get(('driver','RamBlock'))
@@ -197,6 +204,12 @@ def load_shared(framework, soc=None, source=None):
     ram_spec=importlib.util.spec_from_file_location('ram_source_contract',DEVICE/'scripts/build-nio-ram-block.py')
     ram_builder=importlib.util.module_from_spec(ram_spec);ram_spec.loader.exec_module(ram_builder)
     ram_builder.read_source(Path(ram_module.path))
+    gop_module = modules.get(('driver','GopFramebuffer'))
+    require(gop_module is not None and gop_module.path is not None and gop and
+            Path(gop_module.path).resolve()==Path(gop).resolve(), 'Actual resolved GOP source mismatch')
+    spec=importlib.util.spec_from_file_location('resolved_gop_source',DEVICE/'scripts/build-nio-gop.py')
+    gop_builder=importlib.util.module_from_spec(spec);spec.loader.exec_module(gop_builder)
+    gop_builder.read_source(Path(gop_module.path))
     aes_source = inspect_aes_source(modules.get(('driver', 'SoftwareAES')), aes)
     ctx.component_specs = components.selected(ctx, modules)
     switches = {}
@@ -220,6 +233,7 @@ def load_shared(framework, soc=None, source=None):
         require(lock.get(name) == XNU, 'Stale committed source lock: ' + name)
     selected_source = source or getattr(modules.get(('refer', 'xnu')), 'path', None)
     report = {'profile': PROFILE, 'architecture': 'arm64', 'build_environment': env,
+              'resolved_gop_source': {'path':str(Path(gop_module.path).resolve()),'revision':gop_builder.SOURCE,'fixed_git_blobs':len(gop_builder.HASHES)},
               'resolved_ram_source': {'path':str(Path(ram_module.path).resolve()),'revision':ram_builder.SOURCE,'fixed_git_blobs':len(ram_builder.HASHES)},
               'resolved_aes_source': aes_source, 'patch_count': len(order), 'patches': [{'name': p.name, 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()} for p in order],
               'archives': [entry if kind == 'script' else entry['id'] for kind, entry in kernel.archive_plan(ctx)],
@@ -994,13 +1008,42 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             require(name in symbols, 'USB candidate missing linked symbol: ' + name)
         for marker in (b'NIOUSB InitIOKit hook', b'NIOUSB probe enable=', b'j716f-usb', b'J716FDBG01'):
             require(marker in data, 'USB candidate missing code/descriptor: ' + marker.decode())
-    matching_report, storage_report, trust_report, security_report, vm_report, pan_report, aes_report, sandbox_report = (None,) * 8
+    matching_report, storage_report, trust_report, security_report, vm_report, pan_report, aes_report, sandbox_report, gop_report = (None,) * 9
     if require_ufs:
         aes_report = inspect_aes_provider(data, image, np)
         pan_report = inspect_native_pan_scopes(data, image, np)
         vm_report = inspect_native_vm_geometry(data, image, np)
         security_report = inspect_security_registration(data, image, np)
         sandbox_report = inspect_sandbox_provider(data, image, np)
+        gop_spec=importlib.util.spec_from_file_location('linked_gop_contract',DEVICE/'scripts/build-nio-gop.py')
+        gop=importlib.util.module_from_spec(gop_spec);gop_spec.loader.exec_module(gop)
+        _, display_slots=gop.measure(data,np,linked=True)
+        for name in ('_native_legacy_display_probe','_native_legacy_display_late_probe',
+                     '_native_legacy_display_allocate','__ZTV19NativeLegacyDisplay',
+                     '_native_legacy_gop_mapping_observed','_native_legacy_registration_observed',
+                     '_native_legacy_transfer_observed','_native_legacy_retirement_observed'):
+            require(name in symbols,'Actual CPU GOP display missing: '+name)
+        owned_at=np.backed_offset(image['segments'],symbols['__ZTV19NativeLegacyDisplay']+16,338*8,len(data))
+        owned_slots=struct.unpack_from('<338Q',data,owned_at)
+        text=next(s for s in image['segments']if s['name']=='__TEXT_EXEC')
+        for i in gop.PURE:
+            require(text['va']<=owned_slots[i]<text['va']+text['filesize'], 'GOP pure backend slot unresolved: '+str(i))
+        gop_report={'mode':'measured20F66CPU-GOP','virtual_entries':338,'instance_bytes':0x1660,
+                    'original_family_instructions_unchanged':True,'original_IOSurface_instructions_unchanged':True,
+                    'actual_boot_call_sites':{},'runtime_verified':False}
+        for name in ('_native_legacy_display_probe','_native_legacy_display_late_probe'):
+            target=symbols[name];sites=[]
+            for section in (v for seg in image['segments']for v in seg['sections']if v['name']=='__text'and seg['name']=='__TEXT_EXEC'):
+                code_at=np.backed_offset(image['segments'],section['va'],section['size'],len(data))
+                code=data[code_at:code_at+section['size']]
+                for offset in range(0,len(code)-3,4):
+                    word=struct.unpack_from('<I',code,offset)[0]
+                    if word&0xfc000000!=0x94000000:continue
+                    imm=word&0x3ffffff
+                    if imm&(1<<25):imm-=1<<26
+                    if section['va']+offset+4*imm==target:sites.append(hex(section['va']+offset))
+            require(sites,'CPU GOP boot hook has no actual source call: '+name)
+            gop_report['actual_boot_call_sites'][name]=sites
         trust_report = inspect_trust_cache_startup(data, image, np)
         matching_report = inspect_ufs_matching(data, image, symbols, np)
         pin = json.loads((DEVICE / 'scripts/prelink-storage-bindings-20F66.json').read_text())
@@ -1029,7 +1072,8 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             'sparse_prelink_marker': 1, 'usb_linkage_checked': require_usb,
             'ufs_linkage_checked': require_ufs, 'ufs_matching': matching_report,
             'storage_class_identity': storage_report, 'trust_cache_startup': trust_report,
-            'security_registration': security_report, 'sandbox_provider': sandbox_report, 'native_vm_geometry': vm_report,
+            'security_registration': security_report, 'sandbox_provider': sandbox_report, 'CPU_GOP_display': gop_report,
+            'native_vm_geometry': vm_report,
             'native_pan_scopes': pan_report, 'aes_provider': aes_report,
             'process_snapshot_provider': process_report, 'execution_snapshot_provider': execution_report,
             'sysctl_snapshot_provider': sysctl_report, 'abort_snapshot_provider': abort_report,

@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+"""Build fixed GopFramebuffer on the measured20F66 Legacy ABI, CPU GOP only.
+
+The original family remains prelinked byte-for-byte. Reference declarations
+supply compiler slot names only and never enter the archive. No old display,
+IOSurface, DPU or GPU absolute binding is accepted.
+"""
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+
+SOURCE = '19ef3a75ad2c53da85b8d923553d922716fce377'
+HASHES = {
+    'NativeLegacyDisplay.cpp': '32fbd18a0cfa8c33543921e6d2ab88525ec0df02b524ec0b665f01a58dbc38a8',
+    'NativeGOPPresenter.cpp': '3965dc10ea6011742b6414d0f200dbf21d090fc70de6293fffa65148f93c16a2',
+    'NativeGOPWire.h': 'b9507abef1a2ae9fb086bcc6d571e52fba9a26df94869a56209a38d45af4aa52',
+    'NativeLegacyRequest.h': '81e89e1f40f2f1d0919567f53bc0564c650488843082693d00b9ea256cafae21',
+    'NativeHalfCodes.h': '2de0ed204623939c23a154f94818251a5af6fa36f51200f4c60e45f4bbb91eb3',
+}
+DONOR = 'e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5'
+FAMILY_TEXT = 0xfffffff005bf5000
+FAMILY_BYTES = 214340
+FAMILY_SHA = '1e062d52271553ce807aa4c7dacdd27d645d8e13eb0bd8bad19538078f367e6d'
+TABLE = 0xfffffff006def250
+META = 0xfffffff007a40540
+CTOR = 0xfffffff005c0dbbc
+DTOR = 0xfffffff005c0dc08
+SHIFT = -0x1000000
+SLOTS = 338
+SIZE = 0x1660
+PURE = (211, 212, 242, 243, 292, 293, 321, 322, 329)
+METHODS = {
+    184: ('bool isMainDisplay()', 'return false;'),
+    188: ('IOReturn getDotPitch(uint32_t *)', 'return kIOReturnUnsupported;'),
+    212: ('IOReturn supportedFrameInfo(uint32_t,uint32_t *,char *,uint32_t *)', None),
+    246: ('void getDisplayDimensions(uint32_t *,uint32_t *)', ''),
+    274: ('bool startHardware()', 'return false;'),
+    276: ('void kickSwapQueue()', ''),
+    281: ('void completeCurrentSwap()', ''),
+    282: ('bool validateSwap(const OriginalLegacySwapRequest *)', 'return false;'),
+    287: ('bool getRefreshAttributes(uint64_t *,bool)', 'return false;'),
+    321: ('IOReturn collectCompletionReports(uint32_t,void *,uint32_t *,uint32_t)', None),
+    336: ('int applyStateRequest(OriginalLegacyStateRequest *,bool)', 'return 0;'),
+}
+ANCESTORS = {
+    14: ('void free()', ''),
+    21: ('bool init(OSDictionary *properties=nullptr)', 'return false;'),
+    44: ('IOReturn setProperties(OSObject *)', 'return kIOReturnUnsupported;'),
+    79: ('void systemWillShutdown(IOOptionBits)', ''),
+    85: ('IOService *probe(IOService *,SInt32 *)', 'return nullptr;'),
+    86: ('bool start(IOService *)', 'return false;'),
+    87: ('void stop(IOService *)', ''),
+    111: ('IOWorkLoop *getWorkLoop() const', 'return nullptr;'),
+    141: ('IOReturn newUserClient(task_t,void *,UInt32,IOUserClient **)', 'return kIOReturnUnsupported;'),
+    155: ('IOReturn setPowerState(unsigned long,IOService *)', 'return kIOReturnUnsupported;'),
+}
+SURFACE = {
+    'descriptor': (0xfffffff005a50714, 0x38, True),
+    'width': (0xfffffff005a507ec, 0x90, False),
+    'height': (0xfffffff005a507f4, 0x94, False),
+    'stride': (0xfffffff005a50804, 0x98, False),
+    'allocation': (0xfffffff005a5082c, 0xac, False),
+    'format': (0xfffffff005a507bc, 0xa4, False),
+    'planes': (0xfffffff005a50824, 0xb0, False),
+}
+
+
+def need(value, why):
+    if not value:
+        raise ValueError('20F66 GOP refused: ' + why)
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def read_source(path):
+    path = Path(path).resolve()
+    need(subprocess.check_output(['git', '-C', str(path), 'rev-parse', 'HEAD'], text=True).strip() == SOURCE,
+         'wrong GopFramebuffer revision')
+    need(not subprocess.check_output(['git', '-C', str(path), 'status', '--porcelain', '--', '.'], text=True),
+         'fixed source checkout is dirty')
+    result = {}
+    for name, digest in HASHES.items():
+        blob = subprocess.check_output(['git', '-C', str(path), 'show', SOURCE + ':' + name])
+        need(hashlib.sha256(blob).hexdigest() == digest and
+             (path / name).read_bytes().replace(b'\r\n', b'\n') == blob, 'fixed source bytes changed: ' + name)
+        result[name] = blob.decode()
+    return result
+
+
+def once(text, old, new):
+    need(text.count(old) == 1, 'adapter anchor count: ' + old[:70])
+    return text.replace(old, new, 1)
+
+
+def between(text, begin, end, replacement):
+    need(text.count(begin) == text.count(end) == 1 and text.index(begin) < text.index(end),
+         'adapter range: ' + begin[:60])
+    return text[:text.index(begin)] + replacement + text[text.index(end):]
+
+
+def adapt(text):
+    # SM8550 registers and GPU fence policy are not a valid NIO CPU backend.
+    text = between(text, '// Direct scanout (sheng-dpu-scanout=2):', '// The swap lifecycle:', '')
+    text = between(text, '    // Direct scanout state, used on the work loop only.',
+                   '    bool vsyncWanted() const {', '')
+    text = once(text, 'static NativeLegacyDisplay *gDirectDisplay=nullptr;\n', '')
+    text = once(text, 'extern "C" void native_legacy_direct_snapshot(void);\n', '')
+    text = once(text, 'extern "C" {volatile uint32_t native_legacy_surfaces[14];}',
+                'extern "C" {volatile uint32_t native_legacy_surfaces[14]={};}')
+    text = once(text, 'volatile uint32_t native_legacy_ring_count;volatile uint64_t native_legacy_snap[64][2];volatile uint32_t native_legacy_snap_count;volatile uint32_t native_legacy_swapstat[16];',
+                'volatile uint32_t native_legacy_ring_count=0;volatile uint64_t native_legacy_snap[64][2]={};volatile uint32_t native_legacy_snap_count=0;volatile uint32_t native_legacy_swapstat[16]={};')
+    text = once(text, 'extern "C" {volatile uint64_t native_legacy_early_retires,native_legacy_early_failures;}',
+                'extern "C" {volatile uint64_t native_legacy_early_retires=0,native_legacy_early_failures=0;}')
+    text = once(text, 'extern "C" {volatile uint64_t native_legacy_swap_timeouts;}',
+                'extern "C" {volatile uint64_t native_legacy_swap_timeouts=0;}')
+    text = once(text, 'extern "C" void native_legacy_direct_snapshot(void) {if(gDirectDisplay)gDirectDisplay->snapshot();}\n', '')
+    text = once(text, 'extern "C" uint32_t native_ufs_dpu_map(unsigned slot,const uint64_t *pages,unsigned count) __attribute__((weak_import));\n', '')
+    text = once(text, 'extern "C" volatile uint32_t native_ufs_dpu_state __attribute__((weak_import));\n', '')
+    text = once(text, 'uint32_t submitted=0,retired=0;uint32_t outstanding=0;\n        if(&native_adreno_fences && native_adreno_fences(&submitted,&retired)){const int32_t d=int32_t(submitted-retired);outstanding=d>0?(d>255?255:uint32_t(d)):0;}',
+                'uint32_t outstanding=0; // CPU path: no GPU work or fence is announced.')
+    text = once(text, '        startVsync();startDirect();return true;', '        startVsync();return true;')
+    text = between(text, '        directToBoot();latchRequest=nullptr;pendingSlot=-1;',
+                   '        if(logicalPM){PMstop();logicalPM=false;}', '')
+    text = between(text, '        if(directOn && !half && !gpuBypass && latchRequest)',
+                   '        stat(7);note(7,-1,request);', '')
+    text = text.replace('            directToBoot();\n', '')
+    text = once(text, '        if(primary && hz>60 && hz<=240)native_legacy_set_refresh_properties(this);',
+                '        if(hz>60)native_legacy_backend_guard(287,this,__builtin_return_address(0));')
+    # Keep the actual original60Hz refresh query; no high-refresh policy is invented.
+    text = between(text, '    bool getRefreshAttributes(uint64_t *words,bool fixed) override {',
+                   '    // A swap the client submitted while the previous one was still on its way',
+                   '    bool getRefreshAttributes(uint64_t *words,bool fixed) override {\n'
+                   '        return IOMobileFramebufferLegacy::getRefreshAttributes(words,fixed);\n    }\n')
+    text = once(text, 'extern "C" bool native_legacy_set_refresh_properties(void *display);\n', '')
+    # The kernel console masks DarwinBoot physical marker bits before mapping.
+    need(text.count('video.v_baseAddr!=bootMapping->getPhysicalAddress()') == 1, 'CPU GOP marker comparison')
+    text = text.replace('video.v_baseAddr!=bootMapping->getPhysicalAddress()', '(video.v_baseAddr&~3ULL)!=bootMapping->getPhysicalAddress()')
+    text = once(text, 'blank.v_baseAddr!=bootMapping->getPhysicalAddress()', '(blank.v_baseAddr&~3ULL)!=bootMapping->getPhysicalAddress()')
+    text = once(text, 'mapping->getPhysicalAddress()==video.v_baseAddr', 'mapping->getPhysicalAddress()==(video.v_baseAddr&~3ULL)')
+    for forbidden in ('0xae01000', 'kVig[', 'startDirect(', 'native_ufs_dpu_', 'directToBoot(', 'gpuWrote('):
+        need(forbidden not in text, 'foreign direct/GPU controller execution remains: ' + forbidden)
+    need('IOMobileFramebufferLegacy::start(provider)' in text and
+         'IOMobileFramebufferLegacy::completeCurrentSwap();' in text and
+         'native_legacy_copy_pixels(' in text, 'original lifecycle/CPU copy absent')
+    return text
+
+
+def abi_header():
+    lines = ['// Generated only from measured20F66 Legacy contracts.', '#pragma once',
+             '#include <IOKit/IOService.h>', '#include <libkern/libkern.h>',
+             'struct OriginalLegacySwapRequest;',
+             'struct OriginalLegacyStateRequest {uint32_t skipRequested,requested,skipPowered,powered;uint8_t changed;uint8_t pad[11];};',
+             'static_assert(sizeof(OriginalLegacyStateRequest)==28);',
+             'static constexpr unsigned kLegacyVsyncClients=0x1380;',
+             'static constexpr unsigned kRequestRect0=17,kRequestRect1=81,kRequestMasks=0x318,kRequestOptions=0x324,kRequestDims=0x330,kRequestSurfaces=0x888;',
+             '#define NATIVE_LEGACY_LEAVES(LEAF) ' + ' '.join('LEAF(%d)' % i for i in PURE if i not in (212, 321)),
+             'class IOMobileFramebufferLegacy : public IOService {',
+             ' OSDeclareAbstractStructors(IOMobileFramebufferLegacy)',
+             ' unsigned char originalPrivate[0x1660-sizeof(IOService)];', 'public:',
+             ''' void installBootDimensions(uint32_t width,uint32_t height) {
+  memcpy(reinterpret_cast<unsigned char *>(this)+0x1458,&width,4);
+  memcpy(reinterpret_cast<unsigned char *>(this)+0x145c,&height,4);
+ }
+ const OriginalLegacySwapRequest *pendingSwapRequest() const {
+  const OriginalLegacySwapRequest *r=nullptr;
+  memcpy(&r,reinterpret_cast<const unsigned char *>(this)+0x1310,8);return r;
+ }
+ bool activateOnlyPendingSwap(const OriginalLegacySwapRequest *request) {
+  auto self=reinterpret_cast<unsigned char *>(this);
+  auto bytes=reinterpret_cast<const unsigned char *>(request);
+  const void *current=nullptr,*head=nullptr,*tail=nullptr,*next=nullptr,*previous=nullptr;
+  memcpy(&current,self+0x1308,8);memcpy(&head,self+0x1310,8);memcpy(&tail,self+0x1318,8);
+  if(!request || current || head!=request)return false;
+  memcpy(&next,bytes+0x968,8);memcpy(&previous,bytes+0x970,8);
+  if(previous!=self+0x1310 || (!next && tail!=bytes+0x968))return false;
+  if(next) {const void *link=self+0x1310;memcpy(const_cast<unsigned char *>(reinterpret_cast<const unsigned char *>(next))+0x970,&link,8);}
+  memcpy(self+0x1308,&request,8);
+  if(next)memcpy(self+0x1310,&next,8);
+  else {const void *empty=nullptr,*emptyTail=self+0x1310;memcpy(self+0x1310,&empty,8);memcpy(self+0x1318,&emptyTail,8);}
+  return true;
+ }''']
+    for signature, _ in ANCESTORS.values():
+        lines.append(' ' + signature + ' override;')
+    for slot in range(168, SLOTS):
+        if slot in METHODS:
+            signature, body = METHODS[slot]
+            lines.append(' virtual ' + signature + ('=0;' if body is None else ';'))
+        elif slot in PURE:
+            lines.append(' virtual __attribute__((noreturn)) void opaque%d()=0;' % slot)
+        else:
+            lines.append(' virtual void opaque%d();' % slot)
+    lines += ['};', 'static_assert(sizeof(IOService)==136 && sizeof(IOMobileFramebufferLegacy)==0x1660);']
+    return '\n'.join(lines) + '\n'
+
+
+def reference_source():
+    lines = ['#include "OriginalLegacyFramebufferABI.h"',
+             'OSDefineMetaClassAndAbstractStructors(IOMobileFramebufferLegacy,IOService)']
+    for signature, body in ANCESTORS.values():
+        lines.append('')
+        before, after = signature.split('(', 1)
+        result, name = before.rsplit(' ', 1)
+        if name.startswith('*'):
+            result += ' *';name = name[1:]
+        lines[-1] = result + ' IOMobileFramebufferLegacy::' + name + '(' + after.replace('=nullptr', '') + ' {' + body + '}'
+    for slot in range(168, SLOTS):
+        if slot in PURE:
+            continue
+        if slot in METHODS:
+            signature, body = METHODS[slot]
+            before, after = signature.split('(', 1)
+            result, name = before.rsplit(' ', 1)
+            lines.append(result + ' IOMobileFramebufferLegacy::' + name + '(' + after + ' {' + body + '}')
+        else:
+            lines.append('void IOMobileFramebufferLegacy::opaque%d() {}' % slot)
+    return '\n'.join(lines) + '\n'
+
+
+def measure(data, np, *, linked=False):
+    image = np.macho(data)
+    need(linked or hashlib.sha256(data).hexdigest() == DONOR, 'wrong donor SHA')
+    delta = SHIFT if linked else 0
+    def read(address, size):
+        at = np.backed_offset(image['segments'], address + delta, size, len(data))
+        return data[at:at + size]
+    need(hashlib.sha256(read(FAMILY_TEXT, FAMILY_BYTES)).hexdigest() == FAMILY_SHA,
+         'complete original display family code changed')
+    need(hashlib.sha256(read(0xfffffff005a46000,145572)).hexdigest() ==
+         '71ecf18beae1d2382a45560363769478e8480d0a4f125a33755833faa314db4f',
+         'complete original IOSurface code changed')
+    need(read(TABLE, 16) == bytes(16) and read(TABLE + 16 + SLOTS * 8, 24) == bytes(24), '338slot boundary')
+    need(struct.unpack('<Q', read(TABLE - 16, 8))[0] == META + delta, 'Legacy class metaclass pointer')
+    need(read(0xfffffff004f6cd8a, 26) == b'IOMobileFramebufferLegacy\0', 'Legacy class name')
+    need(struct.unpack('<I', read(0xfffffff005c0dca4, 4))[0] == 0x5282cc03, 'Legacy instance size is not1660')
+    slots = list(struct.unpack('<338Q', read(TABLE + 16, SLOTS * 8)))
+    exports = np.exports(data, image)
+    need([i for i, address in enumerate(slots) if '___cxa_pure_virtual' in exports.get(address, ())] == list(PURE),
+         'nine actual pure backend slots differ')
+    need(slots[0] == 0xfffffff005c0dc34 + delta and slots[1] == 0xfffffff005c0dc48 + delta,
+         'original abstract destructor identity')
+    expected = {14:0xfffffff005c0e614,21:0xfffffff005c0e404,44:0xfffffff005c19abc,79:0xfffffff005c128a8,
+                85:0xfffffff005c0e644,86:0xfffffff005c0e8cc,87:0xfffffff005c0fff4,111:0xfffffff005c142bc,
+                141:0xfffffff005c10840,155:0xfffffff005c1e390,184:0xfffffff005c14264,188:0xfffffff005c1f128,
+                246:0xfffffff005c267ac,274:0xfffffff005c19e44,276:0xfffffff005c1b2b8,
+                281:0xfffffff005c1cce4,282:0xfffffff005c1cd10,287:0xfffffff005c254b4,336:0xfffffff005c1e1d8}
+    need(all(slots[i] == address + delta for i, address in expected.items()), 'known method dispatch changed')
+    # Real geometry getter, original startup backend call and queue contract.
+    for address, words in (
+        (0xfffffff005c267dc, (0xb9545908,)),
+        (0xfffffff005c26804, (0xb9545d08,)),
+        (0xfffffff005c0f5d8, (0xf9444908, 0xd63f0100)),
+        (0xfffffff005c23b50, (0xf944b508,)),
+        (0xfffffff005c23bd8, (0xf944b908,)),
+        (0xfffffff005c16cd4, (0xb9033148,)),
+        (0xfffffff005c16ce0, (0xb9033548,)),
+    ):
+        need(read(address, len(words)*4) == struct.pack('<' + 'I'*len(words), *words), 'original geometry/queue instruction mismatch at%#x' % address)
+    for name, (address, offset, wide) in SURFACE.items():
+        word = (0xf9400000 if wide else 0xb9400000) | ((offset // (8 if wide else 4)) << 10)
+        need(read(address, 8) == struct.pack('<2I', word, 0xd65f03c0), 'actual IOSurface getter differs: ' + name)
+    need(read(0xfffffff005c1d838, 12) == bytes.fromhex('ff0302d1fd7b07a9fdc30191'), 'original vsync sender start')
+    return image, slots
+
+
+def globalize(path, symbol, np):
+    data = bytearray(path.read_bytes());image = np.macho(data)
+    at = next(at for cmd, at, _ in image['commands'] if cmd == 2)
+    symoff, count, stroff, size = struct.unpack_from('<4I', data, at+8)
+    hits = []
+    for i in range(count):
+        entry = symoff+i*16;key, kind = struct.unpack_from('<IB', data, entry)
+        end = data.find(b'\0', stroff+key, stroff+size)
+        if data[stroff+key:end].decode() == symbol:
+            need(kind & 0x0e == 0x0e, 'initializer not actual section code');hits.append(entry)
+    need(len(hits)==1, 'missing/ambiguous owned initializer: ' + symbol)
+    data[hits[0]+4] |= 1;path.write_bytes(data)
+
+
+def main():
+    tree = Path(__file__).resolve().parents[1]
+    device = Path(os.environ['UNIXNU_DEVICE']).resolve()
+    source = (tree / 'drivers/GopFramebuffer').resolve()
+    need(source == Path(os.environ['NIO_GOP_SOURCE']).resolve(), 'actualGOPsource differs from verified checkout')
+    inputs = read_source(source)
+    sys.path.insert(0, str(tree / 'kits/XnuPrelink'))
+    import native_prelink as np
+    from kernel_target import TRIPLE, check_object
+    donor = (Path(os.environ['UNIXNU_OUT']) / 'ipsw/20F66/kernelcache.decompressed').read_bytes()
+    image, slots = measure(donor, np)
+    out = tree / 'build/native-legacy-display';out.mkdir(parents=True, exist_ok=True)
+    for name, text in inputs.items():
+        if name == 'NativeLegacyDisplay.cpp':text = adapt(text)
+        if name == 'NativeGOPPresenter.cpp':
+            text = once(text, 'mapping->getPhysicalAddress()!=video.v_baseAddr', 'mapping->getPhysicalAddress()!=(video.v_baseAddr&~3ULL)')
+        (out / name).write_text(text, encoding='utf-8', newline='\n')
+    (out / 'OriginalLegacyFramebufferABI.h').write_text(abi_header(), encoding='utf-8', newline='\n')
+    reference = out / 'Legacy.reference.cpp';reference.write_text(reference_source(), encoding='utf-8', newline='\n')
+    record = json.loads((tree / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json').read_text().strip().rstrip(','))
+    ufs = load('actual_gop_compile_helpers', device / 'scripts/build-nio-ufs.py')
+    sdk = subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-path'],text=True).strip()
+    warnings = ufs.probe_warning_flags([record['arguments'][0],'-isysroot',sdk],TRIPLE,
+        ['-Wno-unused-parameter','-Wno-deprecated-declarations','-Wno-c99-designator','-Wno-reorder-init-list',
+         '-Wno-unnecessary-virtual-specifier','-Wno-deprecated-enum-enum-conversion'],out)
+    def compile_one(src, obj):
+        command=[];i=0
+        while i<len(record['arguments']):
+            value=record['arguments'][i]
+            if value==record['file']:command.append(str(src))
+            elif value=='-o':command += ['-o',str(obj)];i+=1
+            elif value in ('-MF','-MT','-MQ','-MJ'):i+=1
+            elif value=='-Xclang'and record['arguments'][i+1].startswith('-W'):i+=1
+            elif value not in ('-MD','-MMD','-MP')and not value.startswith('-W'):command.append(value)
+            i+=1
+        command += ['-I',str(out),'-I',str(tree/'.cache/xnu-work/osfmk'),'-Wall','-Wextra','-Werror',
+                    *warnings['supported'],'-mgeneral-regs-only']
+        result=subprocess.run(command,cwd=record['directory'],capture_output=True,text=True)
+        (out/(src.stem+'.compile.log')).write_text(result.stdout+result.stderr)
+        need(result.returncode==0,(result.stdout+result.stderr)[-7000:]);check_object(obj.read_bytes(),src.name)
+    compile_one(reference,out/'Legacy.reference.o')
+    compile_one(out/'NativeLegacyDisplay.cpp',out/'NativeLegacyDisplay.o')
+    compile_one(out/'NativeGOPPresenter.cpp',out/'NativeGOPPresenter.o')
+    probe = tree/'kits/nio/LegacyDisplayProbe.cpp'
+    need(probe.is_file(), 'resolved board display source missing')
+    compile_one(probe,out/'LegacyDisplayProbe.o')
+    ufs.VTABLE='__ZTV25IOMobileFramebufferLegacy';ufs.SLOTS=SLOTS
+    names=ufs.vtable_names(out/'Legacy.reference.o')
+    original_exports=np.exports(donor,image)
+    bindings={'__ZN25IOMobileFramebufferLegacy10gMetaClassE':META+SHIFT,
+              '__ZN25IOMobileFramebufferLegacy9metaClassE':TABLE-16+SHIFT,
+              '__ZTV25IOMobileFramebufferLegacy':TABLE+SHIFT,
+              '__ZN25IOMobileFramebufferLegacyC1EPK11OSMetaClass':CTOR+SHIFT,
+              '__ZN25IOMobileFramebufferLegacyC2EPK11OSMetaClass':CTOR+SHIFT,
+              '__ZN25IOMobileFramebufferLegacyD2Ev':DTOR+SHIFT,
+              '_native_legacy_vsync_notify':0xfffffff005c1d838+SHIFT}
+    for i,name in enumerate(names):
+        if i in (0,1)or i in PURE:continue
+        if '25IOMobileFramebufferLegacy'in name:bindings[name]=slots[i]+SHIFT
+        else:need(name in original_exports.get(slots[i],()),'actualsource ancestor signature/index differs: '+str(i)+' '+name)
+    for name,(address,_,_)in SURFACE.items():bindings['_native_legacy_surface_'+name]=address+SHIFT
+    ufs.VTABLE='__ZTV19NativeLegacyDisplay'
+    concrete=ufs.vtable_names(out/'NativeLegacyDisplay.o')
+    own=[i for i,name in enumerate(concrete)if name.startswith(('__ZN19NativeLegacyDisplay','__ZNK19NativeLegacyDisplay'))]
+    expected=sorted({0,1,7,14,84,86,87,141,155,184,188,274,276,282,287,*PURE})
+    need(len(names)==len(concrete)==SLOTS and own==expected,'actual338subclass owned method slots differ: '+repr(own))
+    for i,name in enumerate(concrete):
+        need(name!='___cxa_pure_virtual','unimplemented pure slot: '+str(i))
+        if i not in own:need(name==names[i],'actual inherited slot differs: '+str(i))
+        elif i not in (0,1,7) and i not in PURE:
+            ram = load('actual_gop_signature_context',device/'scripts/build-nio-ram-block.py')
+            need(ram.inherited_signature_matches(names[i],name),'actual owned signature/index differs: '+str(i))
+    asm=out/'original-bindings.S';bound=out/'original-bindings.o'
+    asm.write_text(''.join('.globl %s\n.set %s, %#x\n'%(name,name,address)for name,address in sorted(bindings.items())))
+    subprocess.run(['xcrun','clang','-target',TRIPLE,'-Werror','-Wno-incompatible-sysroot','-c',str(asm),'-o',str(bound)],check=True)
+    objects=[out/'LegacyDisplayProbe.o',bound]
+    for name in ('NativeLegacyDisplay','NativeGOPPresenter'):
+        original=out/(name+'.o');late=out/(name+'.late.o')
+        subprocess.run(['llvm-objcopy','--remove-section=__DATA,__mod_init_func',str(original),str(late)],check=True)
+        globalize(late,'__GLOBAL__sub_I_'+name+'.cpp',np)
+        def code(blob):return b''.join(blob[s['fileoff']:s['fileoff']+s['size']]for seg in np.macho(blob)['segments']for s in seg['sections']if s['name']=='__text')
+        need(code(original.read_bytes())==code(late.read_bytes()),'ownedcode changed during initializer staging')
+        need(not any(s['name']=='__mod_init_func'for seg in np.macho(late.read_bytes())['segments']for s in seg['sections']), 'owned constructor still early')
+        objects.append(late)
+    archive=out/'libNativeLegacyDisplay.late.a';need(not archive.exists(),'archive already exists')
+    subprocess.run(['xcrun','ar','rcs',str(archive),*map(str,objects)],check=True)
+    aes=load('actual_gop_archive_verifier',device/'scripts/build-nio-aes.py')
+    aes.verify_archive(archive.read_bytes(),{p.name:p.read_bytes()for p in objects})
+    source_files=[Path(__file__),probe,*[out/name for name in HASHES],out/'OriginalLegacyFramebufferABI.h']
+    report={'source':SOURCE,'donor':DONOR,'original_family_text_sha256':FAMILY_SHA,'virtual_entries':SLOTS,
+            'instance_bytes':SIZE,'pure_slots':list(PURE),'owned_entries':own,'bindings':{k:hex(v)for k,v in bindings.items()},
+            'archive_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),
+            'source_sha256':{str(p.relative_to(tree)):hashlib.sha256(p.read_bytes()).hexdigest()for p in source_files},
+            'CPU_GOP_only':True,'foreign_DPU_code_removed':True,'reference_is_not_archived':True,'runtime_verified':False}
+    (out/'build-report.json').write_text(json.dumps(report,indent=2)+'\n')
+    print(json.dumps(report,indent=2))
+
+
+if __name__=='__main__':
+    main()
