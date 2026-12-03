@@ -1,4 +1,65 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
+#if defined(NIO_KEYEVENTS_NOTIFY_ONLY) && NIO_KEYEVENTS_NOTIFY_ONLY
+// 20F66 volatile-Data event transport. No key client or security-state answers.
+#include <IOKit/IOService.h>
+#include <IOKit/IODeviceTreeSupport.h>
+#include <IOKit/IOLib.h>
+#include <libkern/c++/OSData.h>
+#include <libkern/c++/OSSymbol.h>
+#include <libkern/c++/OSKext.h>
+#include <mach/kmod.h>
+extern "C" kmod_info_t g_kernel_kmod_info;
+extern "C" void nio_keyevents_static_init(void) __asm__("__GLOBAL__sub_I_NativeKeyStoreEvents.cpp");
+extern "C" IOService *native_keyevents_allocate(void);
+extern "C" {
+volatile uint32_t nio_keyevents_stage, nio_keyevents_interests, nio_keyevents_general_interests;
+volatile uint32_t nio_keyevents_refused_opens;
+volatile int nio_keyevents_status = -1;
+volatile int nio_keyevents_interest_status = -1;
+volatile uint64_t nio_keyevents_service;
+void nio_keyevents_event(unsigned stage,unsigned general,int status) {
+    if(stage==2) {nio_keyevents_stage=4;nio_keyevents_status=status;}
+    else if(stage==3) __atomic_add_fetch(&nio_keyevents_refused_opens,1U,__ATOMIC_RELAXED);
+    else if(stage==4) {
+        nio_keyevents_interest_status=status;
+        if(status==kIOReturnSuccess) {
+            __atomic_add_fetch(&nio_keyevents_interests,1U,__ATOMIC_RELAXED);
+            if(general)__atomic_add_fetch(&nio_keyevents_general_interests,1U,__ATOMIC_RELAXED);
+        }
+    }
+}
+void native_keystore_probe(void) {
+    if(nio_keyevents_stage)return;
+    nio_keyevents_stage=1;
+    IORegistryEntry *chosen=IORegistryEntry::fromPath("/chosen",gIODTPlane);
+    OSData *data=chosen?OSDynamicCast(OSData,chosen->getProperty("ephemeral-storage")):nullptr;
+    uint32_t ephemeral=0;
+    if(data && data->getLength()==4)memcpy(&ephemeral,data->getBytesNoCopy(),4);
+    OSSafeReleaseNULL(chosen);
+    if(ephemeral!=1){nio_keyevents_status=kIOReturnNotPermitted;return;}
+    const OSSymbol *name=OSSymbol::withCString("AppleKeyStore");
+    const bool absent=name && !OSMetaClass::getMetaClassWithName(name);
+    OSSafeReleaseNULL(name);
+    if(!absent){nio_keyevents_status=kIOReturnExclusiveAccess;return;}
+    IOService *provider=IOService::getResourceService();
+    if(!provider){nio_keyevents_status=kIOReturnNoDevice;return;}
+    void *handle=OSMetaClass::preModLoad(g_kernel_kmod_info.name);
+    if(!handle){nio_keyevents_status=kIOReturnError;return;}
+    nio_keyevents_static_init();
+    nio_keyevents_status=OSMetaClass::postModLoad(handle);
+    if(nio_keyevents_status)return;
+    nio_keyevents_stage=2;
+    IOService *service=native_keyevents_allocate();
+    const bool initialized=service && service->init();
+    const bool attached=initialized && service->attach(provider);
+    const bool started=attached && service->start(provider);
+    if(!started){if(attached)service->detach(provider);OSSafeReleaseNULL(service);nio_keyevents_status=kIOReturnError;return;}
+    nio_keyevents_service=(uintptr_t)service;
+    nio_keyevents_status=kIOReturnSuccess;
+    nio_keyevents_stage=4;
+}
+}
+#else
 // NIO board glue for unmodified upstream AppleKeyStoreState (NativeKeyStoreEvents.cpp),
 // aligned with Lenovo TB-J716F (SM8250-AC, iPadOS 17.7.11 / 21H461).
 // Publishes the ephemeral AppleKeyStore service when offline-key-events=1 is passed.
@@ -1074,3 +1135,4 @@ void native_keystore_probe(void) {
         unsigned(native_aks_state_enabled()), native_aks_lock_state());
 }
 }
+#endif // NIO_KEYEVENTS_NOTIFY_ONLY

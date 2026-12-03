@@ -116,10 +116,15 @@ def aes_checkout_errors(workflow):
             problems.append('actual build resolver lost the verified volatile RAM checkout: ' + command)
         if '--local-module "driver:GopFramebuffer=$NIO_GOP_SOURCE"' not in command:
             problems.append('actual build resolver lost the verified CPU GOP checkout: ' + command)
+        if '--local-module "driver:AppleKeyStoreState=$NIO_KEYEVENTS_SOURCE"' not in command:
+            problems.append('actual build resolver lost the checked notification-only checkout: ' + command)
     return problems
 
 
 errors.extend(aes_checkout_errors(text))
+for line in [line for line in text.splitlines() if line.strip().startswith('./unixnu ')]:
+    changed=text.replace(line,line.replace(' --local-module "driver:AppleKeyStoreState=$NIO_KEYEVENTS_SOURCE"',''),1)
+    if not aes_checkout_errors(changed):errors.append('event-only source binding regression accepted')
 for index, line in enumerate([line for line in text.splitlines() if line.strip().startswith('./unixnu ')]):
     changed = text.replace(line, line.replace(' --local-module "driver:SoftwareAES=$NIO_AES_SOURCE"', ''), 1)
     if not aes_checkout_errors(changed):

@@ -1092,6 +1092,9 @@ void native_legacy_display_late_probe(void) {
 		}
 	}
 #endif
+	// R91 original MKBEventsRegister needs a real IOKit interest endpoint.
+	extern void native_keystore_probe(void);
+	native_keystore_probe();
 	IOService *display = pendingLegacyDisplay;
 	if (!display) {
 		// Either the graphics kext load failed, so bsd_init never called the first entry, or the

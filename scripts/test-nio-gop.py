@@ -28,9 +28,74 @@ def load(name,path):
     spec=importlib.util.spec_from_file_location(name,path);mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod);return mod
 
 
+def keyevents_controls(text, compiler, target, flags, zig):
+    # API lifecycle doubles exercise actual service source, not kernel ABI.
+    actual='\n'.join(line for line in text.splitlines() if not line.startswith('#include'))
+    prefix=r'''#include <stdint.h>
+#include <stddef.h>
+alignas(16) static unsigned char allocation[512];
+void *operator new(size_t){return allocation;}
+using UInt32=uint32_t;using task_t=void*;using IOReturn=int;
+constexpr int kIOReturnSuccess=0,kIOReturnUnsupported=-7,kIOReturnNoMemory=-8;
+struct OSDictionary{};struct IOUserClient{};struct IONotifier{};
+template<class T>using OSPtr=T*;
+static unsigned registered,stops,props,failProperty,interests,refused,published;
+static bool baseOK=true,interestOK=true;static int interestStatus=99;
+static void nio_keyevents_event(unsigned s,unsigned g,int r){if(s==2)++published;if(s==3)++refused;if(s==4){++interests;interestStatus=r;if(!g)interestStatus=98;}}
+struct OSSymbol{bool isEqualTo(const char*)const{return true;}};
+using IOServiceInterestHandler=void*;
+struct IOService{
+ virtual bool start(IOService*){return baseOK;}
+ void stop(IOService*){++stops;}
+ void setName(const char*){}
+ bool setProperty(const char*,bool){return ++props!=failProperty;}
+ void registerService(){++registered;}
+ virtual IOReturn newUserClient(task_t,void*,UInt32,OSDictionary*,IOUserClient**){return 0;}
+ virtual IOReturn newUserClient(task_t,void*,UInt32,IOUserClient**){return 0;}
+ virtual OSPtr<IONotifier> registerInterest(const OSSymbol*,IOServiceInterestHandler,void*,void*){static IONotifier n;return interestOK?&n:nullptr;}
+};
+#define OSDeclareDefaultStructors(n)
+#define OSDefineMetaClassAndStructors(n,b)
+'''
+    suffix=r'''
+static int controls(){
+ AppleKeyStore s;IOService provider;IOUserClient*out=(IOUserClient*)1;
+ if(s.newUserClient(nullptr,nullptr,0,&out)!=kIOReturnUnsupported || out || refused!=1)return 1;
+ out=(IOUserClient*)1;if(s.newUserClient(nullptr,nullptr,0,nullptr,&out)!=kIOReturnUnsupported || out || refused!=2)return 2;
+ if(s.newUserClient(nullptr,nullptr,0,(IOUserClient**)nullptr)!=kIOReturnUnsupported)return 3;
+ if(s.newUserClient(nullptr,nullptr,0,nullptr,(IOUserClient**)nullptr)!=kIOReturnUnsupported)return 4;
+ baseOK=false;if(s.start(&provider) || registered || published)return 5;baseOK=true;
+ for(unsigned i=1;i<=4;++i){props=registered=stops=published=0;failProperty=i;if(s.start(&provider) || registered || stops!=1 || published)return 6;}
+ props=registered=stops=published=failProperty=0;if(!s.start(&provider) || registered!=1 || published!=1)return 7;
+ OSSymbol symbol;interestOK=true;if(!s.registerInterest(&symbol,nullptr,nullptr,nullptr) || interests!=1 || interestStatus)return 8;
+ interestOK=false;if(s.registerInterest(&symbol,nullptr,nullptr,nullptr) || interests!=2 || interestStatus!=kIOReturnNoMemory)return 9;
+ return 0;
+}
+'''
+    with tempfile.TemporaryDirectory() as td:
+        p=Path(td);cpp=p/'keyevents.cpp';obj=p/'keyevents.o'
+        source=prefix+actual+suffix
+        cpp.write_text(source+'\n__attribute__((used)) int test(){return controls();}\n')
+        run([*compiler,*target,*flags,'-c',cpp,'-o',obj])
+        if obj.read_bytes()[:8]!=bytes.fromhex('cffaedfe0c000001'):raise AssertionError('Actual key-event ARM64 object missing')
+        if zig:
+            cpp.write_text(source+'\nextern "C" __declspec(dllexport) int keyevents_test(){return controls();}\n')
+            run([*compiler,'-target','x86_64-windows-gnu',*flags,'-c',cpp,'-o',obj])
+            dll=p/'keyevents.dll';run([str(zig),'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),obj])
+            lib=ctypes.CDLL(str(dll));rc=lib.keyevents_test();ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+        else:
+            cpp.write_text(source+'\nextern "C" int keyevents_test(){return controls();}\n')
+            dll=p/'keyevents.dylib';sdk=run(['xcrun','--sdk','macosx','--show-sdk-path']).strip()
+            run(['xcrun','--sdk','macosx','clang++','-isysroot',sdk,*flags,'-dynamiclib',cpp,'-o',dll]);lib=ctypes.CDLL(str(dll));rc=lib.keyevents_test()
+        if rc:raise AssertionError('Actual notification-only lifecycle control failed: '+str(rc))
+    return {'actual_source_ARM64_and_host':True,'controls':9,'real_interest_passthrough':True,
+            'all_key_state_clients_removed':True,'runtime_verified':False}
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--source',type=Path,required=True)
+    ap.add_argument('--keyevents-source',type=Path,required=True)
     ap.add_argument('--donor',type=Path)
     ap.add_argument('--framework',type=Path)
     ap.add_argument('--zig',type=Path)
@@ -38,6 +103,12 @@ def main():
     b=load('actual_gop_builder',DEVICE/'scripts/build-nio-gop.py')
     sources=b.read_source(args.source)
     adapted=b.adapt(sources['NativeLegacyDisplay.cpp'])
+    keyevents_original=b.read_keyevents_source(args.keyevents_source)
+    keyevents=b.adapt_keyevents(keyevents_original)
+    if any(token in keyevents for token in ('encode_state','kUnlockedSinceBoot','kSystemHandle','AppleKeyStoreUserClient','kSelLockState')):
+        raise AssertionError('Notification service must compile no key/state-query client')
+    if 'IOService::registerInterest(kind,handler,target,ref)' not in keyevents:
+        raise AssertionError('Real inherited interest registration missing')
     refused=[]
     for token in ('0xae01000','native_ufs_dpu_','startDirect(', 'gpuWrote(', 'directToBoot('):
         if token in adapted:raise AssertionError('Foreign direct-scanout path: '+token)
@@ -104,6 +175,7 @@ def main():
     if not args.zig:
         compiler=['xcrun','--sdk','iphoneos','clang++']
         target += ['-isysroot',run(['xcrun','--sdk','iphoneos','--show-sdk-path']).strip()]
+    keyevent_report=keyevents_controls(keyevents,compiler,target,flags,args.zig)
     header=b.abi_header()
     begin=header.index(' void installBootDimensions(')
     end=header.index('\n void free() override;',begin)
@@ -208,6 +280,7 @@ static int controls(){
     print(json.dumps({'fixed_official_source':b.SOURCE,'fixed_git_blobs':len(sources),
                       'measured338_and1660':bool(args.donor),'actual_generated_queue_and_pixel_ARM64':True,
                       'host_queue_geometry_pixels_controls':15,'frame_info_ABI_controls':9,
+                      'keyevent_notification_controls':keyevent_report,
                       'actual_R90_low32_vptr_corruption_reproduced':True,
                       'source_and_donor_refusals':refused,
                       'foreign_DPU_execution_removed':True,'original_start_completion_preserved':True,

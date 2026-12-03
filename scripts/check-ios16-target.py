@@ -49,7 +49,7 @@ def inspect_config(config, switches):
     handoff = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(handoff)
     handoff.validate_bootargs(' '.join(config['payload']['kernel_args']))
-    require(set(config['components']['include']) == {'ArmDTPlatform', 'ArmCpu', 'SoftwareAES', 'RamBlock', 'GopFramebuffer', 'XnuPrelink'},
+    require(set(config['components']['include']) == {'ArmDTPlatform', 'ArmCpu', 'SoftwareAES', 'RamBlock', 'GopFramebuffer', 'AppleKeyStoreState', 'XnuPrelink'},
             'Unqualified original-driver wrapper selected in source stage')
     # The USB CDC diagnostic console is a user-authorized bring-up transport:
     # j716f-usb=1 hands live kernel logs to a CDC-ACM port so boots are read
@@ -59,7 +59,7 @@ def inspect_config(config, switches):
     # by CONFIG_XNU_EXTRA_LD_ARCHIVES. They add no storage/display/HID ABI.
     require(config['kernel']['archives'] == ['build-corecrypto-14.py', 'build-corecrypto-14.py --namespace',
             'component:ArmDTPlatform', 'component:ArmCpu', 'component:SoftwareAES', 'build-libpthread-kernel.py',
-            'build-nio-ufs.py', 'component:RamBlock', 'build-nio-gop.py', 'build-link-stubs.py', 'build-usb-debug.py'], 'Unexpected archive plan')
+            'build-nio-ufs.py', 'component:RamBlock', 'component:AppleKeyStoreState', 'build-link-stubs.py', 'build-usb-debug.py'], 'Unexpected archive plan')
     require(bool(os.environ.get('NIO_RAM_SOURCE')) and switches.get('XNU_NATIVE_RAM_BLOCK') is True,
             'RAM source/driver must be explicit')
     require('component:RamBlock' in config['kernel']['archives'], 'RAM archive must have an actual build step')
@@ -90,6 +90,8 @@ def inspect_config(config, switches):
             'R86 main-CADisplay failure requires the explicit measured20F66 CPU GOP archive')
     require(lock['source']['GopFramebuffer']['commit'] == '19ef3a75ad2c53da85b8d923553d922716fce377',
             'GOP source not fixed')
+    require(lock['source']['AppleKeyStoreState']['commit']=='42ff83e08b2265fe741d4adaf084bebe003452ba' and
+            bool(os.environ.get('NIO_KEYEVENTS_SOURCE')), 'R91 MKB event source must be explicit and fixed')
     for name in ('NATIVE_IOSTORAGE', 'NATIVE_MOBILE_DISPLAY',
                  'NATIVE_ADRENO', 'NATIVE_VIRTIO_BLOCK',
                  'OWNER_BOOT_MANIFEST', 'OWNER_CACHE_STARTUP',
@@ -205,6 +207,9 @@ def load_shared(framework, soc=None, source=None):
     gop = os.environ.get('NIO_GOP_SOURCE')
     if gop:
         args += ['--local-module', 'driver:GopFramebuffer=' + gop]
+    keyevents = os.environ.get('NIO_KEYEVENTS_SOURCE')
+    if keyevents:
+        args += ['--local-module','driver:AppleKeyStoreState='+keyevents]
     ctx = Context(parser().parse_args(args))
     modules = feeds.resolve(ctx)
     ram_module = modules.get(('driver','RamBlock'))
@@ -219,6 +224,11 @@ def load_shared(framework, soc=None, source=None):
     spec=importlib.util.spec_from_file_location('resolved_gop_source',DEVICE/'scripts/build-nio-gop.py')
     gop_builder=importlib.util.module_from_spec(spec);spec.loader.exec_module(gop_builder)
     gop_builder.read_source(Path(gop_module.path))
+    key = os.environ.get('NIO_KEYEVENTS_SOURCE')
+    key_module = modules.get(('driver','AppleKeyStoreState'))
+    require(key and key_module is not None and key_module.path is not None and
+            Path(key_module.path).resolve()==Path(key).resolve(),'Actual event-only source resolver mismatch')
+    gop_builder.read_keyevents_source(Path(key_module.path))
     aes_source = inspect_aes_source(modules.get(('driver', 'SoftwareAES')), aes)
     ctx.component_specs = components.selected(ctx, modules)
     switches = {}
@@ -1041,6 +1051,14 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
         for i in gop.PURE:
             require(text['va']<=owned_slots[i]<text['va']+text['filesize'], 'GOP pure backend slot unresolved: '+str(i))
         frame_info = gop.inspect_frame_info_backend(data, np)
+        for name in ('__ZTV13AppleKeyStore','_native_keyevents_allocate','_native_keystore_probe',
+                     '_nio_keyevents_event','_nio_keyevents_interests','_nio_keyevents_general_interests'):
+            require(name in symbols,'Actual event-only service/lifecycle absent: '+name)
+        require('__ZTV23AppleKeyStoreUserClient' not in symbols and
+                '_native_aks_encode_state' not in symbols and '_native_aks_device_id' not in symbols,
+                'Notification-only build must not include unsupported key/state client')
+        require(b'provider=official42ff83e-event-only' in data and b'StateQueriesAvailable' in data,
+                'Actual notification-only consumer/properties missing')
         gop_report={'mode':'measured20F66CPU-GOP','virtual_entries':338,'instance_bytes':0x1660,
                     'frame_info_slot212':frame_info,
                     'original_family_instructions_unchanged':True,'original_IOSurface_instructions_unchanged':True,

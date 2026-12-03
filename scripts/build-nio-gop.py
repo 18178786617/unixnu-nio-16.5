@@ -22,6 +22,8 @@ HASHES = {
     'NativeLegacyRequest.h': '81e89e1f40f2f1d0919567f53bc0564c650488843082693d00b9ea256cafae21',
     'NativeHalfCodes.h': '2de0ed204623939c23a154f94818251a5af6fa36f51200f4c60e45f4bbb91eb3',
 }
+KEYEVENTS_SOURCE = '42ff83e08b2265fe741d4adaf084bebe003452ba'
+KEYEVENTS_SHA = '273b030afee897e48c30bc917c4df8a9c4d94a189d073ef80c0e0a15caef82ee'
 DONOR = 'e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5'
 FAMILY_TEXT = 0xfffffff005bf5000
 FAMILY_BYTES = 214340
@@ -163,6 +165,49 @@ def adapt(text):
          'IOMobileFramebufferLegacy::completeCurrentSwap();' in text and
          'native_legacy_copy_pixels(' in text, 'original lifecycle/CPU copy absent')
     return text
+
+
+def read_keyevents_source(path):
+    path = Path(path).resolve()
+    need(subprocess.check_output(['git','-C',str(path),'rev-parse','HEAD'],text=True).strip() == KEYEVENTS_SOURCE,
+         'wrong official AppleKeyStoreState revision')
+    need(not subprocess.check_output(['git','-C',str(path),'status','--porcelain','--','.'],text=True),
+         'official AppleKeyStoreState checkout dirty')
+    blob = subprocess.check_output(['git','-C',str(path),'show',KEYEVENTS_SOURCE+':NativeKeyStoreEvents.cpp'])
+    need(hashlib.sha256(blob).hexdigest() == KEYEVENTS_SHA and
+         (path/'NativeKeyStoreEvents.cpp').read_bytes().replace(b'\r\n',b'\n') == blob,
+         'official AppleKeyStoreState source bytes changed')
+    return blob.decode()
+
+
+def adapt_keyevents(text):
+    """Retain the official event-only service; compile out unavailable key state."""
+    need(hashlib.sha256(text.encode()).hexdigest() == KEYEVENTS_SHA, 'unknown key-events adaptation input')
+    begin = text.index('class AppleKeyStore final : public IOService {')
+    end = text.index('OSDefineMetaClassAndStructors(AppleKeyStore, IOService)', begin)
+    service = text[begin:end]
+    service = between(service, '    IOReturn open(task_t task,', 'public:', '')
+    service = once(service, '        setName("Native keystore state service");',
+        '        setName("NIO volatile key-event notification service");')
+    service = once(service, '        registerService();\n        return true;',
+        '        if(!setProperty("StateQueriesAvailable",false) || !setProperty("SEPAvailable",false)) {\n'
+        '            IOService::stop(provider);return false;\n        }\n'
+        '        registerService();\n        nio_keyevents_event(2,0,0);return true;')
+    service = between(service, '    IOReturn newUserClient(task_t t, void *s, UInt32 type, OSDictionary *p, IOUserClient **out) override {', '\n};',
+        '    IOReturn newUserClient(task_t,void *,UInt32,OSDictionary *,IOUserClient **out) override {\n'
+        '        if(out)*out=nullptr;nio_keyevents_event(3,0,kIOReturnUnsupported);return kIOReturnUnsupported;\n    }\n'
+        '    IOReturn newUserClient(task_t,void *,UInt32,IOUserClient **out) override {\n'
+        '        if(out)*out=nullptr;nio_keyevents_event(3,0,kIOReturnUnsupported);return kIOReturnUnsupported;\n    }\n'
+        '    OSPtr<IONotifier> registerInterest(const OSSymbol *kind,IOServiceInterestHandler handler,void *target,void *ref) override {\n'
+        '        auto notifier=IOService::registerInterest(kind,handler,target,ref);\n'
+        '        nio_keyevents_event(4,kind && kind->isEqualTo("IOGeneralInterest"),notifier?kIOReturnSuccess:kIOReturnNoMemory);\n'
+        '        return notifier;\n    }\n')
+    return ('// Fixed official42ff83e service adaptation: genuine IOKit notifications only.\n'
+            '// No key client, state answers, passcode, keybag or SEP operation is compiled.\n'
+            '#include <IOKit/IOService.h>\n#include <libkern/c++/OSSymbol.h>\n'
+            'extern "C" void nio_keyevents_event(unsigned,unsigned,int);\n' + service +
+            '\nOSDefineMetaClassAndStructors(AppleKeyStore,IOService)\n'
+            'extern "C" IOService *native_keyevents_allocate(void){return new AppleKeyStore;}\n')
 
 
 def abi_header():
@@ -360,6 +405,10 @@ def main():
     source = (tree / 'drivers/GopFramebuffer').resolve()
     need(source == Path(os.environ['NIO_GOP_SOURCE']).resolve(), 'actualGOPsource differs from verified checkout')
     inputs = read_source(source)
+    keysource = (tree/'drivers/AppleKeyStoreState').resolve()
+    need(os.environ.get('NIO_KEYEVENTS_SOURCE') and keysource == Path(os.environ['NIO_KEYEVENTS_SOURCE']).resolve(),
+         'actual AppleKeyStoreState source differs from checked checkout')
+    keytext = adapt_keyevents(read_keyevents_source(keysource))
     sys.path.insert(0, str(tree / 'kits/XnuPrelink'))
     import native_prelink as np
     from kernel_target import TRIPLE, check_object
@@ -400,6 +449,13 @@ def main():
     probe = tree/'kits/nio/LegacyDisplayProbe.cpp'
     need(probe.is_file(), 'resolved board display source missing')
     compile_one(probe,out/'LegacyDisplayProbe.o')
+    (out/'NativeKeyStoreEvents.cpp').write_text(keytext,encoding='utf-8',newline='\n')
+    compile_one(out/'NativeKeyStoreEvents.cpp',out/'NativeKeyStoreEvents.o')
+    keyprobe=tree/'kits/nio/NioKeyStoreProbe.cpp'
+    need(keyprobe.is_file(),'event-only board lifecycle source missing')
+    selected_probe='#define NIO_KEYEVENTS_NOTIFY_ONLY 1\n#include "'+str(keyprobe)+'"\n'
+    (out/'NioKeyStoreNotifyProbe.cpp').write_text(selected_probe)
+    compile_one(out/'NioKeyStoreNotifyProbe.cpp',out/'NioKeyStoreNotifyProbe.o')
     ufs.VTABLE='__ZTV25IOMobileFramebufferLegacy';ufs.SLOTS=SLOTS
     names=ufs.vtable_names(out/'Legacy.reference.o')
     original_exports=np.exports(donor,image)
@@ -429,8 +485,8 @@ def main():
     asm=out/'original-bindings.S';bound=out/'original-bindings.o'
     asm.write_text(''.join('.globl %s\n.set %s, %#x\n'%(name,name,address)for name,address in sorted(bindings.items())))
     subprocess.run(['xcrun','clang','-target',TRIPLE,'-Werror','-Wno-incompatible-sysroot','-c',str(asm),'-o',str(bound)],check=True)
-    objects=[out/'LegacyDisplayProbe.o',bound]
-    for name in ('NativeLegacyDisplay','NativeGOPPresenter'):
+    objects=[out/'LegacyDisplayProbe.o',out/'NioKeyStoreNotifyProbe.o',bound]
+    for name in ('NativeLegacyDisplay','NativeGOPPresenter','NativeKeyStoreEvents'):
         original=out/(name+'.o');late=out/(name+'.late.o')
         subprocess.run(['llvm-objcopy','--remove-section=__DATA,__mod_init_func',str(original),str(late)],check=True)
         globalize(late,'__GLOBAL__sub_I_'+name+'.cpp',np)
@@ -442,8 +498,9 @@ def main():
     subprocess.run(['xcrun','ar','rcs',str(archive),*map(str,objects)],check=True)
     aes=load('actual_gop_archive_verifier',device/'scripts/build-nio-aes.py')
     aes.verify_archive(archive.read_bytes(),{p.name:p.read_bytes()for p in objects})
-    source_files=[Path(__file__),probe,*[out/name for name in HASHES],out/'OriginalLegacyFramebufferABI.h']
-    report={'source':SOURCE,'donor':DONOR,'original_family_text_sha256':FAMILY_SHA,'virtual_entries':SLOTS,
+    source_files=[Path(__file__),probe,keyprobe,out/'NativeKeyStoreEvents.cpp',*[out/name for name in HASHES],out/'OriginalLegacyFramebufferABI.h']
+    report={'source':SOURCE,'keyevents_source':KEYEVENTS_SOURCE,'keyevents_mode':'genuine-IOKit-notifications-only-no-key-or-state-queries',
+            'donor':DONOR,'original_family_text_sha256':FAMILY_SHA,'virtual_entries':SLOTS,
             'instance_bytes':SIZE,'pure_slots':list(PURE),'owned_entries':own,'bindings':{k:hex(v)for k,v in bindings.items()},
             'archive_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),
             'source_sha256':{str(p.relative_to(tree)):hashlib.sha256(p.read_bytes()).hexdigest()for p in source_files},

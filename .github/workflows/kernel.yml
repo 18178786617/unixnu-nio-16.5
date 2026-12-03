@@ -58,6 +58,7 @@ jobs:
       NIO_AES_SOURCE: ${{ github.workspace }}/dependencies/SoftwareAES
       NIO_RAM_SOURCE: ${{ github.workspace }}/dependencies/RamBlock
       NIO_GOP_SOURCE: ${{ github.workspace }}/dependencies/GopFramebuffer
+      NIO_KEYEVENTS_SOURCE: ${{ github.workspace }}/dependencies/AppleKeyStoreState
       NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-26' }}
     steps:
       - name: Check out the exact device source
@@ -99,6 +100,13 @@ jobs:
           repository: UniXNU/GopFramebuffer
           ref: 19ef3a75ad2c53da85b8d923553d922716fce377
           path: dependencies/GopFramebuffer
+          persist-credentials: false
+      - name: Check out the pinned notification-only key-event source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/AppleKeyStoreState
+          ref: 42ff83e08b2265fe741d4adaf084bebe003452ba
+          path: dependencies/AppleKeyStoreState
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
@@ -213,7 +221,7 @@ jobs:
           python3 device/scripts/test-usb-bringup.py 2>&1 | tee out/ci/usb-preflight.log
           python3 device/scripts/test-nio-aes.py --source "$NIO_AES_SOURCE" 2>&1 | tee out/ci/aes-preflight.log
           python3 device/scripts/test-nio-ram-block.py --source "$NIO_RAM_SOURCE" 2>&1 | tee out/ci/ram-preflight.log
-          python3 device/scripts/test-nio-gop.py --source "$NIO_GOP_SOURCE" 2>&1 | tee out/ci/gop-preflight.log
+          python3 device/scripts/test-nio-gop.py --source "$NIO_GOP_SOURCE" --keyevents-source "$NIO_KEYEVENTS_SOURCE" 2>&1 | tee out/ci/gop-preflight.log
       - name: Verify UFS stage inputs before the full build
         run: |
           set -euo pipefail
@@ -230,14 +238,14 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          ./unixnu defconfig "$DEFCONFIG" --local-module "driver:ArmCpu=$ARMCPU_SOURCE" --local-module "driver:SoftwareAES=$NIO_AES_SOURCE" --local-module "driver:RamBlock=$NIO_RAM_SOURCE" --local-module "driver:GopFramebuffer=$NIO_GOP_SOURCE"
-          ./unixnu fetch --local-module "driver:ArmCpu=$ARMCPU_SOURCE" --local-module "driver:SoftwareAES=$NIO_AES_SOURCE" --local-module "driver:RamBlock=$NIO_RAM_SOURCE" --local-module "driver:GopFramebuffer=$NIO_GOP_SOURCE" 2>&1 | tee ../out/ci/fetch.log
-          ./unixnu status --json --local-module "driver:ArmCpu=$ARMCPU_SOURCE" --local-module "driver:SoftwareAES=$NIO_AES_SOURCE" --local-module "driver:RamBlock=$NIO_RAM_SOURCE" --local-module "driver:GopFramebuffer=$NIO_GOP_SOURCE" > ../out/ci/status.json
+          ./unixnu defconfig "$DEFCONFIG" --local-module "driver:ArmCpu=$ARMCPU_SOURCE" --local-module "driver:SoftwareAES=$NIO_AES_SOURCE" --local-module "driver:RamBlock=$NIO_RAM_SOURCE" --local-module "driver:GopFramebuffer=$NIO_GOP_SOURCE" --local-module "driver:AppleKeyStoreState=$NIO_KEYEVENTS_SOURCE"
+          ./unixnu fetch --local-module "driver:ArmCpu=$ARMCPU_SOURCE" --local-module "driver:SoftwareAES=$NIO_AES_SOURCE" --local-module "driver:RamBlock=$NIO_RAM_SOURCE" --local-module "driver:GopFramebuffer=$NIO_GOP_SOURCE" --local-module "driver:AppleKeyStoreState=$NIO_KEYEVENTS_SOURCE" 2>&1 | tee ../out/ci/fetch.log
+          ./unixnu status --json --local-module "driver:ArmCpu=$ARMCPU_SOURCE" --local-module "driver:SoftwareAES=$NIO_AES_SOURCE" --local-module "driver:RamBlock=$NIO_RAM_SOURCE" --local-module "driver:GopFramebuffer=$NIO_GOP_SOURCE" --local-module "driver:AppleKeyStoreState=$NIO_KEYEVENTS_SOURCE" > ../out/ci/status.json
       - name: Fetch and verify the external Apple20F66 donor
         working-directory: framework
         run: |
           set -euo pipefail
-          ./unixnu ipsw fetch KernelCache --local-module "driver:ArmCpu=$ARMCPU_SOURCE" --local-module "driver:SoftwareAES=$NIO_AES_SOURCE" --local-module "driver:RamBlock=$NIO_RAM_SOURCE" --local-module "driver:GopFramebuffer=$NIO_GOP_SOURCE" 2>&1 | tee ../out/ci/donor.log
+          ./unixnu ipsw fetch KernelCache --local-module "driver:ArmCpu=$ARMCPU_SOURCE" --local-module "driver:SoftwareAES=$NIO_AES_SOURCE" --local-module "driver:RamBlock=$NIO_RAM_SOURCE" --local-module "driver:GopFramebuffer=$NIO_GOP_SOURCE" --local-module "driver:AppleKeyStoreState=$NIO_KEYEVENTS_SOURCE" 2>&1 | tee ../out/ci/donor.log
           python3 ../device/scripts/check-ios16-target.py --framework . --donor ../out/ipsw/20F66/kernelcache.decompressed --output ../out/ci/target-audit.json 2>&1 | tee ../out/ci/target-audit.log
           python3 ../device/scripts/test-ios16-target.py --framework . --donor ../out/ipsw/20F66/kernelcache.decompressed 2>&1 | tee ../out/ci/target-tests.log
       - name: Build once and verify the resulting kernel
@@ -246,7 +254,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          ./unixnu build kernel --local-module "driver:ArmCpu=$ARMCPU_SOURCE" --local-module "driver:SoftwareAES=$NIO_AES_SOURCE" --local-module "driver:RamBlock=$NIO_RAM_SOURCE" --local-module "driver:GopFramebuffer=$NIO_GOP_SOURCE" 2>&1 | tee ../out/ci/build-console.log
+          ./unixnu build kernel --local-module "driver:ArmCpu=$ARMCPU_SOURCE" --local-module "driver:SoftwareAES=$NIO_AES_SOURCE" --local-module "driver:RamBlock=$NIO_RAM_SOURCE" --local-module "driver:GopFramebuffer=$NIO_GOP_SOURCE" --local-module "driver:AppleKeyStoreState=$NIO_KEYEVENTS_SOURCE" 2>&1 | tee ../out/ci/build-console.log
           python3 ../device/scripts/check-ios16-target.py --framework . --donor ../out/ipsw/20F66/kernelcache.decompressed --kernel ../out/nio/ios-16.5-20F66/nio/kernel/kernel.macho --output ../out/ci/candidate-audit.json 2>&1 | tee ../out/ci/candidate-audit.log
       - name: Collect exact-source result and complete diagnostics
         if: ${{ !cancelled() }}

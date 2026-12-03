@@ -176,6 +176,13 @@ if identifier == 'ArmCpu':
         if catalog_text.count(ram_source)!=1:raise ValueError('Pinned RamBlock recipe ambiguous')
         catalog.write_text(catalog_text.replace(ram_source,ram_board,1),encoding='utf-8',newline='\n')
     elif catalog_text.count(ram_board)!=1:raise ValueError('Pinned RamBlock recipe anchor mismatch')
+    key_source = 'build = ["build-arm-driver.py", "AppleKeyStoreState"]'
+    key_board = 'build = ["build-nio-gop.py"]'
+    catalog_text = catalog.read_text(encoding='utf-8')
+    if key_source in catalog_text:
+        if catalog_text.count(key_source)!=1:raise ValueError('Pinned event-only component recipe ambiguous')
+        catalog.write_text(catalog_text.replace(key_source,key_board,1),encoding='utf-8',newline='\n')
+    elif catalog_text.count(key_board)!=1:raise ValueError('Pinned event-only component recipe missing')
     # No source reset, old binary cache, DriverKit23 substitution, fake probe
     # provider, old symbol-name fixture or CI retry is installed here.
     return {'framework_commit': revision, 'adapter': marker,

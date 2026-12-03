@@ -41,6 +41,8 @@ int nio_desktop_exit_snapshot(unsigned int, uint64_t *, unsigned int);
 int nio_cache_snapshot(uint64_t *, unsigned int);
 int nio_data_snapshot(uint64_t *, unsigned int);
 int nio_ioclient_snapshot(unsigned int, uint64_t *, unsigned int);
+extern volatile uint32_t nio_keyevents_interests, nio_keyevents_general_interests, nio_keyevents_refused_opens;
+extern volatile int nio_keyevents_interest_status;
 extern volatile uint32_t native_ram_block_ready, native_ram_block_sparse, native_ram_volatile_only;
 extern volatile uint64_t native_ram_block_reads, native_ram_block_writes, native_ram_block_failures, native_ram_block_resident_bytes;
 extern volatile unsigned int nio_trust_cache_stage;
@@ -1219,6 +1221,11 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                  &native_legacy_surface_found ? native_legacy_surface_found : 0u,
                  &native_legacy_meta_status ? native_legacy_meta_status : -999,
                  &native_legacy_video_base ? (unsigned long long)native_legacy_video_base : 0ULL);
+        s.reply.writeStr(buf);
+    } else if (strEq(raw, "keyevents.state")) {
+        snprintf(buf,sizeof(buf),"[usb] KEYEVENTS: provider=official42ff83e-event-only stage=%u status=%d subscriptions=%u general=%u last_interest_status=%d refused_opens=%u keys=unavailable state_queries=unavailable SEP=unavailable\r\n",
+                 &nio_keyevents_stage?nio_keyevents_stage:0u,&nio_keyevents_status?nio_keyevents_status:-1,
+                 nio_keyevents_interests,nio_keyevents_general_interests,nio_keyevents_interest_status,nio_keyevents_refused_opens);
         s.reply.writeStr(buf);
     } else if (strEq(raw, "ioclient.state")) {
         s.reply.writeStr("[usb] IOCLIENT: provider=real-xnu8796-call-lifecycle fixed32x24 historical-ordered-by-ticket\r\n");

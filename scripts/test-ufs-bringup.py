@@ -289,7 +289,7 @@ def main():
     require('CONFIG_XNU_NATIVE_RAM_BLOCK=y' in defconfig and 'CONFIG_XNU_NIO_VOLATILE_DATA=y' in defconfig,
             'R80 requires pinned volatile Data without changing the UFS persistent store')
     require('CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y' in defconfig and
-            'build-nio-gop.py' in board['kernel']['archives'] and 'GopFramebuffer' in board['components']['include'],
+            'component:AppleKeyStoreState' in board['kernel']['archives'] and 'GopFramebuffer' in board['components']['include'],
             'CPU display stage must use the explicit measured20F66 archive')
     for name in ('NATIVE_IOSTORAGE', 'NATIVE_VIRTIO_BLOCK',
                  'NATIVE_MOBILE_DISPLAY', 'NATIVE_ADRENO'):
