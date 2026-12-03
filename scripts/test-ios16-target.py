@@ -1294,6 +1294,36 @@ def native_pan_binary_controls(audit, framework, refused):
             raise AssertionError('Invalid native PAN candidate accepted: ' + label)
 
 
+def console_compile_controls(source, framework, refused):
+    """Check actual8796 make rule expansion for all four console/open objects."""
+    import re
+    import shutil
+    prepare=load('actual_console_compiler_adapter',DEVICE/'scripts/prepare-ios16-ci.py')
+    raw=subprocess.check_output(['git','-C',str(framework),'show',prepare.FRAMEWORK_COMMIT+':scripts/build-xnu-4k-baseline.sh'],text=True)
+    adapted=prepare.adapt_console_compile_flags(raw)
+    if prepare.adapt_console_compile_flags(adapted)!=adapted:raise AssertionError('Console compiler adapter not idempotent')
+    marker='# NIO real console byte path: actual8796 per-object compiler flags'
+    block=adapted[adapted.index(marker):adapted.index('OWNER_CACHE_STAMP=',adapted.index(marker))]
+    rules=(source/'makedefs/MakeInc.rule').read_text()
+    if '${$@_CFLAGS_ADD}' not in rules or 'P_RULE_1A=' not in rules:raise AssertionError('Actual8796 C/C++ per-file rule absent')
+    make=shutil.which('make') or str(DEVICE.parents[1]/'toolchain/bin/make.exe')
+    names=('serial_console.o','pe_kprintf.o','printf.o','IOUserClient.cpo')
+    with tempfile.TemporaryDirectory() as td:
+        path=Path(td)/'Makefile'
+        path.write_text('.PHONY: '+ ' '.join(names)+'\n'+ ' '.join(names)+':\n\t@echo NIO_$@=${$@_CFLAGS_ADD}\n')
+        for mode in (0,1):
+            shell='EXTRA_MAKE_ARGS=(); XNU_NIO_VOLATILE_DATA='+str(mode)+';\n'+block+'\nprintf "%s\\n" "${EXTRA_MAKE_ARGS[@]}"\n'
+            args=subprocess.run([shutil.which('bash')or'bash','-s'],input=shell,capture_output=True,text=True,check=True).stdout.splitlines()
+            if len(args)!=4:raise AssertionError('Console compiler arguments duplicated/missing')
+            result=subprocess.run([make,'-f',str(path),*args,*names],capture_output=True,text=True,check=True)
+            for name in names:
+                if result.stdout.splitlines().count('NIO_'+name+'=-DXNU_NIO_VOLATILE_DATA='+str(mode))!=1:raise AssertionError('Actual per-file macro not consumed:'+name)
+    try:prepare.adapt_console_compile_flags('unrelated shell source')
+    except ValueError:refused.append('unrelated console compiler flag anchor refused')
+    else:raise AssertionError('Unknown console build source accepted')
+    print(json.dumps({'actual8796_perfile_make_flags':list(names),'both0and1_consumed':True,'no_global_extra_flags_enabled':True,'runtime_verified':False}))
+
+
 def native_pan_source_controls(source, framework, refused):
     """Reproduce R66 using actual8796 make expansion/header/copyio function bytes."""
     import re
@@ -1904,6 +1934,7 @@ def main():
     process_snapshot_source_contract(Path(report['source']['path']))
     process_snapshot_boundary_controls(Path(report['source']['path']), refused)
     native_pan_source_controls(Path(report['source']['path']), args.framework, refused)
+    console_compile_controls(Path(report['source']['path']), args.framework, refused)
     readonly_systemos_controls(Path(report['source']['path']), args.framework)
     volatile_data_controls(args.framework)
     aes_provider_controls(audit, args.framework, args.donor, refused, args.soc, args.source)

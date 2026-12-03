@@ -69,6 +69,20 @@ def adapt_volatile_data_gate(text):
     return text.replace(oldflag,newflag,1)
 
 
+def adapt_console_compile_flags(text):
+    """8796 per-file CFLAGS reach the three actual console translation units."""
+    marker = '# NIO real console byte path: actual8796 per-object compiler flags'
+    names = ('serial_console.o', 'pe_kprintf.o', 'printf.o', 'IOUserClient.cpo')
+    lines = '\n'.join('EXTRA_MAKE_ARGS+=("'+name+'_CFLAGS_ADD=-DXNU_NIO_VOLATILE_DATA=${XNU_NIO_VOLATILE_DATA:-0}")' for name in names)
+    block = marker + '\n' + lines + '\n'
+    if marker in text:
+        if text.count(block) != 1:raise ValueError('Ambiguous NIO console compiler flags')
+        return text
+    anchor = 'OWNER_CACHE_STAMP=$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/.owner-cache-mount-mode'
+    if text.count(anchor) != 1:raise ValueError('Pinned NIO console make-site anchor mismatch')
+    return text.replace(anchor,block+anchor,1)
+
+
 def adapt_chosen_children(text):
     """Preserve explicit typed /chosen children in the pinned shared ADT writer."""
     old_properties = "    chosen += typed_properties(platform.get('chosen', {}))"
@@ -147,7 +161,7 @@ if identifier == 'ArmCpu':
         script.write_text(text, encoding='utf-8', newline='\n')
     gate = framework / 'scripts/build-xnu-4k-baseline.sh'
     original = gate.read_text(encoding='utf-8')
-    adapted = adapt_volatile_data_gate(adapt_readonly_systemos_gate(adapt_native_pan_flags(adapt_ufs_root_gates(original))))
+    adapted = adapt_console_compile_flags(adapt_volatile_data_gate(adapt_readonly_systemos_gate(adapt_native_pan_flags(adapt_ufs_root_gates(original)))))
     if adapted != original:
         subprocess.run([shutil.which('bash') or 'bash', '-n'], input=adapted.encode('utf-8'), check=True)
         gate.write_text(adapted, encoding='utf-8', newline='\n')

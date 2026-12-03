@@ -1080,6 +1080,22 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             require(text['va']<=owned_slots[i]<text['va']+text['filesize'], 'GOP pure backend slot unresolved: '+str(i))
         frame_info = gop.inspect_frame_info_backend(data, np)
         console_state = inspect_console_state_storage(data, image, np)
+        require('_nio_console_text_phase' in symbols and '_nio_volatile_open_result' in symbols,
+                'Actual console printf gate and final state-open observer must be compiled, not just configured')
+        for caller,callee in (('_conslog_putc','_nio_console_text_phase'),('_cons_putc_locked','_nio_console_text_phase'),
+                              ('_is_io_service_open_extended','_nio_volatile_open_result')):
+            a=symbols.get(caller);require(a is not None,'Actual producer absent:'+caller)
+            ends=[v for v in symbols.values() if v>a and v<a+0x10000]
+            n=min(ends)-a if ends else 0
+            require(n>0,'Actual producer range absent:'+caller)
+            at=np.backed_offset(image['segments'],a,n,len(data));calls=[]
+            for i in range(0,n-3,4):
+                w=struct.unpack_from('<I',data,at+i)[0]
+                if w&0xfc000000 not in (0x14000000,0x94000000):continue
+                imm=w&0x3ffffff
+                if imm&0x2000000:imm-=0x4000000
+                if a+i+imm*4==symbols[callee]:calls.append(a+i)
+            require(calls,'Actual producer did not compile its consumer call:'+caller+' -> '+callee)
         require(b'CONSOLE: abi=' in data and '_native_legacy_prepare_scanout' in symbols,
                 'Actual console status/scanout consumer missing')
         hid_slots = gop.measure_hid(data,np,linked=True)
@@ -1095,12 +1111,12 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
                      '_nio_keyevents_event','_nio_keyevents_interests','_nio_keyevents_general_interests',
                      '_native_hid_input_probe','_nio_hid_stage','_nio_hid_family_status','_nio_hid_event_status',
                      '_nio_chinese_preference_blob','_nio_locale_stage','_nio_locale_status',
-                     '__ZTV22NioVolatileStateClient','_nio_volatile_no_passcode_environment',
+                     '__ZTV23AppleKeyStoreUserClient','_nio_volatile_no_passcode_environment',
                      '_nio_volatile_state_event','_nio_state_opens','_nio_state_calls','_nio_state_queries',
                      '_nio_state_refusals','_nio_state_last_selector','_nio_state_last_status','_nio_state_environment_status'):
             require(name in symbols,'Actual bounded volatile-state/notification lifecycle absent: '+name)
-        require('__ZTV23AppleKeyStoreUserClient' not in symbols and '_native_aks_device_id' not in symbols,
-                'Unrestricted historical key/bag client must not be linked')
+        require('_native_aks_device_id' not in symbols and b'NioVerifiedBlankVolatileReadOnly' in data,
+                'Only bounded readonly client under original Sandbox class identity may be linked')
         require('_native_aks_encode_state' in symbols and b'provider=official42ff83e-notify-volatile-state' in data and
                 b'StateQueriesAvailable' in data and b'VOLATILESTATE:' in data,
                 'Actual verified-volatile state consumer/properties missing')

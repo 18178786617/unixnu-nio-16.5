@@ -956,9 +956,12 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
 +#include <kern/thread.h>
 +#include <machine/machine_routines.h>
  
-@@ -602,2 +605,78 @@
+@@ -602,2 +605,81 @@
 +/* R89: observe real calls and releases without changing their result. */
 +extern "C" {
++#if defined(XNU_NIO_VOLATILE_DATA) && XNU_NIO_VOLATILE_DATA
++void nio_volatile_open_result(int);
++#endif
 +static uint64_t nio_ioclient_rows[32][24];
 +static uint64_t nio_ioclient_ticket;
 +static unsigned int nio_ioclient_frozen;
@@ -1038,6 +1041,18 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
 @@ -612,1 +698,2 @@ iokit_remove_connect_reference(LIBKERN_CONSUMED io_object_t obj )
 +	nio_ioclient_record(3, obj, ~0U, 0, (uintptr_t)__builtin_return_address(0));
  	if ((uc = OSDynamicCast(IOUserClient, obj))) {
+@@ -4453,4 +4533,11 @@ is_io_service_open_extended(
++#if defined(XNU_NIO_VOLATILE_DATA) && XNU_NIO_VOLATILE_DATA
++	/* Observe the final original verdict, after MACF, filters and ownership. */
++	if (service && !strcmp(service->getMetaClass()->getClassName(), "AppleKeyStore")) {
++		nio_volatile_open_result(res);
++	}
++#endif
++
+ 	*connection = client;
+ 	*result = res;
+ 
+ 	return err;
 @@ -6322,2 +6409,3 @@ IOUserClient::callExternalMethod(uint32_t selector, IOExternalMethodArguments * args)
  	IOReturn ret;
 +	nio_ioclient_record(1, this, selector, 0, (uintptr_t)__builtin_return_address(0));

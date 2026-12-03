@@ -188,8 +188,8 @@ def adapt_keyevents(text):
     der = text[text.index('struct DerWriter {'):text.index('class AppleKeyStoreUserClient final')]
     der = der.replace('kStateFlags', '4u')
     client = r'''
-class NioVolatileStateClient final : public IOUserClient {
- OSDeclareDefaultStructors(NioVolatileStateClient)
+class AppleKeyStoreUserClient final : public IOUserClient {
+ OSDeclareDefaultStructors(AppleKeyStoreUserClient)
 public:
  IOReturn clientClose() override {terminate();return kIOReturnSuccess;}
  IOReturn externalMethod(uint32_t selector,IOExternalMethodArguments*a,IOExternalMethodDispatch*,OSObject*,void*) override {
@@ -228,12 +228,12 @@ public:
   nio_volatile_state_event(selector,rc,query);return rc;
  }
 };
-OSDefineMetaClassAndStructors(NioVolatileStateClient,IOUserClient)
+OSDefineMetaClassAndStructors(AppleKeyStoreUserClient,IOUserClient)
 static IOReturn nio_open_volatile_state(IOService*service,task_t task,void*security,UInt32 type,OSDictionary*p,IOUserClient**out){
  if(!out)return kIOReturnBadArgument;*out=nullptr;
  if(type || nio_volatile_no_passcode_environment())return kIOReturnNotReady;
- NioVolatileStateClient*c=new NioVolatileStateClient;if(!c)return kIOReturnNoMemory;
- if(!c->initWithTask(task,security,type,p)){c->release();return kIOReturnError;}
+ AppleKeyStoreUserClient*c=new AppleKeyStoreUserClient;if(!c)return kIOReturnNoMemory;
+ if(!c->initWithTask(task,security,type,p) || !c->setProperty("NioVerifiedBlankVolatileReadOnly",true)){c->release();return kIOReturnError;}
  if(!c->attach(service)){c->release();return kIOReturnError;}
  if(!c->start(service)){c->detach(service);c->release();return kIOReturnError;}
  *out=c;nio_volatile_state_event(0xffffffffu,0,0);return 0;

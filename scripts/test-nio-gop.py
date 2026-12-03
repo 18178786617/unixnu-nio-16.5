@@ -84,7 +84,7 @@ static int controls(){
  if(s.newUserClient(nullptr,nullptr,0,(IOUserClient**)nullptr)!=kIOReturnBadArgument)return 3;
  for(clientMode=1;clientMode<4;++clientMode){releases=detaches=0;out=(IOUserClient*)1;if(s.newUserClient(nullptr,nullptr,0,&out)!=kIOReturnError || out || releases!=1 || detaches!=(clientMode==3?1u:0u))return 4;}clientMode=0;
  if(s.newUserClient(nullptr,nullptr,0,nullptr,&out) || !out || stateOpens!=1)return 5;
- NioVolatileStateClient c;IOExternalMethodArguments a;
+ AppleKeyStoreUserClient c;IOExternalMethodArguments a;
  if(c.externalMethod(0,nullptr,nullptr,nullptr,nullptr)!=kIOReturnBadArgument)return 6;
  environment=1;if(c.externalMethod(0,&a,nullptr,nullptr,nullptr)!=kIOReturnNotReady)return 7;environment=0;
  if(c.externalMethod(0,&a,nullptr,nullptr,nullptr))return 8;
@@ -264,13 +264,26 @@ def console_flow_controls(compiler,target,flags,zig):
     lo=patch.index('@@ -271,7 +273,16 @@ _cnputs')
     hi=patch.index('diff --git ',lo)
     block='\n'.join(line[1:] for line in patch[lo:hi].splitlines()[1:] if line.startswith((' ','+')))
+    begin=patch.index('diff --git a/osfmk/kern/printf.c')
+    end=patch.index('diff --git a/pexpert/arm/pe_kprintf.c',begin)
+    part=patch[begin:end]
+    first=part.index('@@ -844,8');second=part.index('@@ -859,8')
+    def applied(hunk):return '\n'.join(line[1:] for line in hunk.splitlines()[1:] if line.startswith((' ','+')))
+    printf_gate=applied(part[first:second])+'\n}\n'+applied(part[second:])
     source='''#include <stdint.h>
 static int disableConsoleOutput;volatile uint32_t nio_console_state[16];static unsigned calls;
 static void assert(bool){}
 static void _cnputc(char,bool){++calls;}
+static void console_write_char(char){++calls;}
+'''+printf_gate+'''
 static void output(char*c,int size,bool poll)
 '''+block+'''assert(c!=nullptr);while(size-- >0)_cnputc(*c++,poll);}
 static int controls(){
+ nio_console_state[0]=0x4e434f31;disableConsoleOutput=1;
+ for(unsigned gate=0;gate<4;++gate){nio_console_state[1]=gate;calls=0;conslog_putc('a');cons_putc_locked('b');if(calls!=(gate<2?2u:0u))return 5;}
+ nio_console_state[0]=0;calls=0;conslog_putc('a');cons_putc_locked('b');if(calls)return 6;
+ disableConsoleOutput=0;calls=0;conslog_putc('a');cons_putc_locked('b');if(calls!=2)return 7;
+ nio_console_state[1]=0;calls=0;
  char bytes[3]={'a','b','c'};
  nio_console_state[0]=0x4e434f31;disableConsoleOutput=1;
  output(bytes,3,false);if(calls!=3 || nio_console_state[10]!=1 || nio_console_state[11]!=1 || nio_console_state[12]!=1)return 1;
@@ -290,7 +303,7 @@ static int controls(){
         else:
             cpp.write_text(source+'\nextern "C" int test(){return controls();}\n');dll=p/'flow.dylib';sdk=run(['xcrun','--sdk','macosx','--show-sdk-path']).strip();run(['xcrun','--sdk','macosx','clang++','-isysroot',sdk,*flags,'-DXNU_NIO_VOLATILE_DATA=1','-dynamiclib',cpp,'-o',dll]);rc=ctypes.CDLL(str(dll)).test()
         if rc:raise AssertionError('Original cnputs flow control failed:'+str(rc))
-    return {'actual8796_cnputs_ARM64_host':True,'disabled_text_only_gate_controls':4,'UI_handoff_and_unrelated_paths_preserved':True,'runtime_verified':False}
+    return {'actual8796_cnputs_ARM64_host':True,'disabled_text_only_gate_controls':7,'UI_handoff_and_unrelated_paths_preserved':True,'runtime_verified':False}
 
 
 def main():
@@ -306,7 +319,7 @@ def main():
     adapted=b.adapt(sources['NativeLegacyDisplay.cpp'])
     keyevents_original=b.read_keyevents_source(args.keyevents_source)
     keyevents=b.adapt_keyevents(keyevents_original)
-    if any(token in keyevents for token in ('case 4:','case 5:','case 9:','case 12:','case 13:','case 26:','case 27:','case 55:','case 101:','case 102:','class AppleKeyStoreUserClient')):
+    if any(token in keyevents for token in ('case 4:','case 5:','case 9:','case 12:','case 13:','case 26:','case 27:','case 55:','case 101:','case 102:','case 103:')):
         raise AssertionError('Unmeasured key/bag/assertion mutation must not be compiled')
     if 'nio_volatile_no_passcode_environment()' not in keyevents or 'native_aks_encode_state(der,sizeof(der),3u)' not in keyevents:
         raise AssertionError('Verified empty volatile environment must gate original no-passcode state')

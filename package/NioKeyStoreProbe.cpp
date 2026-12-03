@@ -10,6 +10,7 @@
 #include <mach/kmod.h>
 #include <sys/vnode.h>
 #include <sys/errno.h>
+extern "C" int proc_selfpid(void);
 extern "C" kmod_info_t g_kernel_kmod_info;
 extern "C" void nio_keyevents_static_init(void) __asm__("__GLOBAL__sub_I_NativeKeyStoreEvents.cpp");
 extern "C" IOService *native_keyevents_allocate(void);
@@ -22,6 +23,13 @@ volatile uint64_t nio_keyevents_service;
 volatile uint32_t nio_state_opens, nio_state_calls, nio_state_queries, nio_state_refusals;
 volatile uint32_t nio_state_last_selector;
 volatile uint32_t nio_state_selector_calls[128];
+volatile uint32_t nio_state_core_opens, nio_state_core_failures, nio_state_core_pid;
+volatile int nio_state_core_status = -1;
+void nio_volatile_open_result(int status) {
+    __atomic_add_fetch(&nio_state_core_opens,1u,__ATOMIC_RELAXED);
+    if(status)__atomic_add_fetch(&nio_state_core_failures,1u,__ATOMIC_RELAXED);
+    nio_state_core_status=status;nio_state_core_pid=proc_selfpid();
+}
 volatile int nio_state_last_status = -1, nio_state_environment_status = -1;
 extern int nio_data_snapshot(uint64_t *,unsigned);
 extern volatile uint32_t native_ram_block_ready,native_ram_block_sparse,native_ram_volatile_only;

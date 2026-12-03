@@ -379,6 +379,47 @@ index b790d0d..287afb9 100644
  
  	/*
  	 *	Create the device service.
+diff --git a/osfmk/kern/printf.c b/osfmk/kern/printf.c
+--- a/osfmk/kern/printf.c
++++ b/osfmk/kern/printf.c
+@@ -844,8 +844,22 @@ extern int disableConsoleOutput;
+ 
++#if defined(XNU_NIO_VOLATILE_DATA) && XNU_NIO_VOLATILE_DATA
++extern volatile uint32_t nio_console_state[16];
++bool nio_console_text_phase(void);
++__attribute__((noinline)) bool nio_console_text_phase(void)
++{
++	return nio_console_state[0] == 0x4e434f31u &&
++	       __atomic_load_n(&nio_console_state[1], __ATOMIC_ACQUIRE) < 2u;
++}
++#endif
++
+ void
+ conslog_putc(char c)
+ {
+-	if (!disableConsoleOutput) {
++	if (!disableConsoleOutput
++#if defined(XNU_NIO_VOLATILE_DATA) && XNU_NIO_VOLATILE_DATA
++	    || nio_console_text_phase()
++#endif
++	    ) {
+ 		console_write_char(c);
+ 	}
+ 
+@@ -859,8 +872,12 @@ conslog_putc(char c)
+ void
+ cons_putc_locked(char c)
+ {
+-	if (!disableConsoleOutput) {
++	if (!disableConsoleOutput
++#if defined(XNU_NIO_VOLATILE_DATA) && XNU_NIO_VOLATILE_DATA
++	    || nio_console_text_phase()
++#endif
++	    ) {
+ 		console_write_char(c);
+ 	}
+ }
+ 
 diff --git a/pexpert/arm/pe_kprintf.c b/pexpert/arm/pe_kprintf.c
 index 65144c7..3c440ec 100644
 --- a/pexpert/arm/pe_kprintf.c

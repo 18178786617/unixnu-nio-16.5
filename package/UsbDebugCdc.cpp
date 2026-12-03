@@ -46,6 +46,8 @@ extern volatile uint32_t nio_keyevents_interests, nio_keyevents_general_interest
 extern volatile uint32_t nio_state_opens, nio_state_calls, nio_state_queries, nio_state_refusals, nio_state_last_selector;
 extern volatile int nio_state_last_status, nio_state_environment_status;
 extern volatile uint32_t nio_state_selector_calls[128];
+extern volatile uint32_t nio_state_core_opens, nio_state_core_failures, nio_state_core_pid;
+extern volatile int nio_state_core_status;
 extern volatile int nio_keyevents_interest_status;
 extern volatile uint32_t native_ram_block_ready, native_ram_block_sparse, native_ram_volatile_only;
 extern volatile uint64_t native_ram_block_reads, native_ram_block_writes, native_ram_block_failures, native_ram_block_resident_bytes;
@@ -1234,6 +1236,8 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         s.reply.writeStr(buf);
         snprintf(buf,sizeof(buf),"[usb] VOLATILESTATE: opens=%u calls=%u queries=%u refused=%u last_selector=%u last_status=%d environment_status=%d keys=unavailable SEP=unavailable sample=racy\r\n",
                  nio_state_opens,nio_state_calls,nio_state_queries,nio_state_refusals,nio_state_last_selector,nio_state_last_status,nio_state_environment_status);
+        s.reply.writeStr(buf);
+        snprintf(buf,sizeof(buf),"[usb] STATEOPEN: final=%u failures=%u last_status=%d pid=%u source=original-is_io_service_open_extended\r\n",nio_state_core_opens,nio_state_core_failures,nio_state_core_status,nio_state_core_pid);
         s.reply.writeStr(buf);
         for(unsigned i=0;i<128;++i)if(nio_state_selector_calls[i]){
             snprintf(buf,sizeof(buf),"[usb] STATECALL: selector=%u calls=%u\r\n",i,nio_state_selector_calls[i]);s.reply.writeStr(buf);
