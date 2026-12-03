@@ -1,0 +1,5 @@
+--- ci/gop-preflight.log ---
+9:     if result.returncode:raise RuntimeError('GOP test compiler failed:\n'+result.stdout+result.stderr)
+10:                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+11: RuntimeError: GOP test compiler failed:
+12:
