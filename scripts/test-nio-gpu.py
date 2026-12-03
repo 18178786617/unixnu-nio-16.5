@@ -41,10 +41,12 @@ struct{const char*name="kernel";}g_kernel_kmod_info;
 struct OSMetaClass{static void*preModLoad(const char*){++sequence;return scenario==1?nullptr:(void*)1;}static int postModLoad(void*){++sequence;return scenario==2?-4:0;}};
 static int kernel_thread_start(void(*)(void*,int),void*,thread_t*t){++started;*t=(void*)1;return scenario==3?-5:0;}
 static void thread_deallocate(thread_t){++released;}
+#if NIO_TEST_PROBE_PRESENT
 extern "C" void probeInitializer(void) __asm__("__GLOBAL__sub_I_GpuProbe.cpp");
 extern "C" void probeInitializer(void){if(sequence!=1)__builtin_trap();++probeInit;}
+#endif
 extern "C" void hardwareInitializer(void) __asm__("__GLOBAL__sub_I_NioGpuHardware.cpp");
-extern "C" void hardwareInitializer(void){if(!probeInit)__builtin_trap();++hardwareInit;}
+extern "C" void hardwareInitializer(void){if(sequence!=1 || probeInit!=NIO_TEST_PROBE_PRESENT)__builtin_trap();++hardwareInit;}
 '''
     suffix=r'''
 static int controls(unsigned value){scenario=value;
@@ -53,7 +55,7 @@ static int controls(unsigned value){scenario=value;
  native_gpu_probe();if(sequence || started)return 2;
  int rc=nio_gpu_request(11);
  if(value==1){if(rc!=-3 || probeInit || hardwareInit || started)return 3;}
- else if(value==2){if(rc!=-4 || probeInit!=1 || hardwareInit!=1 || started)return 4;}
+ else if(value==2){if(rc!=-4 || probeInit!=NIO_TEST_PROBE_PRESENT || hardwareInit!=1 || started)return 4;}
  else if(value==3){if(rc!=-5 || released || gMode)return 5;}
  else if(rc || started!=1 || released!=1 || gMode!=11 || native_adreno_dram_read32!=dramRead32)return 6;
  unsigned before=sequence,n=started;
@@ -66,26 +68,107 @@ static int controls(unsigned value){scenario=value;
         'const unsigned refused[]={0,2,4,5,6,8,10,12,999};for(unsigned bad:refused)')
     flags=['-std=c++17','-O1','-ffreestanding','-fno-builtin','-fno-exceptions','-fno-rtti',
            '-fno-threadsafe-statics','-fno-stack-protector','-fno-sanitize=all','-Werror']
-    source=prefix+builder.request_source()+suffix
     with tempfile.TemporaryDirectory() as td:
         p=Path(td);src=p/'request.cpp';obj=p/'request.o'
-        src.write_text(source+'\n__attribute__((used)) int test(unsigned n){return controls(n);}\n')
         target=['-target','aarch64-ios'] if zig else ['-target','arm64-apple-ios17.0','-isysroot',run(['xcrun','--sdk','iphoneos','--show-sdk-path']).strip()]
-        run([*compiler,*target,*flags,'-c',src,'-o',obj])
-        if obj.read_bytes()[:8]!=bytes.fromhex('cffaedfe0c000001'):raise AssertionError('GPU request notARM64')
-        for mode in range(4):
+        for present in (0,1):
+            initializers={'GpuProbe.cpp':'__GLOBAL__sub_I_GpuProbe.cpp' if present else None,
+                          'NioGpuHardware.cpp':'__GLOBAL__sub_I_NioGpuHardware.cpp'}
+            source=('#define NIO_TEST_PROBE_PRESENT '+str(present)+'\n'+prefix+
+                    builder.late_init_source(initializers)+builder.request_source()+suffix)
+            src.write_text(source+'\n__attribute__((used)) int test(unsigned n){return controls(n);}\n')
+            run([*compiler,*target,*flags,'-c',src,'-o',obj])
+            if obj.read_bytes()[:8]!=bytes.fromhex('cffaedfe0c000001'):raise AssertionError('GPU request notARM64')
+            for mode in range(4):
+                if zig:
+                    src.write_text(source+'\nextern "C" __declspec(dllexport) int test(unsigned n){return controls(n);}\n')
+                    dll=p/('request-%d-%d.dll' % (present,mode))
+                    run([*compiler,'-target','x86_64-windows-gnu',*flags,'-c',src,'-o',obj])
+                    run([zig,'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),obj])
+                else:
+                    src.write_text(source+'\nextern "C" int test(unsigned n){return controls(n);}\n');dll=p/('request-%d-%d.dylib' % (present,mode))
+                    run(['xcrun','--sdk','macosx','clang++','-isysroot',run(['xcrun','--sdk','macosx','--show-sdk-path']).strip(),*flags,'-dynamiclib',src,'-o',dll])
+                lib=ctypes.CDLL(str(dll));rc=lib.test(mode)
+                if zig:ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+                if rc:raise AssertionError('Actual GPU request present%d control%d failed:%d' % (present,mode,rc))
+    return 8
+
+
+def initializer_link_controls(builder,compiler,zig):
+    """Check actual ARM64 object imports and strict two/three-provider links.
+
+    The named providers model staged constructors only. No hardware or original
+    kernel ABI is claimed from these freestanding fixtures.
+    """
+    framework=Path(os.environ.get('NIO_FRAMEWORK',str(DEVICE.parents[1]/'tmp/ios16-framework-qualification')))
+    if not (framework/'kits/XnuPrelink/native_prelink.py').is_file():
+        framework=DEVICE.parent/'framework'
+    spec=importlib.util.spec_from_file_location('gpu_init_macho',framework/'kits/XnuPrelink/native_prelink.py')
+    np=importlib.util.module_from_spec(spec);spec.loader.exec_module(np)
+    target=['-target','aarch64-ios'] if zig else ['-target','arm64-apple-ios17.0','-isysroot',run(['xcrun','--sdk','iphoneos','--show-sdk-path']).strip()]
+    flags=['-std=c++17','-O1','-ffreestanding','-fno-builtin','-fno-exceptions','-fno-rtti',
+           '-fno-threadsafe-statics','-fno-stack-protector','-fno-sanitize=all','-Werror']
+    refused=[]
+    with tempfile.TemporaryDirectory() as td:
+        root=Path(td)
+        for present in (0,1):
+            p=root/str(present);p.mkdir()
+            initializers={'GpuProbe.cpp':'__GLOBAL__sub_I_GpuProbe.cpp' if present else None,
+                          'NioGpuHardware.cpp':'__GLOBAL__sub_I_NioGpuHardware.cpp'}
+            inputs={
+                'request.cpp':'extern "C" void nio_gpu_static_init(void);\nextern "C" int init_entry(){nio_gpu_static_init();return 0;}\n',
+                'glue.cpp':builder.late_init_source(initializers),
+                'hardware.cpp':'extern "C" void hw(void) __asm__("__GLOBAL__sub_I_NioGpuHardware.cpp");\nextern "C" void hw(void){}\n'}
+            if present:
+                inputs['probe.cpp']='extern "C" void probe(void) __asm__("__GLOBAL__sub_I_GpuProbe.cpp");\nextern "C" void probe(void){}\n'
+            objects=[]
+            for name,text in inputs.items():
+                src=p/name;obj=src.with_suffix('.o');src.write_text(text)
+                run([*compiler,*target,*flags,'-c',src,'-o',obj]);objects.append(obj)
+            report=builder.verify_initializer_closure(objects,initializers,np)
+            if report['__GLOBAL__sub_I_GpuProbe.cpp']['definitions']!=present:
+                raise AssertionError('Measured ARM64 optional constructor verdict differs')
+            try:builder.verify_initializer_closure([obj for obj in objects if obj.stem!='hardware'],initializers,np)
+            except ValueError:refused.append('missing real hardware constructor '+str(present))
+            else:raise AssertionError('Missing hardware constructor accepted')
+            bad=p/'bad-glue.cpp'
+            bad.write_text(builder.late_init_source({'GpuProbe.cpp':'__GLOBAL__sub_I_GpuProbe.cpp',
+                                                    'NioGpuHardware.cpp':'__GLOBAL__sub_I_NioGpuHardware.cpp'}))
+            badobj=bad.with_suffix('.o');run([*compiler,*target,*flags,'-c',bad,'-o',badobj])
+            if not present:
+                try:builder.verify_initializer_closure([badobj,*[o for o in objects if o.stem!='glue']],initializers,np)
+                except ValueError:refused.append('R105 nonexistent optional constructor still referenced')
+                else:raise AssertionError('R105 missing constructor accepted by closure')
+            # Separate objects plus the production-generated glue must strictly
+            # link; a source that always defines the optional ctor hid R105.
+            hostobjects=[]
+            for name,text in inputs.items():
+                src=p/name;obj=src.with_suffix('.obj')
+                if zig:
+                    if name=='request.cpp':text=text.replace('extern "C" int init_entry','extern "C" __declspec(dllexport) int init_entry')
+                    src.write_text(text);run([*compiler,'-target','x86_64-windows-gnu',*flags,'-c',src,'-o',obj])
+                else:
+                    run(['xcrun','--sdk','macosx','clang++',*flags,'-c',src,'-o',obj])
+                hostobjects.append(obj)
             if zig:
-                src.write_text(source+'\nextern "C" __declspec(dllexport) int test(unsigned n){return controls(n);}\n')
-                dll=p/('request'+str(mode)+'.dll')
-                run([*compiler,'-target','x86_64-windows-gnu',*flags,'-c',src,'-o',obj])
-                run([zig,'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),obj])
+                link=[zig,'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64']
+                run([*link,'/out:'+str(p/'closed.dll'),*hostobjects])
+                negative=[*link,'/out:'+str(p/'missing.dll'),*[o for o in hostobjects if o.stem!='hardware']]
             else:
-                src.write_text(source+'\nextern "C" int test(unsigned n){return controls(n);}\n');dll=p/('request'+str(mode)+'.dylib')
-                run(['xcrun','--sdk','macosx','clang++','-isysroot',run(['xcrun','--sdk','macosx','--show-sdk-path']).strip(),*flags,'-dynamiclib',src,'-o',dll])
-            lib=ctypes.CDLL(str(dll));rc=lib.test(mode)
-            if zig:ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
-            if rc:raise AssertionError('Actual GPU request control '+str(mode)+' failed:'+str(rc))
-    return 4
+                link=['xcrun','--sdk','macosx','clang++','-dynamiclib','-nostdlib','-Wl,-undefined,error']
+                run([*link,*hostobjects,'-o',p/'closed.dylib'])
+                negative=[*link,*[o for o in hostobjects if o.stem!='hardware'],'-o',p/'missing.dylib']
+            result=subprocess.run(list(map(str,negative)),capture_output=True,text=True)
+            if not result.returncode or '__GLOBAL__sub_I_NioGpuHardware.cpp' not in result.stderr:
+                raise AssertionError('Strict initializer link did not refuse missing provider')
+            refused.append('strict link missing hardware provider '+str(present))
+        for malformed in ({'GpuProbe.cpp':None,'NioGpuHardware.cpp':None},
+                          {'GpuProbe.cpp':'wrong','NioGpuHardware.cpp':'__GLOBAL__sub_I_NioGpuHardware.cpp'},
+                          {'NioGpuHardware.cpp':'__GLOBAL__sub_I_NioGpuHardware.cpp'}):
+            try:builder.late_init_source(malformed)
+            except ValueError:refused.append('invalid measured constructor set')
+            else:raise AssertionError('Invalid constructor measurements accepted')
+    return {'ARM64_object_closure_cases':2,'strict_host_link_cases':2,'refused':refused,'runtime_verified':False}
 
 
 def hardware_controls(compiler,zig):
@@ -349,6 +432,7 @@ def main():
     if '.coherent_walk=0,' not in adapted:raise AssertionError('NIO noncoherent SMMU walk not selected')
     compiler=[str(args.zig),'c++'] if args.zig else ['xcrun','--sdk','iphoneos','clang++']
     requests=request_controls(builder,compiler,args.zig)
+    initializer_links=initializer_link_controls(builder,compiler,args.zig)
     hardware=hardware_controls(compiler,args.zig)
     usb=usb_request_controls(compiler,args.zig)
     outputs={}
@@ -378,7 +462,7 @@ def main():
                 run([*host,*common,'-x','c++',*inputs,'-o',exe])
                 outputs[test]=run([exe]).strip()
     print(json.dumps({'driver_revision':builder.GPU_REV,'kit_revisions':builder.KIT_REVISIONS,
-        'firmware_arrays':arrays,'actual_request_ARM64_host_modes':requests,'actual_wrapper_ARM64_host_modes':hardware,'actual_USB_request_cases':usb,'hardware_peers':outputs,
+        'firmware_arrays':arrays,'actual_request_ARM64_host_modes':requests,'initializer_links':initializer_links,'actual_wrapper_ARM64_host_modes':hardware,'actual_USB_request_cases':usb,'hardware_peers':outputs,
         'no_implicit_boot_hardware_access':True,'no_historical_publication_or_Apple_accelerator':True,
         'production8796compile':'required in fullARM64macOS CI','runtime_verified':False},indent=2))
 

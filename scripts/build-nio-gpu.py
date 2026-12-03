@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 
 GPU_REV = '70771a71795d7e1a78afdb82badd7943adb0a3a0'
@@ -70,16 +71,14 @@ def adapt_probe(text):
 
 
 def request_source():
-    return r'''extern "C" void nio_gpu_hardware_static_init(void) __asm__("__GLOBAL__sub_I_NioGpuHardware.cpp");
-extern "C" void nio_gpu_probe_static_init(void) __asm__("__GLOBAL__sub_I_GpuProbe.cpp") __attribute__((weak_import));
+    return r'''extern "C" void nio_gpu_static_init(void);
 extern "C" int nio_gpu_request(unsigned mode) {
     if(mode!=1 && mode!=3 && mode!=7 && mode!=9 && mode!=11)return kIOReturnBadArgument;
     static unsigned claimed;
     if(__atomic_exchange_n(&claimed,1u,__ATOMIC_ACQ_REL))return kIOReturnExclusiveAccess;
     void *handle=OSMetaClass::preModLoad(g_kernel_kmod_info.name);
     if(!handle)return kIOReturnNoMemory;
-    if(nio_gpu_probe_static_init)nio_gpu_probe_static_init();
-    nio_gpu_hardware_static_init();
+    nio_gpu_static_init();
     const int meta=OSMetaClass::postModLoad(handle);
     if(meta)return meta;
     native_adreno_dram_read32=dramRead32;
@@ -96,6 +95,59 @@ extern "C" void native_gpu_probe(void) {
     // Linked by the board archive, but never starts from boot without a request.
 }
 '''
+
+
+def late_init_source(initializers):
+    """Call only constructors measured in this build's actual Mach-O objects."""
+    names = ('GpuProbe.cpp', 'NioGpuHardware.cpp')
+    need(set(initializers) == set(names), 'GPU constructor measurements incomplete')
+    declarations, calls = [], []
+    for index, name in enumerate(names):
+        symbol = initializers[name]
+        if symbol is None:
+            need(name == 'GpuProbe.cpp', 'GPU hardware metaclass constructor missing')
+            continue
+        need(symbol == '__GLOBAL__sub_I_' + name, 'Unexpected GPU constructor symbol: ' + str(symbol))
+        alias = 'nio_gpu_measured_init_' + str(index)
+        declarations.append('extern "C" void ' + alias + '(void) __asm__("' + symbol + '");')
+        calls.append('    ' + alias + '();')
+    return ('// Generated from actual staged Mach-O constructor measurements.\n' +
+            '\n'.join(declarations) + '\nextern "C" void nio_gpu_static_init(void) {\n' +
+            '\n'.join(calls) + '\n}\n')
+
+
+def object_symbols(data, np):
+    image = np.macho(data)
+    tables = [at for kind, at, _ in image['commands'] if kind == 2]
+    need(image['kind'] == 1 and len(tables) == 1, 'GPU closure requires one relocatable symbol table')
+    start, count, strings, size = struct.unpack_from('<4I', data, tables[0] + 8)
+    need(start + count * 16 <= len(data) and strings + size <= len(data), 'GPU symbol table outside object')
+    result = []
+    for index in range(count):
+        key, kind, section, desc, value = struct.unpack_from('<IBBHQ', data, start + index * 16)
+        if kind & 0xe0 or not kind & 1:
+            continue
+        end = data.find(b'\0', strings + key, strings + size)
+        need(key < size and end >= 0, 'GPU closure symbol string malformed')
+        result.append((data[strings + key:end].decode(), kind, section, desc, value))
+    return result
+
+
+def verify_initializer_closure(objects, initializers, np):
+    late_init_source(initializers)  # Validate exact constructor identities too.
+    symbols = [symbol for path in objects for symbol in object_symbols(path.read_bytes(), np)]
+    wanted = {'_nio_gpu_static_init': True,
+              '__GLOBAL__sub_I_GpuProbe.cpp': initializers['GpuProbe.cpp'] is not None,
+              '__GLOBAL__sub_I_NioGpuHardware.cpp': True}
+    measured = {}
+    for name, present in wanted.items():
+        definitions = [s for s in symbols if s[0] == name and s[1] & 0x0e == 0x0e and s[2]]
+        imports = [s for s in symbols if s[0] == name and not s[1] & 0x0e]
+        need(len(definitions) == int(present), 'GPU constructor definition count differs: ' + name)
+        need(bool(imports) == present, 'GPU constructor call/definition closure differs: ' + name)
+        need(not any(s[3] & 0xc0 for s in definitions + imports), 'GPU constructor must not use weak linkage: ' + name)
+        measured[name] = {'definitions': len(definitions), 'imports': len(imports)}
+    return measured
 
 
 def adapt_driver(name, text):
@@ -181,7 +233,12 @@ def main():
     # no original Apple base source, absolute alias or Apple GPU driver is built.
     includes = [out, board, board / 'pipa', driver, *kits.values(), tree / '.cache/xnu-work/osfmk']
     objects, failures, initializers = [], [], {}
+    glue = out / 'NioGpuLateInit.cpp'
+    sources.append(glue)
     for source in sources:
+        if source == glue:
+            need(not failures, 'A650 real8796 compile failures:\n' + '\n'.join(failures))
+            glue.write_text(late_init_source(initializers), encoding='utf-8')
         need(source.is_file(), 'GPU source missing: ' + str(source))
         record = records['c' if source.suffix == '.c' else 'c++']
         obj = out / (source.stem + '.gpu.o')
@@ -227,6 +284,7 @@ def main():
                          for s in seg['sections']), 'GPU early constructor remained')
             objects.append(obj)
     need(not failures, 'A650 real8796 compile failures:\n' + '\n'.join(failures))
+    initializer_closure = verify_initializer_closure(objects, initializers, np)
     listing = run(['xcrun', 'nm', '-gP', *objects])
     need('IOAcceleratorES' not in listing and 'AGXDeviceUserClient' not in listing,
          'Unqualified Apple accelerator or historical user-client leaked into hardware backend')
@@ -242,6 +300,7 @@ def main():
               'Metal_UI_verified': False, 'runtime_verified': False,
               'firmware_source': {'sha256': hashlib.sha256(firmware).hexdigest(), 'bytes': len(firmware), 'arrays':firmware_arrays},
               'objects': [p.name for p in objects], 'late_initializers': initializers,
+              'initializer_closure': initializer_closure,
               'userspace_clients_allowed': False, 'historical_publish_compiled': False,
               'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest()}
     (out / 'nio-gpu-build.json').write_text(json.dumps(report, indent=2) + '\n')
