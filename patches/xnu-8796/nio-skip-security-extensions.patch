@@ -11,7 +11,7 @@ The historical nio_skip_security_extensions boot argument no longer skips.
 diff --git a/libsa/bootstrap.cpp b/libsa/bootstrap.cpp
 --- a/libsa/bootstrap.cpp
 +++ b/libsa/bootstrap.cpp
-@@ -30,6 +30,11 @@
+@@ -30,6 +30,15 @@
  #include <libkern/kernel_mach_header.h>
  #include <libkern/prelink.h>
  #include <libkern/crypto/sha2.h>
@@ -20,10 +20,14 @@ diff --git a/libsa/bootstrap.cpp b/libsa/bootstrap.cpp
 +extern volatile unsigned int nio_security_stage;
 +extern volatile unsigned int nio_security_img4_version, nio_security_amfi_version;
 +extern volatile unsigned int nio_security_owner_mode;
++extern volatile unsigned int nio_sandbox_policy_registered;
++extern volatile unsigned int nio_sandbox_policy_init_calls, nio_sandbox_policy_bsd_calls;
++extern volatile int nio_sandbox_policy_error;
++volatile int nio_sandbox_load_status = -1;
  }
  
  #define IOKIT_ENABLE_SHARED_PTR
-@@ -514,6 +519,39 @@
+@@ -514,6 +523,49 @@
  	    kOSKextLogLoadFlag,
  	    "Loading security extensions.");
  
@@ -59,6 +63,16 @@ diff --git a/libsa/bootstrap.cpp b/libsa/bootstrap.cpp
 +	nio_security_amfi_version = amfi->TrustCache.version;
 +	nio_security_stage = 4;
 +	printf("NIOSEC: AMFI registered trustcache=%u\n", amfi->TrustCache.version);
++	/* R84: initialize the original Sandbox before MAC policy lockdown. */
++	printf("NIOSEC: loading original Sandbox\n");
++	nio_sandbox_load_status = OSKext::loadKextWithIdentifier("com.apple.security.sandbox", false);
++	if (nio_sandbox_load_status != kOSReturnSuccess || !nio_sandbox_policy_registered ||
++	    nio_sandbox_policy_error != 0 || !nio_sandbox_policy_init_calls) {
++		panic("NIOSEC: original Sandbox policy did not initialize: %d/%d/%u/%u",
++		    nio_sandbox_load_status, nio_sandbox_policy_error,
++		    nio_sandbox_policy_registered, nio_sandbox_policy_init_calls);
++	}
++	printf("NIOSEC: original Sandbox registered; BSD callback remains separately observed\n");
 +
  	extensionsDict = OSKext::copyKexts();
  	if (!extensionsDict) {

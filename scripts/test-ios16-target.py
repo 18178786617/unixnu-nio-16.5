@@ -218,6 +218,28 @@ def security_controls(audit, framework, donor, refused):
     import native_prelink as np
     good = donor.read_bytes()
     image = np.macho(good)
+    sandbox = audit.inspect_sandbox_provider(good, image, np, donor=True)
+    if sandbox['policy_name'] != 'Sandbox' or sandbox['original_init_and_bsd_callback_slots'] != [115, 116]:
+        raise AssertionError('Original20F66 Sandbox policy identity/callbacks differ')
+    for label, address in (
+        ('altered original Sandbox main', 0xfffffff0064bebcc),
+        ('altered original Sandbox ordinary-start trampoline', 0xfffffff0064bc258),
+        ('wrong Sandbox real main pointer', 0xfffffff007ae3e08),
+        ('wrong Sandbox original policy identity', 0xfffffff006ef8d38),
+        ('wrong Sandbox original MAC callback table', 0xfffffff006ef8d58),
+        ('wrong Sandbox source-kernel registration import', 0xfffffff0064e5de4),
+    ):
+        bad = bytearray(good)
+        at = np.backed_offset(image['segments'], address, 4, len(bad)); bad[at] ^= 1
+        try: audit.inspect_sandbox_provider(bad, image, np, donor=True)
+        except ValueError: refused.append(label)
+        else: raise AssertionError('Invalid original Sandbox input accepted: ' + label)
+    old = DEVICE.parents[1] / 'out/cand84-local-7b0d838d/kernel.macho'
+    if old.is_file():
+        raw = old.read_bytes()
+        try: audit.inspect_sandbox_provider(raw, np.macho(raw), np)
+        except ValueError: refused.append('actual R84 has uninitialized Sandbox skip')
+        else: raise AssertionError('R84 skipped Sandbox accepted by current audit')
     report = audit.inspect_security_registration(good, image, np, donor=True)
     if report['amfi_trustcache_version'] != 3 or len(report['code_ranges']) != 6:
         raise AssertionError('Actual20F66 registration evidence incomplete')
@@ -1052,7 +1074,22 @@ def process_snapshot_source_contract(source):
     for field in ('p_ppid', 'p_name', 'p_stat', 'p_flag', 'p_lflag', 'p_crash_behavior', 'p_xstat', 'exit_thread'):
         if not re.search(r'\b' + field + r'\b', proc_header):
             raise AssertionError('Original8796 process field missing: ' + field)
+    mac_patch = (DEVICE / 'patches/xnu-8796/nio-skip-incompatible-security-kexts.patch').read_text()
+    if 'OSKext::start' in mac_patch or any(line.startswith('-') and not line.startswith('---') for line in mac_patch.splitlines()):
+        raise AssertionError('Sandbox restoration must retain original OSKext and MAC behavior')
+    mac_source = (source / 'security/mac_base.c').read_text()
+    mac_header = (source / 'security/mac_policy.h').read_text()
+    mac_ops = re.findall(r'\*\s*(mpo_\w+)\s*;', mac_header.split('struct mac_policy_ops {', 1)[1].split('\n};', 1)[0])
+    if ('#define MAC_POLICY_OPS_VERSION 82' not in mac_header or len(mac_ops) != 335 or
+            [mac_ops.index(name) for name in ('mpo_policy_init', 'mpo_policy_initbsd')] != [115, 116]):
+        raise AssertionError('Original8796 Sandbox MAC callback layout differs from actual20F66')
+    for call, counter, count in (('(*(mpc->mpc_ops->mpo_policy_init))(mpc);', 'nio_sandbox_policy_init_calls', 1),
+                                 ('(*(mpc->mpc_ops->mpo_policy_initbsd))(mpc);', 'nio_sandbox_policy_bsd_calls', 2)):
+        if mac_source.count(call) != count or mac_patch.count(call) != count or mac_patch.count('++' + counter) != count:
+            raise AssertionError('Original MAC callback or post-call count altered: ' + call)
     build_usb = (DEVICE / 'scripts/build-usb-debug.py').read_text()
+    if 'unique actual mac_base.o' not in build_usb:
+        raise AssertionError('Sandbox observation must be the actual MAC provider, never a fallback')
     if "('_nio_abort_snapshot', '_nio_exit_snapshot', '_nio_desktop_exit_snapshot')" not in build_usb:
         raise AssertionError('Exit provider must be the unique real kern_exit.o')
     if abort_patch.count('nio_record_desktop_exit(p, rv, exit_reason);') != 1:

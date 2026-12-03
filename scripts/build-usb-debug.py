@@ -307,6 +307,15 @@ cache_data = (kernel_objects / cache_objects[0]['path']).read_bytes()
 for symbol in ('_nio_cache_snapshot','_nio_data_snapshot'):
     if symbol not in kernel_definitions(cache_data, filetype=1):
         sys.exit('USB cache/Data snapshot must come from kern_exec.o, never archive fallbacks: '+symbol)
+sandbox_objects = [row for row in kernel_report['objects'] if Path(row['path']).name == 'mac_base.o']
+if len(sandbox_objects) != 1:
+    sys.exit('USB Sandbox observations require the unique actual mac_base.o link input')
+sandbox_data = (kernel_objects / sandbox_objects[0]['path']).read_bytes()
+for symbol in ('_nio_sandbox_policy_registered', '_nio_sandbox_policy_init_calls',
+               '_nio_sandbox_policy_bsd_calls', '_nio_sandbox_policy_error',
+               '_nio_sandbox_policy_ops_version', '_nio_sandbox_policy_ops'):
+    if symbol not in kernel_definitions(sandbox_data, filetype=1):
+        sys.exit('USB original Sandbox observations must come from mac_base.o, never archive fallbacks: ' + symbol)
 unresolved = sorted(undefined - resolved)
 (out / 'link-closure.json').write_text(json.dumps({
     'undefined_imports': len(undefined), 'unresolved': unresolved,

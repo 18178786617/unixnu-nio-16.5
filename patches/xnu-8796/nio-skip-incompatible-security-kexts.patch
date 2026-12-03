@@ -1,29 +1,63 @@
-Keep Image4 and AMFI on the genuine OSKext startup path
+Restore the genuine Sandbox policy and observe its original initialization
 
-R57 proved that claiming start success for AppleImage4 without executing it
-leaves img4if NULL. Remove that skip: the donor's genuine kmod start registers
-the interface. Sandbox remains a separate, explicitly unqualified bring-up
-component, not a successful security provider and not part of this fix.
+R84 captured tccd's original "com.apple.tccd: profile not found" abort.
+The previous OSKext early-success branch prevented Sandbox from running.
+Remove that behavior: OSKext now follows its unchanged start/dependency path.
+These scalar observations surround the original MAC callbacks; no return,
+policy operation, registration, failure, profile or permission is replaced.
 ---
-diff --git a/libkern/c++/OSKext.cpp b/libkern/c++/OSKext.cpp
---- a/libkern/c++/OSKext.cpp
-+++ b/libkern/c++/OSKext.cpp
-@@ -8206,6 +8206,18 @@ OSKext::start(bool startDependenciesFlag)
- 	unsigned int                        i, count;
- 	void                              * kmodStartData = NULL;
- 
-+	/* Only the still-unqualified Sandbox path is deferred. Never skip
-+	 * AppleImage4 or AMFI: their real interfaces must exist before trust init.
-+	 */
-+	{
-+		const char *nio_id = getIdentifierCString();
-+		if (nio_id && strcmp(nio_id, "com.apple.security.sandbox") == 0) {
-+			printf("nio: deferred unqualified Sandbox start %s\n", nio_id);
-+			result = kOSReturnSuccess;
-+			goto finish;
-+		}
-+	}
+diff --git a/security/mac_base.c b/security/mac_base.c
+--- a/security/mac_base.c
++++ b/security/mac_base.c
+@@ -122,3 +122,12 @@
+ #if CONFIG_MACF
++volatile unsigned int nio_sandbox_policy_registered;
++volatile unsigned int nio_sandbox_policy_init_calls, nio_sandbox_policy_bsd_calls;
++volatile unsigned int nio_sandbox_policy_ops_version = MAC_POLICY_OPS_VERSION;
++volatile int nio_sandbox_policy_error = -1;
++volatile uintptr_t nio_sandbox_policy_ops;
 +
- 	if (isStarted() || isInterface() || isKernelComponent()) {
- 		result = kOSReturnSuccess;
- 		goto finish;
++static int nio_is_original_sandbox(struct mac_policy_conf *mpc)
++{ return mpc && mpc->mpc_name && strcmp(mpc->mpc_name, "Sandbox") == 0; }
++
+ SYSCTL_NODE(, OID_AUTO, security, CTLFLAG_RW | CTLFLAG_LOCKED, 0,
+     "Security Controls");
+@@ -401,5 +410,6 @@ mac_policy_initbsd(void)
+ 		mpc = mac_get_mpc(i);
+ 		if ((mpc != NULL) && (mpc->mpc_ops->mpo_policy_initbsd != NULL)) {
+ 			(*(mpc->mpc_ops->mpo_policy_initbsd))(mpc);
++			if (nio_is_original_sandbox(mpc)) ++nio_sandbox_policy_bsd_calls;
+ 		}
+ 	}
+@@ -745,10 +755,12 @@ mac_policy_register(struct mac_policy_conf *mpc, mac_policy_handle_t *handlep,
+ 	/* Per-policy initialization. */
+ 	printf("calling mpo_policy_init for %s\n", mpc->mpc_name);
+ 	if (mpc->mpc_ops->mpo_policy_init != NULL) {
+ 		(*(mpc->mpc_ops->mpo_policy_init))(mpc);
++		if (nio_is_original_sandbox(mpc)) ++nio_sandbox_policy_init_calls;
+ 	}
+ 
+ 	if (mac_late && mpc->mpc_ops->mpo_policy_initbsd != NULL) {
+ 		printf("calling mpo_policy_initbsd for %s\n", mpc->mpc_name);
+ 		(*(mpc->mpc_ops->mpo_policy_initbsd))(mpc);
++		if (nio_is_original_sandbox(mpc)) ++nio_sandbox_policy_bsd_calls;
+ 	}
+@@ -762,5 +774,10 @@ mac_policy_register(struct mac_policy_conf *mpc, mac_policy_handle_t *handlep,
+ 	mac_policy_addto_labellist(*handlep, static_entry);
+ 
++	if (nio_is_original_sandbox(mpc)) {
++		nio_sandbox_policy_ops = (uintptr_t)mpc->mpc_ops;
++		nio_sandbox_policy_error = 0;
++		nio_sandbox_policy_registered = 1;
++	}
+ 	printf("Security policy loaded: %s (%s)\n", mpc->mpc_fullname,
+ 	    mpc->mpc_name);
+ 
+@@ -770,6 +787,7 @@ out:
+ 	if (mac_late) {
+ 		mac_policy_release_exclusive();
+ 	}
+ 
++	if (nio_is_original_sandbox(mpc)) nio_sandbox_policy_error = error;
+ 	return error;
+ }

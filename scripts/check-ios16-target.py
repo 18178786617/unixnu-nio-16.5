@@ -352,7 +352,8 @@ def inspect_donor(data, config, framework):
     pin = json.loads((DEVICE / 'scripts/prelink-storage-bindings-20F66.json').read_text())
     storage = inspect_storage_class(data, image, symbols, np, pin, donor=True)
     security = inspect_security_registration(data, image, np, donor=True)
-    return {'security_registration': security, 'storage_class_identity': storage, 'sha256': DONOR, 'architecture': 'arm64', 'format': 'MH_EXECUTE', 'bytes': len(data),
+    sandbox = inspect_sandbox_provider(data, image, np, donor=True)
+    return {'sandbox_provider': sandbox, 'security_registration': security, 'storage_class_identity': storage, 'sha256': DONOR, 'architecture': 'arm64', 'format': 'MH_EXECUTE', 'bytes': len(data),
             'selected_roots': len(config['kernel']['prelink']['roots']), 'libm_pool_verified': True,
             'hid_event_driver': 'codeless-personality-bundle',
             'families': {name: entries[name].get('CFBundleVersion') for name in (
@@ -485,7 +486,8 @@ def inspect_security_registration(data, image, np, *, donor=False):
     if not donor:
         require(amfi.get('_NativePrelinkEarlySecurityInit') == 0xfffffff005707320 + shift,
                 'R57 missing measured20F66 original AMFI early initializer metadata')
-        for marker in (b'NIOSEC: loading original AppleImage4', b'NIOSEC: AMFI registered trustcache='):
+        for marker in (b'NIOSEC: loading original AppleImage4', b'NIOSEC: AMFI registered trustcache=',
+                       b'NIOSEC: loading original Sandbox', b'SANDBOX: provider=original20F66'):
             require(marker in data, 'Genuine ordered security startup/check missing')
     # These slots/stubs are measured in the actual donor, never copied17.7 pins.
     require(pointer(0xfffffff007a0c2c8 + shift) == 0xfffffff0056f439c + shift,
@@ -502,6 +504,66 @@ def inspect_security_registration(data, image, np, *, donor=False):
     return {'mode': 'unchanged20F66-real-provider-registration', 'code_ranges': checked,
             'image4_version': 18, 'amfi_trustcache_version': 3,
             'ordinary_amfi_start_is_null': True, 'runtime_verified': False}
+
+
+def inspect_sandbox_provider(data, image, np, *, donor=False):
+    """Check the genuine20F66 policy, ordinary kmod entry and original imports."""
+    shift = 0 if donor else -0x1000000
+    info = next(s for s in image['segments'] if s['name'] == '__PRELINK_INFO')
+    at = np.backed_offset(image['segments'], info['va'], info['filesize'], len(data))
+    entries = {e['CFBundleIdentifier']: e for e in
+               np.unserialize_xml(data[at:at + info['filesize']])['_PrelinkInfoDictionary']}
+    entry = entries.get('com.apple.security.sandbox')
+    require(entry and entry.get('AppleSecurityExtension') is True and
+            'com.apple.driver.AppleMobileFileIntegrity' in entry['OSBundleLibraries'],
+            'Original20F66 Sandbox metadata/dependency missing')
+    module = np.macho(data, np.backed_offset(image['segments'], entry['_PrelinkExecutableLoadAddr'], 32, len(data)))
+    def read(address, size):
+        offset = np.backed_offset(image['segments'], address + shift, size, len(data))
+        return data[offset:offset + size]
+    def pointer(address):
+        return struct.unpack('<Q', read(address, 8))[0]
+    text = next(s for s in module['segments'] if s['name'] == '__TEXT_EXEC')
+    require(text['va'] == 0xfffffff0064bb000 + shift and text['filesize'] == 177424 and
+            hashlib.sha256(read(0xfffffff0064bb000, 177424)).hexdigest() ==
+            '56bd24e4a438746efa965ad6b04feb5ac43e304e90fcb1cb017af15ea7a86c52',
+            'Original20F66 Sandbox instructions changed')
+    kmod_at = np.backed_offset(image['segments'], entry['_PrelinkKmodInfo'] + 180, 8, len(data))
+    require(struct.unpack_from('<Q', data, kmod_at)[0] == 0xfffffff0064bc258 + shift,
+            'Original Sandbox kmod start changed')
+    require(pointer(0xfffffff007ae3e08) == 0xfffffff0064bebcc + shift,
+            'Original Sandbox ordinary start no longer invokes its real main')
+    require(pointer(0xfffffff006ef8d38) == 0xfffffff005379565 + shift and
+            read(0xfffffff005379565, 8) == b'Sandbox\0', 'Original Sandbox MAC identity changed')
+    require(pointer(0xfffffff006ef8d58) == 0xfffffff006ef8d98 + shift and
+            pointer(0xfffffff006ef8d98 + 115 * 8) == 0xfffffff0064bfe9c + shift and
+            pointer(0xfffffff006ef8d98 + 116 * 8) == 0xfffffff0064c07d8 + shift,
+            'Original Sandbox MAC init/BSD callback ABI changed')
+    first, second, third = struct.unpack('<3I', read(0xfffffff0064e5de4, 12))
+    require(first & 0x9f00001f == 0x90000010 and second & 0xffc003ff == 0xf9400210 and
+            third == 0xd61f0200, 'Original Sandbox MAC import stub changed')
+    imm = ((first >> 29) & 3) | (((first >> 5) & 0x7ffff) << 2)
+    if imm & (1 << 20): imm -= 1 << 21
+    got = ((0xfffffff0064e5de4 + shift) & ~4095) + (imm << 12) + ((second >> 10) & 4095) * 8
+    address = struct.unpack_from('<Q', data, np.backed_offset(image['segments'], got, 8, len(data)))[0]
+    symbols = {name: address for address, names in np.exports(data, image).items() for name in names}
+    require(address == symbols.get('_mac_policy_register'), 'Sandbox MAC import does not bind the actual source kernel')
+    if not donor:
+        require(not entry.get('_NativePrelinkEarlySecurityInit'), 'Ordinary Sandbox start must not initialize twice')
+        require(b'deferred unqualified Sandbox start' not in data, 'R84 Sandbox early-success skip returned')
+        for name in ('_nio_sandbox_policy_registered', '_nio_sandbox_policy_init_calls',
+                     '_nio_sandbox_policy_bsd_calls', '_nio_sandbox_policy_error',
+                     '_nio_sandbox_policy_ops_version', '_nio_sandbox_policy_ops', '_nio_sandbox_load_status'):
+            require(name in symbols, 'Actual original Sandbox observation missing: ' + name)
+        version_at = np.backed_offset(image['segments'], symbols['_nio_sandbox_policy_ops_version'], 4, len(data))
+        require(struct.unpack_from('<I', data, version_at)[0] == 82, 'Sandbox policy ops must match original8796 version82')
+        for marker in (b'NIOSEC: loading original Sandbox', b'SANDBOX: provider=original20F66',
+                       b'NIOSEC: original Sandbox policy did not initialize:'):
+            require(marker in data, 'Original Sandbox load/check/USB consumer missing')
+    return {'ordinary_start_calls_real_main': True, 'original_instructions_unchanged': True,
+            'actual_mac_policy_register_import': True, 'source_ops_version': 82,
+            'policy_name': 'Sandbox', 'original_init_and_bsd_callback_slots': [115, 116],
+            'runtime_verified': False}
 
 
 def inspect_trust_cache_startup(data, image, np):
@@ -888,12 +950,13 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             require(name in symbols, 'USB candidate missing linked symbol: ' + name)
         for marker in (b'NIOUSB InitIOKit hook', b'NIOUSB probe enable=', b'j716f-usb', b'J716FDBG01'):
             require(marker in data, 'USB candidate missing code/descriptor: ' + marker.decode())
-    matching_report, storage_report, trust_report, security_report, vm_report, pan_report, aes_report = (None,) * 7
+    matching_report, storage_report, trust_report, security_report, vm_report, pan_report, aes_report, sandbox_report = (None,) * 8
     if require_ufs:
         aes_report = inspect_aes_provider(data, image, np)
         pan_report = inspect_native_pan_scopes(data, image, np)
         vm_report = inspect_native_vm_geometry(data, image, np)
         security_report = inspect_security_registration(data, image, np)
+        sandbox_report = inspect_sandbox_provider(data, image, np)
         trust_report = inspect_trust_cache_startup(data, image, np)
         matching_report = inspect_ufs_matching(data, image, symbols, np)
         pin = json.loads((DEVICE / 'scripts/prelink-storage-bindings-20F66.json').read_text())
@@ -922,7 +985,7 @@ def inspect_kernel(path, framework, require_usb=False, require_ufs=False):
             'sparse_prelink_marker': 1, 'usb_linkage_checked': require_usb,
             'ufs_linkage_checked': require_ufs, 'ufs_matching': matching_report,
             'storage_class_identity': storage_report, 'trust_cache_startup': trust_report,
-            'security_registration': security_report, 'native_vm_geometry': vm_report,
+            'security_registration': security_report, 'sandbox_provider': sandbox_report, 'native_vm_geometry': vm_report,
             'native_pan_scopes': pan_report, 'aes_provider': aes_report,
             'process_snapshot_provider': process_report, 'execution_snapshot_provider': execution_report,
             'sysctl_snapshot_provider': sysctl_report, 'abort_snapshot_provider': abort_report,

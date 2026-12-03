@@ -228,8 +228,9 @@ def security_provider_controls(cxx, target, zig=None):
         raise AssertionError('R57 provider loading must not short-circuit or fake an interface')
     deferred = (DEVICE / 'patches/xnu-8796/nio-skip-incompatible-security-kexts.patch').read_text()
     deferred_added = '\n'.join(line[1:] for line in deferred.splitlines() if line.startswith('+') and not line.startswith('+++'))
-    if '"com.apple.security.AppleImage4"' in deferred_added or '"com.apple.driver.AppleMobileFileIntegrity"' in deferred_added:
-        raise AssertionError('Genuine Image4/AMFI start must not be skipped')
+    if ('OSKext::start' in deferred or 'kOSReturnSuccess' in deferred_added or
+            'goto finish;' in deferred_added or 'return error;' in deferred_added):
+        raise AssertionError('Original Sandbox/Image4/AMFI starts and MAC results must not be skipped')
     prefix = '''#include <stddef.h>
 static int mode, calls, panics, order_errors;
 static unsigned owner_chip, wrong_chip;
@@ -244,6 +245,8 @@ static image4 *img4if;
 static struct integrity *amfi;
 volatile unsigned int nio_security_stage, nio_security_img4_version, nio_security_amfi_version;
 volatile unsigned int nio_security_owner_mode;
+volatile unsigned int nio_sandbox_policy_registered, nio_sandbox_policy_init_calls, nio_sandbox_policy_bsd_calls;
+volatile int nio_sandbox_policy_error, nio_sandbox_load_status;
 static const int kOSReturnSuccess = 0;
 static int printf(const char *, ...) { return 0; }
 struct OSKext {
@@ -257,10 +260,19 @@ struct OSKext {
    if (mode != 1) img4if = &img4;
    return mode == 4 ? 5 : 0;
   }
-  if (calls != 2 || !img4if || nio_security_stage != 3) { ++order_errors; return 5; }
-  if (mode != 2) amfi = &integrity;
-  integrity.TrustCache.version = mode == 3 ? 1 : 3;
-  return 0;
+  if (calls == 2) {
+   if (!img4if || nio_security_stage != 3) { ++order_errors; return 5; }
+   if (mode != 2) amfi = &integrity;
+   integrity.TrustCache.version = mode == 3 ? 1 : 3;
+   return 0;
+  }
+  if (calls != 3 || !amfi || nio_security_stage != 4 || nio_sandbox_policy_registered) {
+   ++order_errors; return 5;
+  }
+  nio_sandbox_policy_registered = mode == 10 ? 0 : 1;
+  nio_sandbox_policy_init_calls = mode == 12 ? 0 : 1;
+  nio_sandbox_policy_error = mode == 11 ? 12 : 0;
+  return mode == 9 ? 5 : 0;
  }
 };
 // Unit-test panic sink exits this void block; no production panic is changed.
@@ -270,14 +282,20 @@ static void actual_security_startup() {
     suffix = '''
 }
 static int controls() {
- for (mode = 0; mode < 9; ++mode) {
+ for (mode = 0; mode < 13; ++mode) {
   calls = panics = order_errors = 0; img4if = NULL; amfi = NULL;
   nio_security_stage = nio_security_img4_version = nio_security_amfi_version = nio_security_owner_mode = 0;
+  nio_sandbox_policy_registered = nio_sandbox_policy_init_calls = nio_sandbox_policy_bsd_calls = 0;
+  nio_sandbox_policy_error = nio_sandbox_load_status = -1;
   actual_security_startup();
   if (order_errors) return 30 + mode;
   if (mode == 0) {
-   if (panics || calls != 2 || nio_security_stage != 4 ||
+   if (panics || calls != 3 || nio_security_stage != 4 || nio_sandbox_load_status ||
+       nio_sandbox_policy_registered != 1 || nio_sandbox_policy_init_calls != 1 ||
+       nio_sandbox_policy_error || nio_sandbox_policy_bsd_calls ||
        nio_security_img4_version != 18 || nio_security_amfi_version != 3 || nio_security_owner_mode != 1) return 10;
+  } else if (mode >= 9) {
+   if (panics != 1 || calls != 3 || nio_security_stage != 4) return 40 + mode;
   } else if (panics != 1 || nio_security_stage == 4 ||
              ((mode == 2 || mode == 3) ? calls != 2 : calls != 1)) return 20 + mode;
  }
@@ -308,12 +326,93 @@ static int controls() {
             exe = directory / 'actual-security'
             run([*cxx, '-std=c++17', source, '-o', exe])
             run([exe])
-    return {'original_provider_order': 'Image4->AMFI', 'actual_arm64_compiled': True,
+    return {'original_provider_order': 'Image4->AMFI->Sandbox', 'actual_arm64_compiled': True,
             'missing_image4_refused': True, 'missing_amfi_refused': True,
             'stale_interface_refused': True, 'load_failure_refused': True,
             'wrong_selected_owner_mode_refused': True, 'null_mode_selector_refused': True,
             'null_permissive_environment_refused': True, 'stale_image4_mode_api_refused': True,
-            'executed_modes': 9, 'runtime_verified': False}
+            'sandbox_load_and_real_policy_required': True,
+            'sandbox_missing_registration_init_and_error_refused': True,
+            'executed_modes': 13, 'runtime_verified': False}
+
+
+def sandbox_policy_controls(cc, target, zig=None):
+    """Compile/execute the actual MAC observation hunks, preserving each callback."""
+    patch = (DEVICE / 'patches/xnu-8796/nio-skip-incompatible-security-kexts.patch').read_text()
+    chunks = re.split(r'^@@[^\n]*\n', patch, flags=re.M)[1:]
+    blocks = ['\n'.join(line[1:] for line in chunk.splitlines()
+                        if line.startswith(('+', ' '))) for chunk in chunks]
+    if len(blocks) != 5 or any(line.startswith('-') and not line.startswith('---') for line in patch.splitlines()):
+        raise AssertionError('Sandbox observation must preserve original MAC code')
+    declarations = blocks[0].split('SYSCTL_NODE', 1)[0].removeprefix('#if CONFIG_MACF\n')
+    prefix = r'''#include <stdint.h>
+#include <stddef.h>
+#define MAC_POLICY_OPS_VERSION 82
+struct mac_policy_conf;
+struct mac_policy_ops {void(*mpo_policy_init)(struct mac_policy_conf*);void(*mpo_policy_initbsd)(struct mac_policy_conf*);};
+struct mac_policy_conf {const char*mpc_name;const char*mpc_fullname;const struct mac_policy_ops*mpc_ops;};
+static int mac_late,init_calls,bsd_calls,callback_order_error,unlocks;
+static struct mac_policy_conf*active_policy;
+static int strcmp(const char*a,const char*b){while(*a && *a==*b){++a;++b;}return (unsigned char)*a-(unsigned char)*b;}
+static int printf(const char*,...){return 0;}
+static struct mac_policy_conf*mac_get_mpc(unsigned i){(void)i;return active_policy;}
+static void mac_policy_addto_labellist(unsigned handle,int stat){(void)handle;(void)stat;}
+static void mac_policy_release_exclusive(void){++unlocks;}
+'''
+    callbacks = '\nstatic void actual_callbacks(struct mac_policy_conf*mpc) {\n' + blocks[2] + '\n}\n'
+    complete = ('\nstatic void actual_registered(struct mac_policy_conf*mpc) {\n'
+                'unsigned handle=0,*handlep=&handle;int static_entry=1;\n' + blocks[3] + '\n}\n')
+    bsd = ('\nstatic void actual_bsd(void) { struct mac_policy_conf*mpc; for(unsigned i=0;i<1;++i) {\n'
+           + blocks[1] + '\n}\n')
+    error = '\nstatic int actual_error(struct mac_policy_conf*mpc,int error) {\n' + blocks[4] + '\n'
+    suffix = r'''
+static void init_cb(struct mac_policy_conf*p){(void)p;if(nio_sandbox_policy_init_calls || nio_sandbox_policy_registered)++callback_order_error;++init_calls;}
+static void bsd_cb(struct mac_policy_conf*p){(void)p;if(nio_sandbox_policy_bsd_calls)++callback_order_error;++bsd_calls;}
+static void clear(void){nio_sandbox_policy_registered=nio_sandbox_policy_init_calls=nio_sandbox_policy_bsd_calls=0;nio_sandbox_policy_ops=0;nio_sandbox_policy_error=-1;init_calls=bsd_calls=callback_order_error=unlocks=0;}
+static int controls(void){
+ struct mac_policy_ops ops={init_cb,bsd_cb},none={0,0};
+ struct mac_policy_conf policy={"Sandbox","Seatbelt sandbox policy",&ops},other={"Other","other",&ops};
+ clear();if(nio_is_original_sandbox(0) || nio_is_original_sandbox(&other))return 1;
+ struct mac_policy_conf near=policy;near.mpc_name="SandboxExtra";if(nio_is_original_sandbox(&near))return 2;
+ near.mpc_name=0;if(nio_is_original_sandbox(&near))return 3;
+ mac_late=0;actual_callbacks(&policy);
+ if(init_calls!=1 || bsd_calls || callback_order_error || nio_sandbox_policy_init_calls!=1 || nio_sandbox_policy_registered)return 4;
+ actual_registered(&policy);if(nio_sandbox_policy_registered!=1 || nio_sandbox_policy_error || nio_sandbox_policy_ops!=(uintptr_t)&ops)return 5;
+ active_policy=&policy;actual_bsd();if(bsd_calls!=1 || nio_sandbox_policy_bsd_calls!=1 || callback_order_error)return 6;
+ clear();mac_late=1;actual_callbacks(&policy);
+ if(init_calls!=1 || bsd_calls!=1 || nio_sandbox_policy_init_calls!=1 || nio_sandbox_policy_bsd_calls!=1 || callback_order_error)return 7;
+ actual_registered(&policy);if(nio_sandbox_policy_registered!=1)return 8;
+ clear();mac_late=0;actual_callbacks(&other);actual_registered(&other);active_policy=&other;actual_bsd();
+ if(init_calls!=1 || bsd_calls!=1 || nio_sandbox_policy_registered || nio_sandbox_policy_ops || nio_sandbox_policy_init_calls || nio_sandbox_policy_bsd_calls || nio_sandbox_policy_error!=-1)return 9;
+ clear();mac_late=1;if(actual_error(&policy,17)!=17 || nio_sandbox_policy_error!=17 || unlocks!=1 || nio_sandbox_policy_registered)return 10;
+ clear();mac_late=0;if(actual_error(&other,23)!=23 || nio_sandbox_policy_error!=-1 || unlocks)return 11;
+ clear();policy.mpc_ops=&none;active_policy=&policy;actual_callbacks(&policy);actual_registered(&policy);actual_bsd();
+ if(init_calls || bsd_calls || nio_sandbox_policy_init_calls || nio_sandbox_policy_bsd_calls || nio_sandbox_policy_registered!=1)return 12;
+ clear();active_policy=0;actual_bsd();if(bsd_calls || nio_sandbox_policy_bsd_calls)return 13;
+ return 0;
+}
+'''
+    text = prefix + declarations + callbacks + complete + bsd + error + suffix
+    cxx = [*cc[:-1], 'c++'] if cc[-1] in ('cc', 'clang') else list(cc)
+    flags = ['-O2', '-std=c++17', '-ffreestanding', '-fno-stack-protector', '-fno-sanitize=all', '-Werror']
+    with tempfile.TemporaryDirectory() as td:
+        root=Path(td);src=root/'actual-sandbox.cpp';obj=root/'actual-sandbox.o'
+        src.write_text(text+'\n__attribute__((used)) int test(void){return controls();}\n')
+        run([*cxx,*target,*flags,'-c',src,'-o',obj]);check_arm64(obj)
+        if sys.platform=='win32':
+            dll=root/'actual-sandbox.dll';src.write_text(text+'\nextern "C" __declspec(dllexport) int test(void){return controls();}\n')
+            # Zig injects its own unused rtlib flag for this host-only C++ DLL;
+            # retain Werror for source diagnostics and the full ARM64 compile.
+            run([*cxx,'-target','x86_64-windows-gnu',*flags,'-Wno-unused-command-line-argument','-c',src,'-o',obj])
+            run([str(zig),'lld-link','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(dll),obj])
+            lib=ctypes.CDLL(str(dll));result=lib.test();ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+            if result:raise AssertionError('Actual Sandbox MAC observation control: '+str(result))
+        else:
+            exe=root/'actual-sandbox';src.write_text(text+'\nint main(void){return controls();}\n')
+            run([*cxx,*flags,'-fhosted',src,'-o',exe]);run([exe])
+    return {'actual_MAC_observation_hunks_arm64_and_host': True, 'executed_controls': 13,
+            'original_callback_then_count': True, 'original_error_and_other_policies_unchanged': True,
+            'registration_is_not_profile_runtime_acceptance': True, 'runtime_verified': False}
 
 
 def native_page_geometry_controls(cc, target, zig=None):
@@ -1339,6 +1438,7 @@ def main():
     warning_controls = warning_recipe_controls(namespace, args.zig, sdk)
     trust_controls = trust_cache_gate_controls(cc, target)
     security_controls = security_provider_controls(cxx, target, args.zig)
+    sandbox_controls = sandbox_policy_controls(cc, target, args.zig)
     geometry_controls = native_page_geometry_controls(cc, target, args.zig)
     process_controls = process_snapshot_controls(cc, target, args.zig)
     execution_controls = execution_snapshot_controls(cc, target, args.zig)
@@ -1621,6 +1721,7 @@ char *strstr(const char *s, const char *needle) {
                       'warning_recipe_controls': warning_controls,
                       'trust_cache_gate_controls': trust_controls,
                       'security_provider_controls': security_controls,
+                      'sandbox_policy_controls': sandbox_controls,
                       'native_vm_geometry_controls': geometry_controls,
                       'process_snapshot_controls': process_controls,
                       'execution_snapshot_controls': execution_controls,

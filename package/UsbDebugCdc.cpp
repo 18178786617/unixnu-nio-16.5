@@ -45,6 +45,10 @@ extern volatile uint64_t native_ram_block_reads, native_ram_block_writes, native
 extern volatile unsigned int nio_trust_cache_stage;
 extern volatile unsigned int nio_security_stage, nio_security_img4_version, nio_security_amfi_version;
 extern volatile unsigned int nio_security_owner_mode;
+extern volatile unsigned int nio_sandbox_policy_registered;
+extern volatile unsigned int nio_sandbox_policy_init_calls, nio_sandbox_policy_bsd_calls, nio_sandbox_policy_ops_version;
+extern volatile uintptr_t nio_sandbox_policy_ops;
+extern volatile int nio_sandbox_policy_error, nio_sandbox_load_status;
 extern volatile uint32_t native_aes_kat_status, native_aes_interface_status, native_aes_registered;
 extern volatile uint32_t native_aes_completed, native_aes_unsupported_key;
 extern volatile uint32_t native_aes_last_unsupported_selector, native_aes_nonce_key_uses, native_aes_fairplay_key_uses;
@@ -858,6 +862,12 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         s.reply.writeStr(buf);
         snprintf(buf, sizeof(buf), "[usb] SECURITY: stage=%u img4_version=%u amfi_trustcache_version=%u owner_mode=%u provider=original20F66 (1=img4-enter 2=img4-registered 3=amfi-enter 4=amfi-registered)\r\n",
                  nio_security_stage, nio_security_img4_version, nio_security_amfi_version, nio_security_owner_mode);
+        s.reply.writeStr(buf);
+        snprintf(buf, sizeof(buf), "[usb] SANDBOX: provider=original20F66 load=%d registered=%u init_calls=%u bsd_calls=%u error=%d ops_version=%u ops=%llx sample=racy\r\n",
+                 nio_sandbox_load_status, nio_sandbox_policy_registered,
+                 nio_sandbox_policy_init_calls, nio_sandbox_policy_bsd_calls,
+                 nio_sandbox_policy_error, nio_sandbox_policy_ops_version,
+                 static_cast<unsigned long long>(nio_sandbox_policy_ops));
         s.reply.writeStr(buf);
         snprintf(buf, sizeof(buf), "[usb] PAGEGEOM: vm_shift=%d user32_shift=%u required=12 provider=real-xnu8796\r\n",
                  PAGE_SHIFT_CONST, page_shift_user32);
