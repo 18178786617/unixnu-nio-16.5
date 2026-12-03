@@ -1,0 +1,49 @@
+--- nio/ios-16.5-20F66/nio/logs/archive-11-build-nio-gpu.log ---
+8:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-gpu.py", line 38, in need
+9:     raise ValueError(message)
+10: ValueError: A650 real8796 compile failures:
+11: NioGpuHardware.cpp
+12: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/NioGpuHardware.cpp:148:25: error: cannot initialize a parameter of type 'IOService *' with an rvalue of type 'IOPlatformExpert *'
+13:   148 |     if(!service->attach(IOService::getPlatform())) {service->release();IOLockFree(hw.lock);hw.lock=nullptr;return kIOReturnError;}
+14:       |                         ^~~~~~~~~~~~~~~~~~~~~~~~
+15: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/iokit/IOKit/IOServicePM.h:40:7: note: 'IOPlatformExpert' is not defined, but forward declared here; conversion would be valid if it was derived from 'IOService'
+
+--- ci/artifacts-preflight.log ---
+9: ```text
+10: --- ci/build-console.log ---
+11: 1: ValueError: R103 archive object differs from compiled input: NativeLegacyDisplay.late.o
+12: ```
+13: 
+14: CI kernel-only PASS: no dmg/full-image packaging step
+
+--- ci/build-console.log ---
+106:   "_nio_volatile_open_result", referenced from:
+107:       _is_io_service_open_extended in IOUserClient.cpo
+108: ld: symbol(s) not found for architecture arm64
+109: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+110: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+111: make[2]: *** [build_all] Error 2
+112: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+146:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-gpu.py", line 38, in need
+147:     raise ValueError(message)
+148: ValueError: A650 real8796 compile failures:
+149: NioGpuHardware.cpp
+150: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/NioGpuHardware.cpp:148:25: error: cannot initialize a parameter of type 'IOService *' with an rvalue of type 'IOPlatformExpert *'
+151:   148 |     if(!service->attach(IOService::getPlatform())) {service->release();IOLockFree(hw.lock);hw.lock=nullptr;return kIOReturnError;}
+152:       |                         ^~~~~~~~~~~~~~~~~~~~~~~~
+153: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/iokit/IOKit/IOServicePM.h:40:7: note: 'IOPlatformExpert' is not defined, but forward declared here; conversion would be valid if it was derived from 'IOService'
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871180: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871181: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871182: Undefined symbols for architecture arm64:
+871183:   "_native_legacy_display_late_probe", referenced from:
+871184:       _bsd_init in bsd_init.o
+871185:       _bsd_autoconf in bsd_init.o
+871205:   "_nio_volatile_open_result", referenced from:
+871206:       _is_io_service_open_extended in IOUserClient.cpo
+871207: ld: symbol(s) not found for architecture arm64
+871208: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871209: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871210: make[2]: *** [build_all] Error 2
+871211: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
