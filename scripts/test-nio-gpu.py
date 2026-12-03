@@ -522,6 +522,18 @@ def main():
         raise AssertionError('The diagnostic suppression must be scoped with a pragma pop after the macro')
     if 'nio20f66_accel_odr_use' not in actual or '&Nio20F66Accelerator::metaClass' not in actual:
         raise AssertionError('R114 requires an ODR reference to the accelerator metaclass/KTV symbols')
+    # R116: the staged service must no longer answer IOServiceOpen with a counted
+    # unsupported stub. The accepted client is intentionally lifecycle-only; no
+    # Metal command path or drawing is claimed by this gate.
+    uc_body = actual.split('IOReturn Nio20F66Accelerator::newUserClient', 1)[1].split('\n}', 1)[0]
+    if ('new Nio20F66MetalUserClient' not in uc_body or '*handler = client' not in uc_body or
+            'kIOReturnUnsupported' in uc_body):
+        raise AssertionError('R116 must return a real owner IOUserClient from the staged accelerator')
+    for counter in ('nio_accel_uc_accepted', 'nio_accel_uc_closed', 'nio_accel_uc_methods'):
+        if counter not in actual or counter not in (DEVICE / 'package/UsbDebugCdc.cpp').read_text():
+            raise AssertionError('R116 user-client lifecycle counter missing: ' + counter)
+    if 'minimum_owner_user_client' not in builder_text:
+        raise AssertionError('R116 build report must disclose the lifecycle-only client')
     # mode12 must reach the measured accelerator staging: the request gate and
     # the metal() dispatch must both accept it.
     if 'mode!=12' not in builder_text or 'mode!=1 && mode!=3 && mode!=7 && mode!=9 && mode!=11 && mode!=12' not in builder_text:

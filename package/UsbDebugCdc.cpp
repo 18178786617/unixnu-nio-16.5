@@ -46,6 +46,9 @@ extern volatile uint32_t nio_console_state[16], nio_console_qstate[16];
 // archive; weak references keep this USB probe usable in kernels without it.
 extern unsigned int nio_accel_property_reads __attribute__((weak_import));
 extern unsigned int nio_accel_open_attempts __attribute__((weak_import));
+extern unsigned int nio_accel_uc_accepted __attribute__((weak_import));
+extern unsigned int nio_accel_uc_closed __attribute__((weak_import));
+extern unsigned int nio_accel_uc_methods __attribute__((weak_import));
 extern volatile uint32_t nio_keyevents_interests, nio_keyevents_general_interests, nio_keyevents_refused_opens;
 extern volatile uint32_t nio_state_opens, nio_state_calls, nio_state_queries, nio_state_refusals, nio_state_last_selector;
 extern volatile int nio_state_last_status, nio_state_environment_status;
@@ -1747,9 +1750,12 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         const OSReturn krc = OSKextLoadKextWithIdentifier("com.apple.iokit.IOGPUFamily");
         snprintf(buf, sizeof(buf), "[usb] METAL: IOGPUFamily load rc=%d\r\n", (int)krc);
         s.reply.writeStr(buf);
-        snprintf(buf, sizeof(buf), "[usb] METALACCEL: properties=%u opens=%u\r\n",
+        snprintf(buf, sizeof(buf), "[usb] METALACCEL: properties=%u opens=%u accepted=%u closes=%u methods=%u\r\n",
                  &nio_accel_property_reads ? nio_accel_property_reads : 0u,
-                 &nio_accel_open_attempts ? nio_accel_open_attempts : 0u);
+                 &nio_accel_open_attempts ? nio_accel_open_attempts : 0u,
+                 &nio_accel_uc_accepted ? nio_accel_uc_accepted : 0u,
+                 &nio_accel_uc_closed ? nio_accel_uc_closed : 0u,
+                 &nio_accel_uc_methods ? nio_accel_uc_methods : 0u);
         s.reply.writeStr(buf);
         static const char *mnames[] = {"IOAcceleratorES", "IOAccelerator", "IOGPUDevice",
                                        "AGXAccelerator", "IOGPUFamily", "NativeAdreno"};

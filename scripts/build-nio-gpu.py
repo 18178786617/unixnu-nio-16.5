@@ -19,7 +19,7 @@ import subprocess
 GPU_REV = '70771a71795d7e1a78afdb82badd7943adb0a3a0'
 BOARD_REV = '76508c6db3d374c0c8ca4c50ee2e949464204a04'
 BOARD_HASHES = {
-    'GpuProbe.cpp': '3a78bc40ea190b35e2cae48c6c61952b43b4af34125bf83615e492571b7e4327',
+    'GpuProbe.cpp': 'b50870ec069f549a668a3ffe55eca68a3f1c91d478dee6dbf09b049ad579fe7a',
     'GpuPowerBoard.h': '5f93516e58e51d12818abec8b2245f82aafd035aa230bb18921374f06fe6dba4',
     'pipa/A650Gmu.c': 'be556a4c22f680d76efbf50fc9e1ad7e8da30f5601c64091a9a2408cd3a749b6',
     'pipa/A650Gmu.h': '1b4ed3fdffc5e9442f3915ef15a24e825aae8ce18dba61f1872e3248135f7423',
@@ -315,6 +315,7 @@ def main():
     report = {'driver_revision': GPU_REV, 'board_revision': BOARD_REV, 'kit_revisions': KIT_REVISIONS,
               'mode': 'A650-hardware-backend-explicit-USB-only', 'target': TRIPLE, 'Apple_accelerator_bound': False,
               'Measured_IOAcceleratorES_superclass_patch': True,
+              'minimum_owner_user_client': True,
               'Metal_UI_verified': False, 'runtime_verified': False,
               'firmware_source': {'sha256': hashlib.sha256(firmware).hexdigest(), 'bytes': len(firmware), 'arrays':firmware_arrays},
               'objects': [p.name for p in objects], 'late_initializers': initializers,

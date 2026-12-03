@@ -1616,6 +1616,50 @@ bool selfTest() {
  * discovery can be verified before any Metal command path is claimed. */
 extern "C" unsigned nio_accel_property_reads = 0;
 extern "C" unsigned nio_accel_open_attempts = 0;
+extern "C" unsigned nio_accel_uc_accepted = 0;
+extern "C" unsigned nio_accel_uc_closed = 0;
+extern "C" unsigned nio_accel_uc_methods = 0;
+
+/* R116: an owner-owned minimum IOUserClient.  It deliberately does not draw,
+ * allocate GPU memory or answer Metal methods: it exists to prove that the real
+ * plugin discovery can cross IOServiceOpen on this 20F66 kernel before any
+ * render path is claimed.  Every lifecycle call is counted for USB evidence. */
+class Nio20F66MetalUserClient : public IOUserClient {
+    OSDeclareDefaultStructors(Nio20F66MetalUserClient)
+public:
+    bool initWithTask(task_t owningTask, void *securityID, UInt32 type,
+                      OSDictionary *properties) APPLE_KEXT_OVERRIDE;
+    IOReturn clientClose(void) APPLE_KEXT_OVERRIDE;
+    IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *arguments,
+                            IOExternalMethodDispatch *dispatch, OSObject *target,
+                            void *reference) APPLE_KEXT_OVERRIDE;
+};
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-const-variable"
+#pragma clang diagnostic ignored "-Wunused-variable"
+OSDefineMetaClassAndStructors(Nio20F66MetalUserClient, IOUserClient)
+#pragma clang diagnostic pop
+static inline void nio20f66_uc_odr_use() {
+    (void)&Nio20F66MetalUserClient::gMetaClass;
+    (void)&Nio20F66MetalUserClient::metaClass;
+}
+bool Nio20F66MetalUserClient::initWithTask(task_t owningTask, void *securityID,
+                                           UInt32 type, OSDictionary *properties) {
+    if (!IOUserClient::initWithTask(owningTask, securityID, type, properties)) return false;
+    ++nio_accel_uc_accepted;
+    return true;
+}
+IOReturn Nio20F66MetalUserClient::clientClose(void) {
+    ++nio_accel_uc_closed;
+    return IOUserClient::clientClose();
+}
+IOReturn Nio20F66MetalUserClient::externalMethod(uint32_t selector,
+                                                 IOExternalMethodArguments *arguments,
+                                                 IOExternalMethodDispatch *dispatch,
+                                                 OSObject *target, void *reference) {
+    ++nio_accel_uc_methods;
+    return kIOReturnUnsupported;
+}
 
 struct NioOSMetaView {
     void *vt;
@@ -1659,11 +1703,20 @@ static inline void nio20f66_accel_odr_use() {
     (void)&Nio20F66Accelerator::metaClass;
 }
 
-IOReturn Nio20F66Accelerator::newUserClient(task_t, void *, UInt32,
-                                            OSDictionary *, IOUserClient **handler) {
+IOReturn Nio20F66Accelerator::newUserClient(task_t owningTask, void *securityID,
+                                            UInt32 type, OSDictionary *properties,
+                                            IOUserClient **handler) {
     ++nio_accel_open_attempts;
-    if (handler) *handler = nullptr;
-    return kIOReturnUnsupported;
+    if (!handler) return kIOReturnBadArgument;
+    *handler = nullptr;
+    Nio20F66MetalUserClient *client = new Nio20F66MetalUserClient;
+    if (!client) return kIOReturnNoMemory;
+    if (!client->initWithTask(owningTask, securityID, type, properties)) {
+        client->release();
+        return kIOReturnError;
+    }
+    *handler = client;
+    return kIOReturnSuccess;
 }
 OSPtr<OSObject> Nio20F66Accelerator::copyProperty(const OSSymbol *key) const {
     ++nio_accel_property_reads;
@@ -1689,6 +1742,7 @@ bool metal() {
     native_gpu_step = 160;
     stage = 1;
     nio20f66_accel_odr_use();
+    nio20f66_uc_odr_use();
     const kern_return_t kext = OSKextLoadKextWithIdentifier("com.apple.iokit.IOGPUFamily");
     if (kext) return stop(kext);
     const OSSymbol *name = OSSymbol::withCString("IOAcceleratorES");
@@ -1723,8 +1777,9 @@ bool metal() {
     stage = 4;
     if (!accelerator->attach(IOService::getPlatform())) {accelerator->release(); return stop(kIOReturnNotAttached);}
     accelerator->registerService();
-    snprintf(row, cap, "METAL staged: Nio20F66 accelerator under measured IOAcceleratorES %llx, props %u opens %u, Turnip %s",
-             (unsigned long long)(uintptr_t)parent, nio_accel_property_reads, nio_accel_open_attempts, turnip);
+    snprintf(row, cap, "METAL staged: Nio20F66 accelerator under measured IOAcceleratorES %llx, props %u opens %u/%u closes %u, Turnip %s",
+             (unsigned long long)(uintptr_t)parent, nio_accel_property_reads, nio_accel_open_attempts,
+             nio_accel_uc_accepted, nio_accel_uc_closed, turnip);
     changed();
     return true;
 }
