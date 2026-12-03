@@ -288,8 +288,11 @@ def main():
             'R68 realImage4 AES dependency must use the measured20F66 provider')
     require('CONFIG_XNU_NATIVE_RAM_BLOCK=y' in defconfig and 'CONFIG_XNU_NIO_VOLATILE_DATA=y' in defconfig,
             'R80 requires pinned volatile Data without changing the UFS persistent store')
+    require('CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y' in defconfig and
+            'build-nio-gop.py' in board['kernel']['archives'] and 'GopFramebuffer' in board['components']['include'],
+            'CPU display stage must use the explicit measured20F66 archive')
     for name in ('NATIVE_IOSTORAGE', 'NATIVE_VIRTIO_BLOCK',
-                 'NATIVE_LEGACY_DISPLAY', 'NATIVE_MOBILE_DISPLAY', 'NATIVE_ADRENO'):
+                 'NATIVE_MOBILE_DISPLAY', 'NATIVE_ADRENO'):
         require('CONFIG_XNU_%s=n' % name in defconfig, 'unqualified transport enabled: ' + name)
 
     patches = DEVICE / 'patches/xnu-8796'
