@@ -1,0 +1,45 @@
+--- nio/ios-16.5-20F66/nio/logs/kernel.log ---
+167814:              LD mach.development.bcm2837.unstripped
+167815: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+167816: Undefined symbols for architecture arm64:
+167817:   "__GLOBAL__sub_I_GpuProbe.cpp", referenced from:
+167818:       _nio_gpu_request in libAdreno740.a(GpuProbe.gpu.o)
+167819: ld: symbol(s) not found for architecture arm64
+167820: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+167821: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+167822: make[2]: *** [build_all] Error 2
+167823: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- ci/build-console.log ---
+106:   "_nio_volatile_open_result", referenced from:
+107:       _is_io_service_open_extended in IOUserClient.cpo
+108: ld: symbol(s) not found for architecture arm64
+109: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+110: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+111: make[2]: *** [build_all] Error 2
+112: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+160:              LD mach.development.bcm2837.unstripped
+161: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+162: Undefined symbols for architecture arm64:
+163:   "__GLOBAL__sub_I_GpuProbe.cpp", referenced from:
+164:       _nio_gpu_request in libAdreno740.a(GpuProbe.gpu.o)
+165: ld: symbol(s) not found for architecture arm64
+166: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+167: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+168: make[2]: *** [build_all] Error 2
+169: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871180: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871181: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871182: Undefined symbols for architecture arm64:
+871183:   "_native_legacy_display_late_probe", referenced from:
+871184:       _bsd_init in bsd_init.o
+871185:       _bsd_autoconf in bsd_init.o
+871205:   "_nio_volatile_open_result", referenced from:
+871206:       _is_io_service_open_extended in IOUserClient.cpo
+871207: ld: symbol(s) not found for architecture arm64
+871208: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871209: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871210: make[2]: *** [build_all] Error 2
+871211: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
