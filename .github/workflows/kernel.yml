@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: macOS host (blank uses macos-15 arm64; owner selected macOS15 after cancelling R117 on 2026-12-04 09:34. Kernel output remains arm64.)
+        description: macOS host (blank uses macos-15; only macos-15 ARM64 is authorized. Kernel output remains arm64.)
         type: string
         required: false
         default: ''
@@ -173,10 +173,12 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a') as stream:
               stream.write('DEVELOPER_DIR=' + str(app) + '\n')
           record = {key: os.environ[key] for key in ('GITHUB_REPOSITORY', 'GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_NUMBER', 'GITHUB_RUN_ATTEMPT')}
-          if os.environ.get('NIO_REQUESTED_RUNNER') not in ('macos-26', 'macos-15'):
-              raise SystemExit('Owner09:34 selected macos-15 ARM64; only explicit macos-15/26 ARM64 labels are allowed')
+          if os.environ.get('NIO_REQUESTED_RUNNER') != 'macos-15':
+              raise SystemExit('Owner requires macos-15; cancelled runs and macos-26 must not be substituted')
           if os.environ.get('RUNNER_ARCH') != 'ARM64':
               raise SystemExit('ARM64 host must report measured RUNNER_ARCH=ARM64; kernel target stays arm64')
+          if os.environ.get('ImageOS') != 'macos15':
+              raise SystemExit('Actual host must report ImageOS=macos15 before building the arm64 kernel')
           record.update(runtime_qualified=False, phone_changed=False,
                         runner_arch=os.environ['RUNNER_ARCH'])
           Path('out/ci/source.json').write_text(json.dumps(record, indent=2) + '\n')

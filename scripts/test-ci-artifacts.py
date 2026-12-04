@@ -65,8 +65,10 @@ def runner_policy_errors(workflow):
         problems.append('owner09:34 selected macos-15 ARM64 after cancelling R117')
     if "if os.environ.get('RUNNER_ARCH') != 'ARM64':" not in workflow:
         problems.append('runner must verify measured ARM64 RUNNER_ARCH before cross-compiling arm64')
-    if "if os.environ.get('NIO_REQUESTED_RUNNER') not in ('macos-26', 'macos-15'):" not in workflow:
-        problems.append('explicit runner overrides must reject every unauthorized host label')
+    if "if os.environ.get('NIO_REQUESTED_RUNNER') != 'macos-15':" not in workflow:
+        problems.append('explicit runner overrides must reject every host except owner-selected macos-15')
+    if "if os.environ.get('ImageOS') != 'macos15':" not in workflow:
+        problems.append('actual runner image must independently report macos15')
     if "NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-15' }}" not in workflow:
         problems.append('actual requested host label must reach the validation step')
     return problems
@@ -77,20 +79,27 @@ for label, altered in (
         ('silent Intel queue fallback', text.replace("inputs.runner || 'macos-15'", "inputs.runner || 'macos-15-intel'")),
         ('stale macos26 default', text.replace("inputs.runner || 'macos-15'", "inputs.runner || 'macos-26'")),
         ('missing actual host check', text.replace("if os.environ.get('RUNNER_ARCH') != 'ARM64':", "if False:")),
-        ('unauthorized label override', text.replace("if os.environ.get('NIO_REQUESTED_RUNNER') not in ('macos-26', 'macos-15'):", "if False:")),
+        ('unauthorized label override', text.replace("if os.environ.get('NIO_REQUESTED_RUNNER') != 'macos-15':", "if False:")),
+        ('missing actual image check', text.replace("if os.environ.get('ImageOS') != 'macos15':", "if False:")),
         ('missing requested label', text.replace("      NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-15' }}\n", ""))):
     if not runner_policy_errors(altered):
         errors.append('runner policy regression accepted: ' + label)
 guard_begin = text.index("          if os.environ.get('NIO_REQUESTED_RUNNER')")
 guard_end = text.index('          record.update(', guard_begin)
 actual_host_guard = compile(textwrap.dedent(text[guard_begin:guard_end]), 'actual-workflow-host-guard', 'exec')
-for label, arch, accepted in (('macos-26', 'ARM64', True), ('macos-15', 'ARM64', True),
-                              ('macos-26', 'X64', False), ('macos-15', 'X64', False),
-                              ('macos-15-intel', 'X64', False), ('macos-latest', 'ARM64', False),
-                              ('macos-26', '', False), ('self-hosted', 'ARM64', False)):
+for label, arch, image, accepted in (('macos-15', 'ARM64', 'macos15', True),
+                                    ('macos-26', 'ARM64', 'macos26', False),
+                                    ('macos-15', 'ARM64', 'macos26', False),
+                                    ('macos-15', 'ARM64', '', False),
+                                    ('macos-15', 'X64', 'macos15', False),
+                                    ('macos-15-intel', 'X64', 'macos15', False),
+                                    ('macos-latest', 'ARM64', 'macos15', False),
+                                    ('macos-15', '', 'macos15', False),
+                                    ('self-hosted', 'ARM64', 'macos15', False)):
     refused = False
     try:
-        with mock.patch.dict(os.environ, {'NIO_REQUESTED_RUNNER': label, 'RUNNER_ARCH': arch}, clear=True):
+        with mock.patch.dict(os.environ, {'NIO_REQUESTED_RUNNER': label, 'RUNNER_ARCH': arch,
+                                         'ImageOS': image}, clear=True):
             exec(actual_host_guard, {'os': os})
     except SystemExit:
         refused = True
@@ -159,6 +168,35 @@ try:
     spec = importlib.util.spec_from_file_location('nio_ci_collector', ROOT / 'scripts/collect-ci-result.py')
     collector = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(collector)
+    # Real result transport must reproduce only the bare kernel and its sums.
+    # Exercise multiple independently hashed parts and reject source mutation.
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        original = os.urandom(collector.KERNEL_PART_BYTES + 10000)
+        candidate = root / 'kernel.macho'
+        candidate.write_bytes(original)
+        import hashlib
+        import zipfile
+        checksum = hashlib.sha256(original).hexdigest()
+        transport = collector.write_kernel_transport(candidate, root, checksum)
+        chunks = [(root / part['name']).read_bytes() for part in transport['parts']]
+        payload = b''.join(chunks)
+        if (len(chunks) != 2 or len(payload) != transport['archive_bytes'] or
+                hashlib.sha256(payload).hexdigest() != transport['archive_sha256'] or
+                any(len(chunk) != part['bytes'] or hashlib.sha256(chunk).hexdigest() != part['sha256']
+                    for chunk, part in zip(chunks, transport['parts']))):
+            errors.append('Compressed SSH bare kernel transport lost a part or its exact digest')
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            if (archive.namelist() != ['kernel.macho', 'SHA256SUMS'] or
+                    archive.read('kernel.macho') != original or
+                    archive.read('SHA256SUMS') != (checksum + '  kernel.macho\n').encode('ascii')):
+                errors.append('Compressed SSH kernel transport contains unexpected or changed data')
+        try:
+            collector.write_kernel_transport(candidate, root, '0' * 64)
+        except ValueError:
+            pass
+        else:
+            errors.append('Compressed transport accepted a changed bare kernel')
     # The R65 scheduling failure never ran a collector. Do not fabricate such
     # a result; a real collector invocation records measured runner variables
     # while still refusing a kernel and runtime success without their evidence.

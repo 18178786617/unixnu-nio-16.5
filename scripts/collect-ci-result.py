@@ -4,12 +4,52 @@ import argparse
 from collections import deque
 from datetime import datetime, timezone
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import tarfile
+import zipfile
+
+
+KERNEL_PART_BYTES = 512 * 1024
+
+
+def write_kernel_transport(candidate, stage, kernel_sha256):
+    """Publish only the compressed bare kernel over the existing SSH result ref.
+
+    Fixed-size parts allow independent read-only SSH transfers without fetching
+    the expanded kernel or the diagnostic archive. This is not an image packer.
+    Actions still upload their two existing artifacts only.
+    """
+    if digest(candidate) != kernel_sha256:
+        raise ValueError('Bare kernel changed before SSH transport compression')
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        for name, content in (
+                ('kernel.macho', candidate.read_bytes()),
+                ('SHA256SUMS', (kernel_sha256 + '  kernel.macho\n').encode('ascii'))):
+            entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            entry.compress_type = zipfile.ZIP_DEFLATED
+            entry.external_attr = 0o100644 << 16
+            archive.writestr(entry, content)
+    payload = packed.getvalue()
+    if not 0 < len(payload) <= 24 * 1024 * 1024:
+        raise ValueError('Compressed bare kernel exceeds the small SSH transport budget')
+    records = []
+    for offset in range(0, len(payload), KERNEL_PART_BYTES):
+        chunk = payload[offset:offset + KERNEL_PART_BYTES]
+        name = 'kernel-zip-part-%03d.bin' % len(records)
+        (stage / name).write_bytes(chunk)
+        records.append({'name': name, 'bytes': len(chunk),
+                        'sha256': hashlib.sha256(chunk).hexdigest()})
+    return {'format': 'nio-bare-kernel-zip-parts-v1', 'archive_name': 'nio-kernel.zip',
+            'archive_bytes': len(payload), 'archive_sha256': hashlib.sha256(payload).hexdigest(),
+            'kernel_bytes': candidate.stat().st_size, 'kernel_sha256': kernel_sha256,
+            'part_bytes': KERNEL_PART_BYTES, 'parts': records,
+            'contains': ['kernel.macho', 'SHA256SUMS'], 'images': False}
 
 
 def digest(path):
@@ -126,6 +166,7 @@ def collect(out, stage):
         shutil.copy2(candidate, target)
         result['kernel_sha256'] = digest(target)
         result['kernel_bytes'] = target.stat().st_size
+        result['kernel_transport'] = write_kernel_transport(target, stage, result['kernel_sha256'])
         for path in candidate.parent.glob('*.json'):
             shutil.copy2(path, stage / path.name)
         shutil.copy2(audit, stage / 'candidate-audit.json')
