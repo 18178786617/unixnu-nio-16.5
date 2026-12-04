@@ -219,7 +219,8 @@ using IOReturn=int;using UInt32=uint32_t;using IOOptionBits=unsigned;using task_
 constexpr IOReturn kIOReturnSuccess=0,kIOReturnBadArgument=-1,kIOReturnBusy=-2,kIOReturnNoMemory=-3,
  kIOReturnUnsupported=-4,kIOReturnNotReady=-5,kIOReturnNotFound=-6,kIOReturnNoResources=-7,kIOReturnError=-8,kIOReturnNotPermitted=-9;
 constexpr unsigned kIOMapInhibitCache=1,kIOMapAnywhere=2,kIODirectionInOut=4,kIOMemoryTypePhysical64=8,kIOExternalMethodArgumentsCurrentVersion=2;
-static unsigned scenario,opens,closed,dispatches,releases,stopped,detached,terminated,freed,locked,imports;
+static unsigned scenario,opens,closed,dispatches,releases,stopped,detached,terminated,freed,locked,imports,
+ vmCreated,vmDestroyed,forgotten,switches,scopes;
 static task_t imported_task;
 static void *kernel_task=(void*)1;
 static task_t actual_task=(void*)2;
@@ -232,9 +233,10 @@ char nio_accel_uc_report[65]{},nio_accel_uc_opener[17]{};
 void proc_selfname(char *out,int size){if(size>1){out[0]='p';out[1]=0;}}
 void *memcpy(void*out,const void*in,size_t n){for(size_t i=0;i<n;++i)((char*)out)[i]=((const char*)in)[i];return out;}
 }
-struct IOLock{};static IOLock lock;
-static IOLock*IOLockAlloc(){return &lock;}static void IOLockFree(IOLock*){}
-static void IOLockLock(IOLock*){if(locked++)__builtin_trap();}static void IOLockUnlock(IOLock*){if(locked!=1)__builtin_trap();--locked;}
+struct IOLock{bool held=false;};static IOLock locks[64];static unsigned lockCount;
+static IOLock*IOLockAlloc(){return lockCount<64?&locks[lockCount++]:nullptr;}static void IOLockFree(IOLock*){}
+static void IOLockLock(IOLock*l){if(l->held)__builtin_trap();l->held=true;++locked;}
+static void IOLockUnlock(IOLock*l){if(!l->held || !locked)__builtin_trap();l->held=false;--locked;}
 alignas(16) static char heap[65536];static size_t allocated;
 void*operator new(size_t n){n=(n+15)&~size_t(15);if(allocated+n>sizeof heap)__builtin_trap();void*p=heap+allocated;allocated+=n;return p;}
 void*operator new[](size_t n){return ::operator new(n);}void operator delete(void*)noexcept{}void operator delete[](void*)noexcept{}
@@ -262,20 +264,39 @@ class IOMemoryDescriptor:public OSObject {public:unsigned refs=1;void retain(){+
  static IOMemoryDescriptor*withAddressRanges(IOAddressRange*,UInt32,IOOptionBits,void*){return scenario==9?nullptr:new IOMemoryDescriptor;}
 };
 class IOBufferMemoryDescriptor:public IOMemoryDescriptor{};
+class IOMemoryMap:public OSObject{};
 class IOUserClient:public IOService {public:bool initWithTask(task_t,void*,UInt32,OSDictionary*){return true;}
+ IOMemoryMap *removeMappingForDescriptor(IOMemoryDescriptor*){return nullptr;}
  virtual IOReturn externalMethod(uint32_t,IOExternalMethodArguments*,IOExternalMethodDispatch*,OSObject*,void*){return -10;}
  virtual IOReturn clientMemoryForType(UInt32,IOOptionBits*,IOMemoryDescriptor**){return -10;}
  virtual IOReturn clientClose(){return -10;}bool terminate(){++terminated;return true;}
 };
-struct NativeAdrenoVm{};struct NativeAdrenoSubmit{};struct NativeAdrenoRing{};struct NativeAdrenoTimer{};struct NativeAdrenoAbiDeviceInfo{};
+struct NativeAdrenoVm{};struct NativeAdrenoRing{};struct NativeAdrenoTimer{};
+struct NativeAdrenoAbiDeviceInfo{uint64_t va_start=0x20000000,va_size=0x60000000;};
 struct NativeAdrenoRingClock {void*cookie;uint64_t(*now_us)(void*);};
+static constexpr uint64_t NativeAdrenoQueueRange=UINT64_C(1)<<32,GpuClientVaStart=UINT64_C(1)<<32;
+struct NativeAdrenoProcessVm {NativeAdrenoVm space;NativeAdrenoVm*vm(){return &space;}};
+struct NativeAdrenoGpuContext {
+ IOReturn enableSwitching(){return scenario==8?-20:0;}
+ IOReturn createVm(NativeAdrenoProcessVm**out){*out=nullptr;if(scenario==10)return -21;*out=new NativeAdrenoProcessVm;++vmCreated;return 0;}
+ IOReturn destroyVm(NativeAdrenoProcessVm*p){if(scenario==11)return -22;++vmDestroyed;delete p;return 0;}
+ IOReturn writeTtbr0(uint64_t){++switches;return 0;}
+};
+static NativeAdrenoGpuContext context;
+extern "C" NativeAdrenoGpuContext*NativeAdrenoGpuContextObject(){return &context;}
+struct NativeAdrenoSubmit {
+ IOReturn setTableSwitching(unsigned mode,IOReturn(*)(void*,uint64_t),void*cookie){return mode==1 && cookie==&context?0:-1;}
+ IOReturn forgetVm(NativeAdrenoVm*,const NativeAdrenoRingClock*,unsigned){++forgotten;return scenario==12?-23:0;}
+};
 static uint64_t now(void*){return 1;}
 static constexpr unsigned NativeAdrenoAbiVersion=1,NativeAdrenoMethodBoImport=16,
- NativeAdrenoMethodQuery=1,NativeAdrenoMethodWaitFence=6,NativeAdrenoMethodSetMetadata=9,NativeAdrenoParamsHostImport=1;
+ NativeAdrenoMethodQuery=1,NativeAdrenoMethodWaitFence=6,NativeAdrenoMethodSetMetadata=9,
+ NativeAdrenoMethodBoCpuUnmap=14,NativeAdrenoParamsHostImport=1;
 struct NativeAdrenoAbiParams{uint32_t abi_version,input_bits,output_bits,flags;uint64_t max_bo_bytes;};
 struct NativeAdrenoAbiWaitFence{uint64_t fence,timeout_ns;};
 struct NativeAdrenoAbiBoImport{uint64_t address,bytes;};
 struct NativeAdrenoAbiBoAllocReply{uint64_t handle;};
+struct NativeAdrenoAbiBoCpuUnmap{uint64_t handle;uint32_t token,reserved;};
 struct NativeAdrenoAbiMetadata{uint64_t handle;uint32_t bytes,reserved;char text[64];};
 struct Span{uint64_t offset,physical,bytes;};
 class NativeAdrenoMemory {public:IOBufferMemoryDescriptor desc;Span spans_[1]={{0,0x123000,4096}};
@@ -283,6 +304,7 @@ class NativeAdrenoMemory {public:IOBufferMemoryDescriptor desc;Span spans_[1]={{
 };
 class NativeAdrenoUserClient {public:NativeAdrenoMemory backing;
  IOReturn open(unsigned,NativeAdrenoVm*,NativeAdrenoSubmit*,NativeAdrenoRing*,unsigned,unsigned){++opens;return scenario==1?-11:0;}
+ IOReturn setScope(uint64_t q,uint64_t start,uint64_t bytes){if(!q || q%NativeAdrenoQueueRange || start!=GpuClientVaStart || !bytes)return -25;++scopes;return 0;}
  IOReturn attachTimer(const NativeAdrenoTimer*){return scenario==2?-12:0;}IOReturn attachDeviceInfo(const NativeAdrenoAbiDeviceInfo*){return scenario==3?-13:0;}
  IOReturn close(){++closed;return 0;}
  IOReturn releaseAll(const NativeAdrenoRingClock*,unsigned){++closed;return scenario==5?-14:0;}
@@ -290,7 +312,9 @@ class NativeAdrenoUserClient {public:NativeAdrenoMemory backing;
   if(selector==NativeAdrenoMethodQuery && out && n==sizeof(NativeAdrenoAbiParams))((NativeAdrenoAbiParams*)out)->flags=NativeAdrenoParamsHostImport|2;
   return selector==NativeAdrenoMethodSetMetadata?kIOReturnBadArgument:0;}
  IOReturn importBo(const NativeAdrenoAbiBoImport*,void*task,NativeAdrenoAbiBoAllocReply*reply){++imports;imported_task=task;reply->handle=42;return scenario==7?-15:0;}
- NativeAdrenoMemory*memoryForToken(unsigned t){return t==1?&backing:nullptr;}
+ NativeAdrenoMemory*memoryForToken(unsigned t){return t==1 || (t>=3 && t<=40)?&backing:nullptr;}
+ NativeAdrenoMemory*memoryOf(uint64_t h){return h==1?&backing:nullptr;}
+ uint32_t mappingLeases(uint32_t){return 1;}
 };
 '''.replace('OSDictionary*=','OSDictionary * =')
     body='\n'.join(line for line in (DEVICE/'package/NioGpuHardware.cpp').read_text().splitlines() if not line.startswith('#include'))
@@ -299,7 +323,7 @@ static int controls(unsigned value){scenario=value;
  NativeAdrenoVm vm;NativeAdrenoSubmit submit;NativeAdrenoRing ring;NativeAdrenoTimer timer;NativeAdrenoAbiDeviceInfo info;
  NativeAdrenoRingClock clock{nullptr,now};
  if(native_adreno_publish(nullptr,&submit,&ring,&clock,&timer,&info,32,40)!=kIOReturnBadArgument)return 1;
- if(native_adreno_publish(&vm,&submit,&ring,&clock,&timer,&info,32,40))return 2;
+ if(native_adreno_publish(&vm,&submit,&ring,&clock,&timer,&info,36,40))return 2;
  IOService*s=native_adreno_published_service();IOUserClient*c=(IOUserClient*)1;
  if(s->newUserClient((void*)2,nullptr,0x4147,nullptr,&c)!=kIOReturnNotPermitted || c || opens)return 3;
  if(s->newUserClient(kernel_task,nullptr,0,nullptr,&c)!=kIOReturnNotPermitted || c || opens)return 4;
@@ -334,7 +358,8 @@ static int controls(unsigned value){scenario=value;
   if(nio_gpu_frontend_new_client(s,actual_task,nullptr,1,nullptr,&c)!=kIOReturnNotPermitted || c)return 25;
   if(nio_gpu_frontend_new_client(s,actual_task,nullptr,0,nullptr,&c) || !c || nio_accel_uc_accepted!=1)return 26;
   second=(IOUserClient*)1;
-  if(nio_gpu_frontend_new_client(s,actual_task,nullptr,0,nullptr,&second)!=kIOReturnBusy || second)return 27;
+  if(nio_gpu_frontend_new_client(s,actual_task,nullptr,0,nullptr,&second) || !second || nio_accel_uc_accepted!=2 || vmCreated!=2 || scopes!=2)return 27;
+  if(second->clientClose())return 46;second->release();
   NativeAdrenoAbiParams params{};a={};a.selector=NativeAdrenoMethodQuery;
   a.structureOutput=&params;a.structureOutputSize=sizeof(params);
   if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr) || params.flags!=(NativeAdrenoParamsHostImport|2))return 28;
@@ -353,9 +378,9 @@ static int controls(unsigned value){scenario=value;
   a={};a.selector=NativeAdrenoMethodSetMetadata;a.structureInput=&report;a.structureInputSize=sizeof(report);
   if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnBadArgument)return 33;
   if(nio_accel_uc_report[0]!='r' || nio_accel_uc_report[3] || nio_accel_uc_errors[9]!=1)return 34;
-  if(c->clientClose() || nio_accel_uc_closed!=1 || hw.live)return 35;
+  if(c->clientClose() || nio_accel_uc_closed!=2 || hw.live || vmDestroyed!=2 || forgotten!=2)return 35;
   c->release();
-  if(nio_gpu_frontend_new_client(s,actual_task,nullptr,0,nullptr,&c) || !c || nio_accel_uc_accepted!=2)return 36;
+  if(nio_gpu_frontend_new_client(s,actual_task,nullptr,0,nullptr,&c) || !c || nio_accel_uc_accepted!=3)return 36;
   NativeAdrenoAbiBoImport request{0x4000,4096};NativeAdrenoAbiBoAllocReply imported{99};
   a={};a.selector=NativeAdrenoMethodBoImport;a.structureInput=&request;
   a.structureInputSize=sizeof(request);a.structureOutput=&imported;a.structureOutputSize=sizeof(imported);
@@ -375,7 +400,32 @@ static int controls(unsigned value){scenario=value;
   if(imports!=1 || imported_task!=actual_task)return 43;
   if(value==7) {if(importStatus!=-15 || imported.handle!=99)return 44;}
   else if(importStatus || imported.handle!=42)return 45;
-  if(c->clientClose() || nio_accel_uc_closed!=2)return 37;
+  if(c->clientClose() || nio_accel_uc_closed!=3 || vmDestroyed!=3)return 37;
+  c->release();
+ }
+ if(value>=8 && value!=9) {
+  c=(IOUserClient*)1;
+  const int opened=nio_gpu_frontend_new_client(s,actual_task,nullptr,0,nullptr,&c);
+  if(value==8 || value==10) {
+   if(opened!=(value==8?-20:-21) || c || vmCreated)return 50;
+   return 0;
+  }
+  if(opened || !c || vmCreated!=1)return 51;
+  if(value==11 || value==12) {
+   const unsigned removed=vmDestroyed;
+   if(c->clientClose()!=(value==11?-22:-23) || nio_accel_uc_closed || vmDestroyed!=removed)return 52;
+   c->release();if(vmDestroyed!=removed)return 53;return 0;
+  }
+  for(unsigned token=3;token<=40;++token) {
+   m=nullptr;
+   if(c->clientMemoryForType(token,&options,&m) || !m)return 54;
+   m->release();
+  }
+  NativeAdrenoAbiBoCpuUnmap unmap{1,20,0};a={};a.selector=NativeAdrenoMethodBoCpuUnmap;
+  a.structureInput=&unmap;a.structureInputSize=sizeof(unmap);
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr))return 55;
+  m=nullptr;if(c->clientMemoryForType(20,&options,&m) || !m)return 56;m->release();
+  if(c->clientClose() || vmDestroyed!=1 || nio_accel_uc_closed!=1 || locked)return 57;
   c->release();
  }
  return 0;
@@ -388,7 +438,7 @@ static int controls(unsigned value){scenario=value;
         src.write_text(base+'\nint test(unsigned n){return controls(n);}\n')
         target=['-target','aarch64-ios'] if zig else ['-target','arm64-apple-ios17.0','-isysroot',run(['xcrun','--sdk','iphoneos','--show-sdk-path']).strip()]
         run([*compiler,*target,*flags,'-c',src,'-o',obj])
-        for mode in [0,1,2,3,4,5,6,7,9]:
+        for mode in [0,1,2,3,4,5,6,7,8,9,10,11,12,13]:
             if zig:
                 src.write_text(base+'\nextern "C" __declspec(dllexport) int test(unsigned n){return controls(n);}\n');dll=p/('hardware'+str(mode)+'.dll')
                 run([*compiler,'-target','x86_64-windows-gnu',*flags,'-c',src,'-o',obj])
@@ -399,7 +449,7 @@ static int controls(unsigned value){scenario=value;
             lib=ctypes.CDLL(str(dll));rc=lib.test(mode)
             if zig:ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
             if rc:raise AssertionError('Actual GPU wrapper scenario '+str(mode)+' control failed:'+str(rc))
-    return 9
+    return 14
 
 
 def usb_request_controls(compiler,zig):

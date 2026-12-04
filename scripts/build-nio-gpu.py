@@ -320,7 +320,7 @@ def main():
               'firmware_source': {'sha256': hashlib.sha256(firmware).hexdigest(), 'bytes': len(firmware), 'arrays':firmware_arrays},
               'objects': [p.name for p in objects], 'late_initializers': initializers,
               'initializer_closure': initializer_closure,
-              'userspace_clients_allowed': 'single-current-task-owned-and-task-import-probe', 'historical_publish_compiled': False,
+              'userspace_clients_allowed': 'calling-task-per-connection-VM-and-queue-with-growing-CPU-views', 'historical_publish_compiled': False,
               'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest()}
     (out / 'nio-gpu-build.json').write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps(report, indent=2))

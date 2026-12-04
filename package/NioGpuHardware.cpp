@@ -9,6 +9,7 @@
 #include <IOKit/IOLib.h>
 #include <kern/task.h>
 #include "NativeAdrenoUserClient.h"
+#include "NativeAdrenoGpuContext.h"
 
 extern "C" {
 volatile uint32_t native_adreno_close_step[8];
@@ -29,13 +30,25 @@ struct Hardware {
     const NativeAdrenoAbiDeviceInfo *info=nullptr;
     IOLock *lock=nullptr;
     IOService *service=nullptr;
-    uint32_t input=0,output=0,opens=0,closes=0;
+    NativeAdrenoGpuContext *context=nullptr;
+    uint32_t input=0,output=0,opens=0,closes=0,next_client=1;
+    IOReturn switching=kIOReturnNotReady;
+    // Only the kernel self-test owns the shared bring-up VM. User clients get
+    // the pinned driver's real process VM and a disjoint queue range.
     bool live=false;
 } hw;
 }
 class NioGpuHardwareClient : public IOUserClient {
     OSDeclareDefaultStructors(NioGpuHardwareClient)
     NativeAdrenoUserClient *core=nullptr;
+    NativeAdrenoProcessVm *space=nullptr;
+    NativeAdrenoAbiDeviceInfo clientInfo{};
+    IOLock *gate=nullptr;
+    struct CallGuard {
+        IOLock *lock;
+        explicit CallGuard(IOLock *value):lock(value) {IOLockLock(lock);}
+        ~CallGuard() {IOLockUnlock(lock);}
+    };
     bool live=false, frontend=false;
     task_t owner=nullptr;
     IOReturn note(uint32_t selector, IOReturn status) {
@@ -51,25 +64,68 @@ class NioGpuHardwareClient : public IOUserClient {
         }
         return status;
     }
-    IOMemoryDescriptor *views[2]{};
-    uint32_t tokens[2]{};
-    void releaseViews() {
-        for(unsigned i=0;i<2;++i)if(views[i]) {views[i]->release();views[i]=nullptr;tokens[i]=0;}
+    struct View {uint32_t token;IOMemoryDescriptor *descriptor;};
+    View *views=nullptr;
+    size_t viewCount=0,viewCapacity=0;
+    bool reserveView() {
+        if(viewCount<viewCapacity)return true;
+        const size_t capacity=viewCapacity?viewCapacity*2:8;
+        if(capacity<viewCapacity || capacity>UINT32_MAX/sizeof(View))return false;
+        View *made=IONewData(View,capacity);
+        if(!made)return false;
+        for(size_t i=0;i<capacity;++i)made[i]=i<viewCount?views[i]:View{};
+        if(views)IODeleteData(views,View,viewCapacity);
+        views=made;viewCapacity=capacity;return true;
+    }
+    // Revoke IOKit mappings before a BO's physical backing may be recycled.
+    // No GPU or global lock is held while the original map is released.
+    void releaseViews(uint32_t token=0) {
+        for(size_t i=0;i<viewCount;) {
+            if(token && views[i].token!=token) {++i;continue;}
+            IOMemoryDescriptor *view=views[i].descriptor;
+            views[i]=views[--viewCount];
+            while(IOMemoryMap *mapping=removeMappingForDescriptor(view))mapping->release();
+            view->release();
+        }
     }
 public:
     void bindFrontend(task_t task) {frontend=true;owner=task;}
     IOReturn mount() {
+        gate=IOLockAlloc();
+        if(!gate)return kIOReturnNoMemory;
         core=new NativeAdrenoUserClient;
         if(!core)return kIOReturnNoMemory;
         IOLockLock(hw.lock);
-        IOReturn rc=hw.live?kIOReturnBusy:core->open(NativeAdrenoAbiVersion,hw.vm,hw.submit,hw.ring,hw.input,hw.output);
+        IOReturn rc=frontend?hw.switching:hw.live?kIOReturnBusy:kIOReturnSuccess;
+        uint64_t queueBase=0;
+        if(frontend && !rc) {
+            if(!hw.context || !hw.next_client || hw.input<=32 || hw.input>48)rc=kIOReturnNotReady;
+            else rc=hw.context->createVm(&space);
+            if(!rc) {
+                queueBase=uint64_t(hw.next_client++)*NativeAdrenoQueueRange;
+                clientInfo=*hw.info;
+                clientInfo.va_start=GpuClientVaStart;
+                clientInfo.va_size=(UINT64_C(1)<<hw.input)-GpuClientVaStart;
+            }
+        }
+        NativeAdrenoVm *vm=frontend?(space?space->vm():nullptr):hw.vm;
+        if(!rc)rc=core->open(NativeAdrenoAbiVersion,vm,hw.submit,hw.ring,hw.input,hw.output);
         const bool opened=!rc;
+        if(!rc && frontend)rc=core->setScope(queueBase,clientInfo.va_start,clientInfo.va_size);
         if(!rc && hw.timer)rc=core->attachTimer(hw.timer);
-        if(!rc && hw.info)rc=core->attachDeviceInfo(hw.info);
-        if(!rc) {hw.live=true;live=true;++hw.opens;}
-        else if(opened && core->close()!=kIOReturnSuccess) {
-            // Failed teardown owns its core until the next RAM boot.
-            hw.live=true;live=true;
+        if(!rc && hw.info)rc=core->attachDeviceInfo(frontend?&clientInfo:hw.info);
+        if(!rc) {if(!frontend)hw.live=true;live=true;++hw.opens;}
+        else {
+            bool clean=!opened || core->close()==kIOReturnSuccess;
+            if(clean && space) {
+                const IOReturn released=hw.context->destroyVm(space);
+                if(!released)space=nullptr;else clean=false;
+            }
+            if(!clean) {
+                // A failed teardown keeps its core and page tables quarantined.
+                if(!frontend)hw.live=true;
+                live=true;
+            }
         }
         IOLockUnlock(hw.lock);
         return rc;
@@ -78,6 +134,8 @@ public:
         IOExternalMethodDispatch *,OSObject *,void *) override {
         if(frontend)++nio_accel_uc_methods;
         if(frontend && current_task()!=owner)return note(selector,kIOReturnNotPermitted);
+        if(!gate)return note(selector,kIOReturnNotReady);
+        CallGuard guard(gate);
         if(!a || a->version!=kIOExternalMethodArgumentsCurrentVersion || a->selector!=selector ||
            a->asyncWakePort || a->asyncReferenceCount || a->scalarInputCount || a->scalarOutputCount ||
            a->structureInputDescriptor || a->structureOutputDescriptor)return note(selector,kIOReturnBadArgument);
@@ -106,6 +164,19 @@ public:
             memcpy(&wait,a->structureInput,sizeof(wait));
             if(wait.timeout_ns>2000000000ULL)return note(selector,kIOReturnBadArgument);
         }
+        if(selector==NativeAdrenoMethodBoCpuUnmap && a->structureInput &&
+           a->structureInputSize==sizeof(NativeAdrenoAbiBoCpuUnmap) && !a->structureOutputSize) {
+            NativeAdrenoAbiBoCpuUnmap unmap{};
+            memcpy(&unmap,a->structureInput,sizeof(unmap));
+            if(unmap.token && !unmap.reserved) {
+                IOLockLock(hw.lock);
+                NativeAdrenoMemory *backing=live?core->memoryForToken(unmap.token):nullptr;
+                const bool matches=backing && backing==core->memoryOf(unmap.handle) &&
+                    core->mappingLeases(unmap.token)==1;
+                IOLockUnlock(hw.lock);
+                if(matches)releaseViews(unmap.token);
+            }
+        }
         IOLockLock(hw.lock);
         // Generic dispatch covers owned BOs. Host-page import above always
         // supplies this connection's actual task, never an arbitrary task port.
@@ -132,51 +203,59 @@ public:
         if(memory)*memory=nullptr;
         if(!type || !memory || !options)return kIOReturnBadArgument;
         if(frontend && current_task()!=owner)return kIOReturnNotPermitted;
+        if(!gate)return kIOReturnNotReady;
+        CallGuard guard(gate);
         IOLockLock(hw.lock);
         NativeAdrenoMemory *backing=live?core->memoryForToken(type):nullptr;
         if(!backing) {IOLockUnlock(hw.lock);return kIOReturnNotFound;}
-        unsigned slot=2;
-        for(unsigned i=0;i<2;++i)if(tokens[i]==type) {slot=i;break;}
-        if(slot==2)for(unsigned i=0;i<2;++i)if(!views[i]) {slot=i;break;}
-        if(slot==2) {IOLockUnlock(hw.lock);return kIOReturnNoResources;}
+        size_t slot=0;
+        while(slot<viewCount && views[slot].token!=type)++slot;
         IOOptionBits cache=backing->system()?0:kIOMapInhibitCache;
-        if(!views[slot]) {
+        if(slot==viewCount) {
+            if(!reserveView()) {IOLockUnlock(hw.lock);return kIOReturnNoMemory;}
+            IOMemoryDescriptor *descriptor=nullptr;
             if(backing->system() && backing->descriptor()) {
-                views[slot]=backing->descriptor();views[slot]->retain();
+                descriptor=backing->descriptor();descriptor->retain();
             } else {
                 const size_t count=backing->spanCount();
                 if(!count || count>0xffffffffu) {IOLockUnlock(hw.lock);return kIOReturnBadArgument;}
                 IOAddressRange *ranges=IONewData(IOAddressRange,count);
                 if(!ranges) {IOLockUnlock(hw.lock);return kIOReturnNoMemory;}
                 for(size_t i=0;i<count;++i)ranges[i]={backing->spans()[i].physical,backing->spans()[i].bytes};
-                views[slot]=IOMemoryDescriptor::withAddressRanges(ranges,(UInt32)count,
+                descriptor=IOMemoryDescriptor::withAddressRanges(ranges,(UInt32)count,
                     static_cast<IOOptionBits>(kIODirectionInOut)|static_cast<IOOptionBits>(kIOMemoryTypePhysical64),nullptr);
                 IODeleteData(ranges,IOAddressRange,count);
             }
-            if(!views[slot]) {IOLockUnlock(hw.lock);return kIOReturnNoMemory;}
-            tokens[slot]=type;
+            if(!descriptor) {IOLockUnlock(hw.lock);return kIOReturnNoMemory;}
+            views[viewCount++]={type,descriptor};
         }
-        views[slot]->retain();*memory=views[slot];*options=kIOMapAnywhere|cache;
+        views[slot].descriptor->retain();*memory=views[slot].descriptor;*options=kIOMapAnywhere|cache;
         IOLockUnlock(hw.lock);
         return kIOReturnSuccess;
     }
     IOReturn clientClose() override {
-        IOLockLock(hw.lock);
+        if(!gate)return kIOReturnNotReady;
         IOReturn rc=kIOReturnNotReady;
-        if(live) {
-            // The board has already released its CPU maps. Drop the cached
-            // descriptor references before the real core retires/free its BOs.
+        {
+            CallGuard guard(gate);
             releaseViews();
-            rc=core->releaseAll(hw.clock,2000000);
-            if(!rc) {live=false;hw.live=false;++hw.closes;if(frontend)++nio_accel_uc_closed;}
+            IOLockLock(hw.lock);
+            if(live) {
+                rc=core->releaseAll(hw.clock,2000000);
+                if(!rc && space)rc=hw.submit->forgetVm(space->vm(),hw.clock,2000000);
+                if(!rc && space) {rc=hw.context->destroyVm(space);if(!rc)space=nullptr;}
+                if(!rc) {live=false;if(!frontend)hw.live=false;++hw.closes;if(frontend)++nio_accel_uc_closed;}
+            }
+            IOLockUnlock(hw.lock);
         }
-        IOLockUnlock(hw.lock);
         if(!rc)terminate();
         return rc;
     }
     void free() override {
         // A failed fence/teardown keeps the core and DMA backing quarantined.
         if(!live) {releaseViews();if(core) {delete core;core=nullptr;}}
+        if(views)IODeleteData(views,View,viewCapacity);
+        if(gate) {IOLockFree(gate);gate=nullptr;}
         IOUserClient::free();
     }
 };
@@ -232,6 +311,14 @@ extern "C" IOReturn native_adreno_publish(NativeAdrenoVm *vm,NativeAdrenoSubmit 
     if(!service || !service->init()) {if(service)service->release();IOLockFree(hw.lock);hw.lock=nullptr;return kIOReturnNoMemory;}
     if(!service->attach(IOService::getPlatform())) {service->release();IOLockFree(hw.lock);hw.lock=nullptr;return kIOReturnError;}
     hw.vm=vm;hw.submit=submit;hw.ring=ring;hw.clock=clock;hw.timer=timer;hw.info=info;hw.input=input;hw.output=output;
+    hw.context=NativeAdrenoGpuContextObject();
+    hw.switching=hw.context?hw.context->enableSwitching():kIOReturnNotReady;
+    if(!hw.switching)hw.switching=submit->setTableSwitching(1,
+        [](void *cookie,uint64_t ttbr0)->IOReturn {
+            return static_cast<NativeAdrenoGpuContext *>(cookie)->writeTtbr0(ttbr0);
+        },hw.context);
+    // Mode1 is the pinned CPU-idle switch; no A740 CP table-update packet is
+    // emitted on this A650. A refusal blocks user VMs but retains kernel tests.
     hw.service=service;
     service->setName("NioA650HardwareTest");
     service->setProperty("NioKernelHardwareTestOnly",true);
