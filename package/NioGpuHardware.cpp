@@ -81,7 +81,25 @@ public:
         if(!a || a->version!=kIOExternalMethodArgumentsCurrentVersion || a->selector!=selector ||
            a->asyncWakePort || a->asyncReferenceCount || a->scalarInputCount || a->scalarOutputCount ||
            a->structureInputDescriptor || a->structureOutputDescriptor)return note(selector,kIOReturnBadArgument);
-        if(selector==NativeAdrenoMethodBoImport)return note(selector,kIOReturnUnsupported);
+        if(selector==NativeAdrenoMethodBoImport) {
+            // The original core has no task at its generic dispatch entry.
+            // Only this same-task frontend may pin the caller's actual pages.
+            if(!frontend)return note(selector,kIOReturnUnsupported);
+            if(!a->structureInput || a->structureInputSize!=sizeof(NativeAdrenoAbiBoImport) ||
+               !a->structureOutput || a->structureOutputSize!=sizeof(NativeAdrenoAbiBoAllocReply))
+                return note(selector,kIOReturnBadArgument);
+            NativeAdrenoAbiBoImport request{};
+            NativeAdrenoAbiBoAllocReply reply{};
+            memcpy(&request,a->structureInput,sizeof(request));
+            if(!request.address || !request.bytes || ((request.address|request.bytes)&4095) ||
+               request.address>UINT64_MAX-request.bytes || request.address>>63)
+                return note(selector,kIOReturnBadArgument);
+            IOLockLock(hw.lock);
+            const IOReturn rc=live?core->importBo(&request,owner,&reply):kIOReturnNotReady;
+            IOLockUnlock(hw.lock);
+            if(!rc)memcpy(a->structureOutput,&reply,sizeof(reply));
+            return note(selector,rc);
+        }
         if(frontend && selector==NativeAdrenoMethodWaitFence && a->structureInput &&
            a->structureInputSize==sizeof(NativeAdrenoAbiWaitFence)) {
             NativeAdrenoAbiWaitFence wait{};
@@ -89,10 +107,11 @@ public:
             if(wait.timeout_ns>2000000000ULL)return note(selector,kIOReturnBadArgument);
         }
         IOLockLock(hw.lock);
-        // This probe never imports host pages; do not advertise that capability.
+        // Generic dispatch covers owned BOs. Host-page import above always
+        // supplies this connection's actual task, never an arbitrary task port.
         IOReturn rc=live?core->dispatch(selector,a->structureInput,a->structureInputSize,
             a->structureOutput,a->structureOutputSize,hw.clock):kIOReturnNotReady;
-        if(!rc && frontend && selector==NativeAdrenoMethodQuery && a->structureOutput &&
+        if(!rc && !frontend && selector==NativeAdrenoMethodQuery && a->structureOutput &&
            a->structureOutputSize==sizeof(NativeAdrenoAbiParams))
             static_cast<NativeAdrenoAbiParams *>(a->structureOutput)->flags &= ~NativeAdrenoParamsHostImport;
         if(frontend && selector==NativeAdrenoMethodSetMetadata && a->structureInput &&

@@ -219,7 +219,8 @@ using IOReturn=int;using UInt32=uint32_t;using IOOptionBits=unsigned;using task_
 constexpr IOReturn kIOReturnSuccess=0,kIOReturnBadArgument=-1,kIOReturnBusy=-2,kIOReturnNoMemory=-3,
  kIOReturnUnsupported=-4,kIOReturnNotReady=-5,kIOReturnNotFound=-6,kIOReturnNoResources=-7,kIOReturnError=-8,kIOReturnNotPermitted=-9;
 constexpr unsigned kIOMapInhibitCache=1,kIOMapAnywhere=2,kIODirectionInOut=4,kIOMemoryTypePhysical64=8,kIOExternalMethodArgumentsCurrentVersion=2;
-static unsigned scenario,opens,closed,dispatches,releases,stopped,detached,terminated,freed,locked;
+static unsigned scenario,opens,closed,dispatches,releases,stopped,detached,terminated,freed,locked,imports;
+static task_t imported_task;
 static void *kernel_task=(void*)1;
 static task_t actual_task=(void*)2;
 static task_t current_task(){return actual_task;}
@@ -269,10 +270,12 @@ class IOUserClient:public IOService {public:bool initWithTask(task_t,void*,UInt3
 struct NativeAdrenoVm{};struct NativeAdrenoSubmit{};struct NativeAdrenoRing{};struct NativeAdrenoTimer{};struct NativeAdrenoAbiDeviceInfo{};
 struct NativeAdrenoRingClock {void*cookie;uint64_t(*now_us)(void*);};
 static uint64_t now(void*){return 1;}
-static constexpr unsigned NativeAdrenoAbiVersion=1,NativeAdrenoMethodBoImport=99,
+static constexpr unsigned NativeAdrenoAbiVersion=1,NativeAdrenoMethodBoImport=16,
  NativeAdrenoMethodQuery=1,NativeAdrenoMethodWaitFence=6,NativeAdrenoMethodSetMetadata=9,NativeAdrenoParamsHostImport=1;
 struct NativeAdrenoAbiParams{uint32_t abi_version,input_bits,output_bits,flags;uint64_t max_bo_bytes;};
 struct NativeAdrenoAbiWaitFence{uint64_t fence,timeout_ns;};
+struct NativeAdrenoAbiBoImport{uint64_t address,bytes;};
+struct NativeAdrenoAbiBoAllocReply{uint64_t handle;};
 struct NativeAdrenoAbiMetadata{uint64_t handle;uint32_t bytes,reserved;char text[64];};
 struct Span{uint64_t offset,physical,bytes;};
 class NativeAdrenoMemory {public:IOBufferMemoryDescriptor desc;Span spans_[1]={{0,0x123000,4096}};
@@ -286,6 +289,7 @@ class NativeAdrenoUserClient {public:NativeAdrenoMemory backing;
  IOReturn dispatch(unsigned selector,const void*,size_t,void *out,size_t n,const NativeAdrenoRingClock*){++dispatches;
   if(selector==NativeAdrenoMethodQuery && out && n==sizeof(NativeAdrenoAbiParams))((NativeAdrenoAbiParams*)out)->flags=NativeAdrenoParamsHostImport|2;
   return selector==NativeAdrenoMethodSetMetadata?kIOReturnBadArgument:0;}
+ IOReturn importBo(const NativeAdrenoAbiBoImport*,void*task,NativeAdrenoAbiBoAllocReply*reply){++imports;imported_task=task;reply->handle=42;return scenario==7?-15:0;}
  NativeAdrenoMemory*memoryForToken(unsigned t){return t==1?&backing:nullptr;}
 };
 '''.replace('OSDictionary*=','OSDictionary * =')
@@ -323,7 +327,7 @@ static int controls(unsigned value){scenario=value;
  if(s->newUserClient(kernel_task,nullptr,0x4147,nullptr,&c) || !c || opens!=2)return 20;
  if(c->clientClose())return 21;c->release();unsigned n=0;
  if(native_adreno_publish_stats(&n)!=2 || n!=2 || locked)return 22;
- if(value==6) {
+ if(value==6 || value==7) {
   c=(IOUserClient*)1;
   if(nio_gpu_frontend_new_client(s,kernel_task,nullptr,0,nullptr,&c)!=kIOReturnNotPermitted || c)return 23;
   if(nio_gpu_frontend_new_client(s,(void*)3,nullptr,0,nullptr,&c)!=kIOReturnNotPermitted || c)return 24;
@@ -333,7 +337,7 @@ static int controls(unsigned value){scenario=value;
   if(nio_gpu_frontend_new_client(s,actual_task,nullptr,0,nullptr,&second)!=kIOReturnBusy || second)return 27;
   NativeAdrenoAbiParams params{};a={};a.selector=NativeAdrenoMethodQuery;
   a.structureOutput=&params;a.structureOutputSize=sizeof(params);
-  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr) || params.flags!=2)return 28;
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr) || params.flags!=(NativeAdrenoParamsHostImport|2))return 28;
   const unsigned before=dispatches;
   actual_task=(void*)3;
   if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnNotPermitted || dispatches!=before)return 29;
@@ -352,6 +356,25 @@ static int controls(unsigned value){scenario=value;
   if(c->clientClose() || nio_accel_uc_closed!=1 || hw.live)return 35;
   c->release();
   if(nio_gpu_frontend_new_client(s,actual_task,nullptr,0,nullptr,&c) || !c || nio_accel_uc_accepted!=2)return 36;
+  NativeAdrenoAbiBoImport request{0x4000,4096};NativeAdrenoAbiBoAllocReply imported{99};
+  a={};a.selector=NativeAdrenoMethodBoImport;a.structureInput=&request;
+  a.structureInputSize=sizeof(request);a.structureOutput=&imported;a.structureOutputSize=sizeof(imported);
+  actual_task=(void*)3;
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnNotPermitted || imports || imported.handle!=99)return 38;
+  actual_task=(void*)2;
+  a.structureInputSize--;
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnBadArgument || imports || imported.handle!=99)return 39;
+  a.structureInputSize=sizeof(request);request.address=0x4001;
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnBadArgument || imports)return 40;
+  request.address=UINT64_MAX-4095;
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnBadArgument || imports)return 41;
+  request.address=0x4000;request.bytes=0;
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnBadArgument || imports)return 42;
+  request.bytes=4096;
+  const IOReturn importStatus=c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr);
+  if(imports!=1 || imported_task!=actual_task)return 43;
+  if(value==7) {if(importStatus!=-15 || imported.handle!=99)return 44;}
+  else if(importStatus || imported.handle!=42)return 45;
   if(c->clientClose() || nio_accel_uc_closed!=2)return 37;
   c->release();
  }
@@ -365,7 +388,7 @@ static int controls(unsigned value){scenario=value;
         src.write_text(base+'\nint test(unsigned n){return controls(n);}\n')
         target=['-target','aarch64-ios'] if zig else ['-target','arm64-apple-ios17.0','-isysroot',run(['xcrun','--sdk','iphoneos','--show-sdk-path']).strip()]
         run([*compiler,*target,*flags,'-c',src,'-o',obj])
-        for mode in [0,1,2,3,4,5,6,9]:
+        for mode in [0,1,2,3,4,5,6,7,9]:
             if zig:
                 src.write_text(base+'\nextern "C" __declspec(dllexport) int test(unsigned n){return controls(n);}\n');dll=p/('hardware'+str(mode)+'.dll')
                 run([*compiler,'-target','x86_64-windows-gnu',*flags,'-c',src,'-o',obj])
@@ -376,7 +399,7 @@ static int controls(unsigned value){scenario=value;
             lib=ctypes.CDLL(str(dll));rc=lib.test(mode)
             if zig:ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
             if rc:raise AssertionError('Actual GPU wrapper scenario '+str(mode)+' control failed:'+str(rc))
-    return 8
+    return 9
 
 
 def usb_request_controls(compiler,zig):
