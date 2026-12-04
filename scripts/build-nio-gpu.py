@@ -19,7 +19,7 @@ import subprocess
 GPU_REV = '70771a71795d7e1a78afdb82badd7943adb0a3a0'
 BOARD_REV = '76508c6db3d374c0c8ca4c50ee2e949464204a04'
 BOARD_HASHES = {
-    'GpuProbe.cpp': 'b3c4ccbec59e49f37fbfd8c047610a818d6f09485e9d1a9e8aed1d6c339eb67f',
+    'GpuProbe.cpp': 'd7d0d84bb9a37b5c1c9e316667650188b19c11ebd746b9b5a5b43fc9e58f35fc',
     'GpuPowerBoard.h': '5f93516e58e51d12818abec8b2245f82aafd035aa230bb18921374f06fe6dba4',
     'pipa/A650Gmu.c': 'be556a4c22f680d76efbf50fc9e1ad7e8da30f5601c64091a9a2408cd3a749b6',
     'pipa/A650Gmu.h': '1b4ed3fdffc5e9442f3915ef15a24e825aae8ce18dba61f1872e3248135f7423',
@@ -313,14 +313,14 @@ def main():
     spec.loader.exec_module(verifier)
     verifier.verify_archive(archive.read_bytes(), {p.name: p.read_bytes() for p in objects})
     report = {'driver_revision': GPU_REV, 'board_revision': BOARD_REV, 'kit_revisions': KIT_REVISIONS,
-              'mode': 'A650-hardware-backend-explicit-USB-only', 'target': TRIPLE, 'Apple_accelerator_bound': False,
+              'mode': 'A650-native-method-submission-probe', 'target': TRIPLE, 'Apple_accelerator_bound': False,
               'Measured_IOAcceleratorES_superclass_patch': True,
               'minimum_owner_user_client': True,
               'Metal_UI_verified': False, 'runtime_verified': False,
               'firmware_source': {'sha256': hashlib.sha256(firmware).hexdigest(), 'bytes': len(firmware), 'arrays':firmware_arrays},
               'objects': [p.name for p in objects], 'late_initializers': initializers,
               'initializer_closure': initializer_closure,
-              'userspace_clients_allowed': False, 'historical_publish_compiled': False,
+              'userspace_clients_allowed': 'single-current-task-probe-no-host-import', 'historical_publish_compiled': False,
               'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest()}
     (out / 'nio-gpu-build.json').write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps(report, indent=2))

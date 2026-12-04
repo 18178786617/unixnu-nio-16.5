@@ -1631,47 +1631,19 @@ extern "C" unsigned nio_accel_open_attempts = 0;
 extern "C" unsigned nio_accel_uc_accepted = 0;
 extern "C" unsigned nio_accel_uc_closed = 0;
 extern "C" unsigned nio_accel_uc_methods = 0;
-
-/* R116: an owner-owned minimum IOUserClient.  It deliberately does not draw,
- * allocate GPU memory or answer Metal methods: it exists to prove that the real
- * plugin discovery can cross IOServiceOpen on this 20F66 kernel before any
- * render path is claimed.  Every lifecycle call is counted for USB evidence. */
-class Nio20F66MetalUserClient : public IOUserClient {
-    OSDeclareDefaultStructors(Nio20F66MetalUserClient)
-public:
-    bool initWithTask(task_t owningTask, void *securityID, UInt32 type,
-                      OSDictionary *properties) APPLE_KEXT_OVERRIDE;
-    IOReturn clientClose(void) APPLE_KEXT_OVERRIDE;
-    IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *arguments,
-                            IOExternalMethodDispatch *dispatch, OSObject *target,
-                            void *reference) APPLE_KEXT_OVERRIDE;
-};
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-const-variable"
-#pragma clang diagnostic ignored "-Wunused-variable"
-OSDefineMetaClassAndStructors(Nio20F66MetalUserClient, IOUserClient)
-#pragma clang diagnostic pop
-static inline void nio20f66_uc_odr_use() {
-    (void)&Nio20F66MetalUserClient::gMetaClass;
-    (void)&Nio20F66MetalUserClient::metaClass;
-}
-bool Nio20F66MetalUserClient::initWithTask(task_t owningTask, void *securityID,
-                                           UInt32 type, OSDictionary *properties) {
-    if (!IOUserClient::initWithTask(owningTask, securityID, type, properties)) return false;
-    ++nio_accel_uc_accepted;
-    return true;
-}
-IOReturn Nio20F66MetalUserClient::clientClose(void) {
-    ++nio_accel_uc_closed;
-    return IOUserClient::clientClose();
-}
-IOReturn Nio20F66MetalUserClient::externalMethod(uint32_t selector,
-                                                 IOExternalMethodArguments *arguments,
-                                                 IOExternalMethodDispatch *dispatch,
-                                                 OSObject *target, void *reference) {
-    ++nio_accel_uc_methods;
-    return kIOReturnUnsupported;
-}
+extern "C" unsigned nio_accel_uc_last_selector = 0;
+extern "C" unsigned nio_accel_uc_last_status = 0;
+extern "C" unsigned nio_accel_uc_first_error = 0;
+extern "C" unsigned nio_accel_uc_calls[17] = {};
+extern "C" unsigned nio_accel_uc_errors[17] = {};
+extern "C" char nio_accel_uc_report[65] = {};
+extern "C" char nio_accel_uc_opener[17] = {};
+extern "C" IOReturn nio_gpu_frontend_new_client(IOService *, task_t, void *, UInt32,
+                                                OSDictionary *, IOUserClient **);
+/* R118 verified discovery and lifecycle-only opens on the actual phone.
+ * The next stage uses the very same A650 backend as the verified kernel test,
+ * through original8796 IOUserClient methods and the calling task's connection.
+ * It remains a single-owner, two-buffer submission probe, not a Metal renderer. */
 
 struct NioOSMetaView {
     void *vt;
@@ -1719,16 +1691,7 @@ IOReturn Nio20F66Accelerator::newUserClient(task_t owningTask, void *securityID,
                                             UInt32 type, OSDictionary *properties,
                                             IOUserClient **handler) {
     ++nio_accel_open_attempts;
-    if (!handler) return kIOReturnBadArgument;
-    *handler = nullptr;
-    Nio20F66MetalUserClient *client = new Nio20F66MetalUserClient;
-    if (!client) return kIOReturnNoMemory;
-    if (!client->initWithTask(owningTask, securityID, type, properties)) {
-        client->release();
-        return kIOReturnError;
-    }
-    *handler = client;
-    return kIOReturnSuccess;
+    return nio_gpu_frontend_new_client(this, owningTask, securityID, type, properties, handler);
 }
 OSPtr<OSObject> Nio20F66Accelerator::copyProperty(const OSSymbol *key) const {
     nio20f66_property_read(key ? key->getCStringNoCopy() : nullptr);
@@ -1754,7 +1717,6 @@ bool metal() {
     native_gpu_step = 160;
     stage = 1;
     nio20f66_accel_odr_use();
-    nio20f66_uc_odr_use();
     const kern_return_t kext = OSKextLoadKextWithIdentifier("com.apple.iokit.IOGPUFamily");
     if (kext) return stop(kext);
     const OSSymbol *name = OSSymbol::withCString("IOAcceleratorES");

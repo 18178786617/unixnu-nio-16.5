@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// Kernel-only A650 BO/IB/fence harness against the original8796 IOKit classes.
-// No user process, Metal discovery, selector tunnel or alternate admission path.
+// A650 BO/IB/fence harness against original8796 IOKit. R118 proved the
+// separate accelerator's real Metal plugin discovery/open. Its next-stage
+// user client shares this tested backend through normal, fixed-size methods.
 #include <IOKit/IOService.h>
 #include <IOKit/IOPlatformExpert.h>
 #include <IOKit/IOUserClient.h>
@@ -12,6 +13,11 @@
 extern "C" {
 volatile uint32_t native_adreno_close_step[8];
 void native_adreno_close_step_set(uint32_t step) {native_adreno_close_step[0]=step;}
+extern unsigned nio_accel_uc_accepted, nio_accel_uc_closed, nio_accel_uc_methods;
+extern unsigned nio_accel_uc_last_selector, nio_accel_uc_last_status, nio_accel_uc_first_error;
+extern unsigned nio_accel_uc_calls[17], nio_accel_uc_errors[17];
+extern char nio_accel_uc_report[65], nio_accel_uc_opener[17];
+void proc_selfname(char *, int);
 }
 namespace {
 struct Hardware {
@@ -30,13 +36,28 @@ struct Hardware {
 class NioGpuHardwareClient : public IOUserClient {
     OSDeclareDefaultStructors(NioGpuHardwareClient)
     NativeAdrenoUserClient *core=nullptr;
-    bool live=false;
+    bool live=false, frontend=false;
+    task_t owner=nullptr;
+    IOReturn note(uint32_t selector, IOReturn status) {
+        if(frontend) {
+            nio_accel_uc_last_selector=selector;
+            nio_accel_uc_last_status=static_cast<unsigned>(status);
+            if(selector<17) {
+                ++nio_accel_uc_calls[selector];
+                if(status)++nio_accel_uc_errors[selector];
+            }
+            if(status && !nio_accel_uc_first_error)
+                nio_accel_uc_first_error=static_cast<unsigned>(status);
+        }
+        return status;
+    }
     IOMemoryDescriptor *views[2]{};
     uint32_t tokens[2]{};
     void releaseViews() {
         for(unsigned i=0;i<2;++i)if(views[i]) {views[i]->release();views[i]=nullptr;tokens[i]=0;}
     }
 public:
+    void bindFrontend(task_t task) {frontend=true;owner=task;}
     IOReturn mount() {
         core=new NativeAdrenoUserClient;
         if(!core)return kIOReturnNoMemory;
@@ -55,19 +76,43 @@ public:
     }
     IOReturn externalMethod(uint32_t selector,IOExternalMethodArguments *a,
         IOExternalMethodDispatch *,OSObject *,void *) override {
+        if(frontend)++nio_accel_uc_methods;
+        if(frontend && current_task()!=owner)return note(selector,kIOReturnNotPermitted);
         if(!a || a->version!=kIOExternalMethodArgumentsCurrentVersion || a->selector!=selector ||
            a->asyncWakePort || a->asyncReferenceCount || a->scalarInputCount || a->scalarOutputCount ||
-           a->structureInputDescriptor || a->structureOutputDescriptor)return kIOReturnBadArgument;
-        if(selector==NativeAdrenoMethodBoImport)return kIOReturnUnsupported;
+           a->structureInputDescriptor || a->structureOutputDescriptor)return note(selector,kIOReturnBadArgument);
+        if(selector==NativeAdrenoMethodBoImport)return note(selector,kIOReturnUnsupported);
+        if(frontend && selector==NativeAdrenoMethodWaitFence && a->structureInput &&
+           a->structureInputSize==sizeof(NativeAdrenoAbiWaitFence)) {
+            NativeAdrenoAbiWaitFence wait{};
+            memcpy(&wait,a->structureInput,sizeof(wait));
+            if(wait.timeout_ns>2000000000ULL)return note(selector,kIOReturnBadArgument);
+        }
         IOLockLock(hw.lock);
+        // This probe never imports host pages; do not advertise that capability.
         IOReturn rc=live?core->dispatch(selector,a->structureInput,a->structureInputSize,
             a->structureOutput,a->structureOutputSize,hw.clock):kIOReturnNotReady;
+        if(!rc && frontend && selector==NativeAdrenoMethodQuery && a->structureOutput &&
+           a->structureOutputSize==sizeof(NativeAdrenoAbiParams))
+            static_cast<NativeAdrenoAbiParams *>(a->structureOutput)->flags &= ~NativeAdrenoParamsHostImport;
+        if(frontend && selector==NativeAdrenoMethodSetMetadata && a->structureInput &&
+           a->structureInputSize==sizeof(NativeAdrenoAbiMetadata)) {
+            NativeAdrenoAbiMetadata report{};
+            memcpy(&report,a->structureInput,sizeof(report));
+            if(live && !report.reserved && report.bytes<=64) {
+                // Diagnostic transport only: actual caller text and actual
+                // backend status. It does not turn a refused BO into success.
+                memcpy(nio_accel_uc_report,report.text,report.bytes);
+                nio_accel_uc_report[report.bytes]=0;
+            }
+        }
         IOLockUnlock(hw.lock);
-        return rc;
+        return note(selector,rc);
     }
     IOReturn clientMemoryForType(UInt32 type,IOOptionBits *options,IOMemoryDescriptor **memory) override {
         if(memory)*memory=nullptr;
         if(!type || !memory || !options)return kIOReturnBadArgument;
+        if(frontend && current_task()!=owner)return kIOReturnNotPermitted;
         IOLockLock(hw.lock);
         NativeAdrenoMemory *backing=live?core->memoryForToken(type):nullptr;
         if(!backing) {IOLockUnlock(hw.lock);return kIOReturnNotFound;}
@@ -104,7 +149,7 @@ public:
             // descriptor references before the real core retires/free its BOs.
             releaseViews();
             rc=core->releaseAll(hw.clock,2000000);
-            if(!rc) {live=false;hw.live=false;++hw.closes;}
+            if(!rc) {live=false;hw.live=false;++hw.closes;if(frontend)++nio_accel_uc_closed;}
         }
         IOLockUnlock(hw.lock);
         if(!rc)terminate();
@@ -117,6 +162,26 @@ public:
     }
 };
 OSDefineMetaClassAndStructors(NioGpuHardwareClient,IOUserClient)
+extern "C" IOReturn nio_gpu_frontend_new_client(IOService *provider,task_t task,void *security,
+    UInt32 type,OSDictionary *properties,IOUserClient **out) {
+    if(!out)return kIOReturnBadArgument;
+    *out=nullptr;
+    if(!provider || task==kernel_task || task!=current_task() || type!=0)
+        return kIOReturnNotPermitted;
+    if(!hw.service || !hw.lock)return kIOReturnNotReady;
+    NioGpuHardwareClient *client=new NioGpuHardwareClient;
+    if(!client)return kIOReturnNoMemory;
+    if(!client->initWithTask(task,security,type,properties)) {client->release();return kIOReturnNoResources;}
+    client->bindFrontend(task);
+    if(!client->attach(provider)) {client->release();return kIOReturnError;}
+    if(!client->start(provider)) {client->detach(provider);client->release();return kIOReturnError;}
+    const IOReturn status=client->mount();
+    if(status) {client->stop(provider);client->detach(provider);client->release();return status;}
+    ++nio_accel_uc_accepted;
+    proc_selfname(nio_accel_uc_opener,sizeof(nio_accel_uc_opener));
+    *out=client;
+    return kIOReturnSuccess;
+}
 class NioGpuHardwareService : public IOService {
     OSDeclareDefaultStructors(NioGpuHardwareService)
 public:

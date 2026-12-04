@@ -51,6 +51,9 @@ extern unsigned int nio_accel_open_attempts __attribute__((weak_import));
 extern unsigned int nio_accel_uc_accepted __attribute__((weak_import));
 extern unsigned int nio_accel_uc_closed __attribute__((weak_import));
 extern unsigned int nio_accel_uc_methods __attribute__((weak_import));
+extern unsigned int nio_accel_uc_last_selector, nio_accel_uc_last_status, nio_accel_uc_first_error __attribute__((weak_import));
+extern unsigned int nio_accel_uc_calls[17], nio_accel_uc_errors[17] __attribute__((weak_import));
+extern char nio_accel_uc_report[65], nio_accel_uc_opener[17] __attribute__((weak_import));
 extern volatile int native_gpu_addon_probe_status __attribute__((weak_import));
 extern volatile int native_gpu_addon_autostart_status __attribute__((weak_import));
 extern volatile uint32_t nio_keyevents_interests, nio_keyevents_general_interests, nio_keyevents_refused_opens;
@@ -1765,6 +1768,21 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                  &nio_accel_uc_closed ? nio_accel_uc_closed : 0u,
                  &nio_accel_uc_methods ? nio_accel_uc_methods : 0u);
         s.reply.writeStr(buf);
+        snprintf(buf, sizeof(buf), "[usb] METALSUBMIT: last_selector=%u last_status=%x first_error=%x opener=%.16s report=%.64s source=real-user-client\r\n",
+                 &nio_accel_uc_last_selector ? nio_accel_uc_last_selector : 0u,
+                 &nio_accel_uc_last_status ? nio_accel_uc_last_status : 0u,
+                 &nio_accel_uc_first_error ? nio_accel_uc_first_error : 0u,
+                 &nio_accel_uc_opener ? nio_accel_uc_opener : "",
+                 &nio_accel_uc_report ? nio_accel_uc_report : "");
+        s.reply.writeStr(buf);
+        if (&nio_accel_uc_calls && &nio_accel_uc_errors) {
+            for (unsigned selector=1; selector<17; ++selector) {
+                if (!nio_accel_uc_calls[selector]) continue;
+                snprintf(buf, sizeof(buf), "[usb] METALMETHOD: selector=%u calls=%u errors=%u\r\n",
+                         selector, nio_accel_uc_calls[selector], nio_accel_uc_errors[selector]);
+                s.reply.writeStr(buf);
+            }
+        }
         snprintf(buf, sizeof(buf), "[usb] METALDISCOVERY: plugin_reads=%u source=actual-copyProperty\r\n",
                  &nio_accel_plugin_reads ? nio_accel_plugin_reads : 0u);
         s.reply.writeStr(buf);

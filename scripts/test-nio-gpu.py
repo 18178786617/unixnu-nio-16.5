@@ -221,6 +221,16 @@ constexpr IOReturn kIOReturnSuccess=0,kIOReturnBadArgument=-1,kIOReturnBusy=-2,k
 constexpr unsigned kIOMapInhibitCache=1,kIOMapAnywhere=2,kIODirectionInOut=4,kIOMemoryTypePhysical64=8,kIOExternalMethodArgumentsCurrentVersion=2;
 static unsigned scenario,opens,closed,dispatches,releases,stopped,detached,terminated,freed,locked;
 static void *kernel_task=(void*)1;
+static task_t actual_task=(void*)2;
+static task_t current_task(){return actual_task;}
+extern "C" {
+unsigned nio_accel_uc_accepted=0,nio_accel_uc_closed=0,nio_accel_uc_methods=0;
+unsigned nio_accel_uc_last_selector=0,nio_accel_uc_last_status=0,nio_accel_uc_first_error=0;
+unsigned nio_accel_uc_calls[17]{},nio_accel_uc_errors[17]{};
+char nio_accel_uc_report[65]{},nio_accel_uc_opener[17]{};
+void proc_selfname(char *out,int size){if(size>1){out[0]='p';out[1]=0;}}
+void *memcpy(void*out,const void*in,size_t n){for(size_t i=0;i<n;++i)((char*)out)[i]=((const char*)in)[i];return out;}
+}
 struct IOLock{};static IOLock lock;
 static IOLock*IOLockAlloc(){return &lock;}static void IOLockFree(IOLock*){}
 static void IOLockLock(IOLock*){if(locked++)__builtin_trap();}static void IOLockUnlock(IOLock*){if(locked!=1)__builtin_trap();--locked;}
@@ -259,7 +269,11 @@ class IOUserClient:public IOService {public:bool initWithTask(task_t,void*,UInt3
 struct NativeAdrenoVm{};struct NativeAdrenoSubmit{};struct NativeAdrenoRing{};struct NativeAdrenoTimer{};struct NativeAdrenoAbiDeviceInfo{};
 struct NativeAdrenoRingClock {void*cookie;uint64_t(*now_us)(void*);};
 static uint64_t now(void*){return 1;}
-static constexpr unsigned NativeAdrenoAbiVersion=1,NativeAdrenoMethodBoImport=99;
+static constexpr unsigned NativeAdrenoAbiVersion=1,NativeAdrenoMethodBoImport=99,
+ NativeAdrenoMethodQuery=1,NativeAdrenoMethodWaitFence=6,NativeAdrenoMethodSetMetadata=9,NativeAdrenoParamsHostImport=1;
+struct NativeAdrenoAbiParams{uint32_t abi_version,input_bits,output_bits,flags;uint64_t max_bo_bytes;};
+struct NativeAdrenoAbiWaitFence{uint64_t fence,timeout_ns;};
+struct NativeAdrenoAbiMetadata{uint64_t handle;uint32_t bytes,reserved;char text[64];};
 struct Span{uint64_t offset,physical,bytes;};
 class NativeAdrenoMemory {public:IOBufferMemoryDescriptor desc;Span spans_[1]={{0,0x123000,4096}};
  bool system(){return scenario!=9;}IOBufferMemoryDescriptor*descriptor(){return &desc;}size_t spanCount(){return 1;}Span*spans(){return spans_;}
@@ -269,7 +283,9 @@ class NativeAdrenoUserClient {public:NativeAdrenoMemory backing;
  IOReturn attachTimer(const NativeAdrenoTimer*){return scenario==2?-12:0;}IOReturn attachDeviceInfo(const NativeAdrenoAbiDeviceInfo*){return scenario==3?-13:0;}
  IOReturn close(){++closed;return 0;}
  IOReturn releaseAll(const NativeAdrenoRingClock*,unsigned){++closed;return scenario==5?-14:0;}
- IOReturn dispatch(unsigned,const void*,size_t,void*,size_t,const NativeAdrenoRingClock*){++dispatches;return 0;}
+ IOReturn dispatch(unsigned selector,const void*,size_t,void *out,size_t n,const NativeAdrenoRingClock*){++dispatches;
+  if(selector==NativeAdrenoMethodQuery && out && n==sizeof(NativeAdrenoAbiParams))((NativeAdrenoAbiParams*)out)->flags=NativeAdrenoParamsHostImport|2;
+  return selector==NativeAdrenoMethodSetMetadata?kIOReturnBadArgument:0;}
  NativeAdrenoMemory*memoryForToken(unsigned t){return t==1?&backing:nullptr;}
 };
 '''.replace('OSDictionary*=','OSDictionary * =')
@@ -307,6 +323,38 @@ static int controls(unsigned value){scenario=value;
  if(s->newUserClient(kernel_task,nullptr,0x4147,nullptr,&c) || !c || opens!=2)return 20;
  if(c->clientClose())return 21;c->release();unsigned n=0;
  if(native_adreno_publish_stats(&n)!=2 || n!=2 || locked)return 22;
+ if(value==6) {
+  c=(IOUserClient*)1;
+  if(nio_gpu_frontend_new_client(s,kernel_task,nullptr,0,nullptr,&c)!=kIOReturnNotPermitted || c)return 23;
+  if(nio_gpu_frontend_new_client(s,(void*)3,nullptr,0,nullptr,&c)!=kIOReturnNotPermitted || c)return 24;
+  if(nio_gpu_frontend_new_client(s,actual_task,nullptr,1,nullptr,&c)!=kIOReturnNotPermitted || c)return 25;
+  if(nio_gpu_frontend_new_client(s,actual_task,nullptr,0,nullptr,&c) || !c || nio_accel_uc_accepted!=1)return 26;
+  second=(IOUserClient*)1;
+  if(nio_gpu_frontend_new_client(s,actual_task,nullptr,0,nullptr,&second)!=kIOReturnBusy || second)return 27;
+  NativeAdrenoAbiParams params{};a={};a.selector=NativeAdrenoMethodQuery;
+  a.structureOutput=&params;a.structureOutputSize=sizeof(params);
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr) || params.flags!=2)return 28;
+  const unsigned before=dispatches;
+  actual_task=(void*)3;
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnNotPermitted || dispatches!=before)return 29;
+  m=(IOMemoryDescriptor*)1;
+  if(c->clientMemoryForType(1,&options,&m)!=kIOReturnNotPermitted || m)return 30;
+  actual_task=(void*)2;
+  NativeAdrenoAbiWaitFence wait{1,2000000001ULL};a={};a.selector=NativeAdrenoMethodWaitFence;
+  a.structureInput=&wait;a.structureInputSize=sizeof(wait);
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnBadArgument || dispatches!=before)return 31;
+  wait.timeout_ns=2000000000ULL;
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr))return 32;
+  NativeAdrenoAbiMetadata report{};report.bytes=3;report.text[0]='r';report.text[1]='a';report.text[2]='w';
+  a={};a.selector=NativeAdrenoMethodSetMetadata;a.structureInput=&report;a.structureInputSize=sizeof(report);
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnBadArgument)return 33;
+  if(nio_accel_uc_report[0]!='r' || nio_accel_uc_report[3] || nio_accel_uc_errors[9]!=1)return 34;
+  if(c->clientClose() || nio_accel_uc_closed!=1 || hw.live)return 35;
+  c->release();
+  if(nio_gpu_frontend_new_client(s,actual_task,nullptr,0,nullptr,&c) || !c || nio_accel_uc_accepted!=2)return 36;
+  if(c->clientClose() || nio_accel_uc_closed!=2)return 37;
+  c->release();
+ }
  return 0;
 }
 '''
@@ -317,7 +365,7 @@ static int controls(unsigned value){scenario=value;
         src.write_text(base+'\nint test(unsigned n){return controls(n);}\n')
         target=['-target','aarch64-ios'] if zig else ['-target','arm64-apple-ios17.0','-isysroot',run(['xcrun','--sdk','iphoneos','--show-sdk-path']).strip()]
         run([*compiler,*target,*flags,'-c',src,'-o',obj])
-        for mode in [0,1,2,3,4,5,9]:
+        for mode in [0,1,2,3,4,5,6,9]:
             if zig:
                 src.write_text(base+'\nextern "C" __declspec(dllexport) int test(unsigned n){return controls(n);}\n');dll=p/('hardware'+str(mode)+'.dll')
                 run([*compiler,'-target','x86_64-windows-gnu',*flags,'-c',src,'-o',obj])
@@ -328,7 +376,7 @@ static int controls(unsigned value){scenario=value;
             lib=ctypes.CDLL(str(dll));rc=lib.test(mode)
             if zig:ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
             if rc:raise AssertionError('Actual GPU wrapper scenario '+str(mode)+' control failed:'+str(rc))
-    return 7
+    return 8
 
 
 def usb_request_controls(compiler,zig):
@@ -589,13 +637,12 @@ def main():
         raise AssertionError('The diagnostic suppression must be scoped with a pragma pop after the macro')
     if 'nio20f66_accel_odr_use' not in actual or '&Nio20F66Accelerator::metaClass' not in actual:
         raise AssertionError('R114 requires an ODR reference to the accelerator metaclass/KTV symbols')
-    # R116: the staged service must no longer answer IOServiceOpen with a counted
-    # unsupported stub. The accepted client is intentionally lifecycle-only; no
-    # Metal command path or drawing is claimed by this gate.
+    # R118 phone proved plugin discovery and lifecycle opens. The next stage
+    # must reach the tested backend through original8796 methods, not a stub.
     uc_body = actual.split('IOReturn Nio20F66Accelerator::newUserClient', 1)[1].split('\n}', 1)[0]
-    if ('new Nio20F66MetalUserClient' not in uc_body or '*handler = client' not in uc_body or
+    if ('nio_gpu_frontend_new_client(this, owningTask, securityID, type, properties, handler)' not in uc_body or
             'kIOReturnUnsupported' in uc_body):
-        raise AssertionError('R116 must return a real owner IOUserClient from the staged accelerator')
+        raise AssertionError('Accelerator must delegate its real user client to the shared A650 backend')
     for counter in ('nio_accel_uc_accepted', 'nio_accel_uc_closed', 'nio_accel_uc_methods'):
         if counter not in actual or counter not in (DEVICE / 'package/UsbDebugCdc.cpp').read_text():
             raise AssertionError('R116 user-client lifecycle counter missing: ' + counter)
