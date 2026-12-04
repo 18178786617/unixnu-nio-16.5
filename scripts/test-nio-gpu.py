@@ -320,6 +320,17 @@ class NativeAdrenoUserClient {public:NativeAdrenoMemory backing;
  NativeAdrenoMemory*memoryOf(uint64_t h){return h==1?&backing:nullptr;}
  uint32_t mappingLeases(uint32_t){return 1;}
 };
+// The display hand-off pair. In the real kernel the GopFramebuffer archive
+// defines these (LinkStubs.c compiles its own pair out when a display
+// component is selected), so the production wrapper's references resolve
+// there. This freestanding fixture must model the same provider, otherwise the
+// strict link fails exactly as it did for R124's first attempt. The stub is
+// deliberately scenario-independent so no existing control changes meaning.
+static unsigned handoffCalls,handoffMemory;
+extern "C" IOReturn native_gop_handoff_call(uint32_t,task_t,const void*,size_t,void*,size_t){
+ ++handoffCalls;return 0;}
+extern "C" IOMemoryDescriptor *native_gop_handoff_memory(void){
+ ++handoffMemory;return new IOMemoryDescriptor;}
 '''.replace('OSDictionary*=','OSDictionary * =')
     body='\n'.join(line for line in (DEVICE/'package/NioGpuHardware.cpp').read_text().splitlines() if not line.startswith('#include'))
     suffix=r'''
@@ -437,6 +448,40 @@ static int controls(unsigned value){scenario=value;
   if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr))return 55;
   m=nullptr;if(c->clientMemoryForType(20,&options,&m) || !m)return 56;m->release();
   if(c->clientClose() || vmDestroyed!=1 || nio_accel_uc_closed!=1 || locked)return 57;
+  c->release();
+ }
+ // The hand-off-only connection: no GPU slot, no process VM, no queue range,
+ // and nothing routed into the Adreno ABI. Runs for every control that reaches
+ // here, so the tunnel cannot regress unnoticed.
+ {
+  c=(IOUserClient*)1;
+  const unsigned vmBefore=vmCreated,scopeBefore=scopes,openBefore=opens,dispatchBefore=dispatches;
+  if(nio_gpu_frontend_new_client(s,actual_task,nullptr,0x4148,nullptr,&c) || !c)return 70;
+  if(vmCreated!=vmBefore || scopes!=scopeBefore || opens!=openBefore)return 71;
+  IOUserClient*rejected=(IOUserClient*)1;
+  if(nio_gpu_frontend_new_client(s,actual_task,nullptr,0x4149,nullptr,&rejected)!=kIOReturnNotPermitted || rejected)return 72;
+  IOExternalMethodArguments h{};h.version=2;
+  for(uint32_t op=0;op<=3;++op){
+   h.selector=0x7000+op;
+   if(c->externalMethod(h.selector,&h,nullptr,nullptr,nullptr))return 73;
+  }
+  if(handoffCalls!=4)return 74;
+  // Outside the exact NGP_METHOD_* range: refused, and the Adreno dispatch is
+  // never reached.
+  h.selector=0x6fff;
+  if(c->externalMethod(h.selector,&h,nullptr,nullptr,nullptr)!=kIOReturnUnsupported || dispatches!=dispatchBefore)return 75;
+  h.selector=0x7004;
+  if(c->externalMethod(h.selector,&h,nullptr,nullptr,nullptr)!=kIOReturnUnsupported || dispatches!=dispatchBefore)return 76;
+  // A real Adreno selector must not work on this connection either.
+  h.selector=NativeAdrenoMethodQuery;
+  if(c->externalMethod(h.selector,&h,nullptr,nullptr,nullptr)!=kIOReturnUnsupported || dispatches!=dispatchBefore)return 77;
+  IOMemoryDescriptor*scanout=nullptr;IOOptionBits scanoutOptions=0;
+  if(c->clientMemoryForType(0x5343,&scanoutOptions,&scanout) || !scanout)return 78;
+  if(!(scanoutOptions&kIOMapAnywhere) || !handoffMemory)return 79;
+  scanout->release();
+  scanout=(IOMemoryDescriptor*)1;
+  if(c->clientMemoryForType(1,&scanoutOptions,&scanout)!=kIOReturnBadArgument || scanout)return 80;
+  if(c->clientClose())return 81;
   c->release();
  }
  return 0;
