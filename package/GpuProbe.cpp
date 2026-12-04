@@ -128,6 +128,7 @@ volatile uint64_t native_gpu_idle_sleeps, native_gpu_idle_spins;
 typedef IOReturn (*NativeAdrenoRestart)(void *cookie, NativeAdrenoRing *ring, uint32_t completed);
 extern "C" void native_adreno_set_restart(NativeAdrenoRestart restart, void *cookie);
 extern "C" {
+extern volatile uint64_t nio_gpu_observed_faults;
 NativeAdrenoVm *NativeAdrenoGpuContextVm();
 IOReturn native_adreno_publish(NativeAdrenoVm *, NativeAdrenoSubmit *, NativeAdrenoRing *, const NativeAdrenoRingClock *,
                                const NativeAdrenoTimer *, const NativeAdrenoAbiDeviceInfo *, uint32_t, uint32_t);
@@ -1287,6 +1288,13 @@ void gpuIrq(void *) {
     gIrqLast = status;
     gIrqSeen = gIrqSeen | status;
     gIrqCount = gIrqCount + 1;
+    // Pinned A6XX fatal classes: AHB/ATB bus, hang, UCHE and real CP_HW
+    // errors. Do not count fence/IB completions or expose a fixedzero status.
+    constexpr uint32_t fatal = (1u << 1) | (1u << 6) | (1u << 22) |
+                               (1u << 23) | (1u << 24) | (1u << 25);
+    if ((status & fatal) || ((status & (1u << 9)) &&
+        (gpuRead(0x823) & NativeAdrenoIrq::cpErrorMask())))
+        __atomic_add_fetch(&nio_gpu_observed_faults, UINT64_C(1), __ATOMIC_RELAXED);
     if (status & (1u << 9)) {
         // CP_HW_ERROR: the decode a6xx_cp_hw_err_irq does. Read the state here, not in the 2 s heartbeat, because the
         // registers are the interrupt's own.

@@ -19,6 +19,7 @@ extern unsigned nio_accel_uc_last_selector, nio_accel_uc_last_status, nio_accel_
 extern unsigned nio_accel_uc_calls[17], nio_accel_uc_errors[17];
 extern char nio_accel_uc_report[65], nio_accel_uc_opener[17];
 void proc_selfname(char *, int);
+volatile uint64_t nio_gpu_observed_faults;
 }
 namespace {
 struct Hardware {
@@ -31,6 +32,9 @@ struct Hardware {
     IOLock *lock=nullptr;
     IOService *service=nullptr;
     NativeAdrenoGpuContext *context=nullptr;
+    NativeAdrenoStatus status;
+    uint64_t recordedFaults=0;
+    bool poisonedRecorded=false;
     uint32_t input=0,output=0,opens=0,closes=0,next_client=1;
     IOReturn switching=kIOReturnNotReady;
     // Only the kernel self-test owns the shared bring-up VM. User clients get
@@ -114,6 +118,7 @@ public:
         if(!rc && frontend)rc=core->setScope(queueBase,clientInfo.va_start,clientInfo.va_size);
         if(!rc && hw.timer)rc=core->attachTimer(hw.timer);
         if(!rc && hw.info)rc=core->attachDeviceInfo(frontend?&clientInfo:hw.info);
+        if(!rc)rc=core->attachStatus(&hw.status);
         if(!rc) {if(!frontend)hw.live=true;live=true;++hw.opens;}
         else {
             bool clean=!opened || core->close()==kIOReturnSuccess;
@@ -178,6 +183,15 @@ public:
             }
         }
         IOLockLock(hw.lock);
+        // GetStatus consumes observed fatal IRQs and the real queue/ring
+        // poison state. It never turns an unsupported query into fixed success.
+        if(selector==NativeAdrenoMethodGetStatus) {
+            const uint64_t faults=__atomic_load_n(&nio_gpu_observed_faults,__ATOMIC_RELAXED);
+            while(hw.recordedFaults<faults) {hw.status.noteFault();++hw.recordedFaults;}
+            if(!hw.poisonedRecorded && (hw.submit->poisoned() || hw.ring->poisoned())) {
+                hw.status.noteFault();hw.poisonedRecorded=true;
+            }
+        }
         // Generic dispatch covers owned BOs. Host-page import above always
         // supplies this connection's actual task, never an arbitrary task port.
         IOReturn rc=live?core->dispatch(selector,a->structureInput,a->structureInputSize,

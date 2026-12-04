@@ -271,7 +271,9 @@ class IOUserClient:public IOService {public:bool initWithTask(task_t,void*,UInt3
  virtual IOReturn clientMemoryForType(UInt32,IOOptionBits*,IOMemoryDescriptor**){return -10;}
  virtual IOReturn clientClose(){return -10;}bool terminate(){++terminated;return true;}
 };
-struct NativeAdrenoVm{};struct NativeAdrenoRing{};struct NativeAdrenoTimer{};
+static bool peerPoisoned;
+struct NativeAdrenoStatus {uint64_t faults_=0;void noteFault(){++faults_;}uint64_t faults()const{return faults_;}};
+struct NativeAdrenoVm{};struct NativeAdrenoRing{bool poisoned(){return peerPoisoned;}};struct NativeAdrenoTimer{};
 struct NativeAdrenoAbiDeviceInfo{uint64_t va_start=0x20000000,va_size=0x60000000;};
 struct NativeAdrenoRingClock {void*cookie;uint64_t(*now_us)(void*);};
 static constexpr uint64_t NativeAdrenoQueueRange=UINT64_C(1)<<32,GpuClientVaStart=UINT64_C(1)<<32;
@@ -285,13 +287,14 @@ struct NativeAdrenoGpuContext {
 static NativeAdrenoGpuContext context;
 extern "C" NativeAdrenoGpuContext*NativeAdrenoGpuContextObject(){return &context;}
 struct NativeAdrenoSubmit {
+ bool poisoned(){return peerPoisoned;}
  IOReturn setTableSwitching(unsigned mode,IOReturn(*)(void*,uint64_t),void*cookie){return mode==1 && cookie==&context?0:-1;}
  IOReturn forgetVm(NativeAdrenoVm*,const NativeAdrenoRingClock*,unsigned){++forgotten;return scenario==12?-23:0;}
 };
 static uint64_t now(void*){return 1;}
 static constexpr unsigned NativeAdrenoAbiVersion=1,NativeAdrenoMethodBoImport=16,
  NativeAdrenoMethodQuery=1,NativeAdrenoMethodWaitFence=6,NativeAdrenoMethodSetMetadata=9,
- NativeAdrenoMethodBoCpuUnmap=14,NativeAdrenoParamsHostImport=1;
+ NativeAdrenoMethodGetStatus=8,NativeAdrenoMethodBoCpuUnmap=14,NativeAdrenoParamsHostImport=1;
 struct NativeAdrenoAbiParams{uint32_t abi_version,input_bits,output_bits,flags;uint64_t max_bo_bytes;};
 struct NativeAdrenoAbiWaitFence{uint64_t fence,timeout_ns;};
 struct NativeAdrenoAbiBoImport{uint64_t address,bytes;};
@@ -303,6 +306,7 @@ class NativeAdrenoMemory {public:IOBufferMemoryDescriptor desc;Span spans_[1]={{
  bool system(){return scenario!=9;}IOBufferMemoryDescriptor*descriptor(){return &desc;}size_t spanCount(){return 1;}Span*spans(){return spans_;}
 };
 class NativeAdrenoUserClient {public:NativeAdrenoMemory backing;
+ IOReturn attachStatus(const NativeAdrenoStatus*p){return p?0:-26;}
  IOReturn open(unsigned,NativeAdrenoVm*,NativeAdrenoSubmit*,NativeAdrenoRing*,unsigned,unsigned){++opens;return scenario==1?-11:0;}
  IOReturn setScope(uint64_t q,uint64_t start,uint64_t bytes){if(!q || q%NativeAdrenoQueueRange || start!=GpuClientVaStart || !bytes)return -25;++scopes;return 0;}
  IOReturn attachTimer(const NativeAdrenoTimer*){return scenario==2?-12:0;}IOReturn attachDeviceInfo(const NativeAdrenoAbiDeviceInfo*){return scenario==3?-13:0;}
@@ -421,6 +425,13 @@ static int controls(unsigned value){scenario=value;
    if(c->clientMemoryForType(token,&options,&m) || !m)return 54;
    m->release();
   }
+  a={};a.selector=NativeAdrenoMethodGetStatus;
+  nio_gpu_observed_faults=2;
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr) || hw.status.faults()!=2)return 58;
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr) || hw.status.faults()!=2)return 59;
+  peerPoisoned=true;
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr) || hw.status.faults()!=3)return 60;
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr) || hw.status.faults()!=3)return 61;
   NativeAdrenoAbiBoCpuUnmap unmap{1,20,0};a={};a.selector=NativeAdrenoMethodBoCpuUnmap;
   a.structureInput=&unmap;a.structureInputSize=sizeof(unmap);
   if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr))return 55;
