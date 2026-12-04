@@ -45,10 +45,14 @@ extern volatile uint32_t nio_console_state[16], nio_console_qstate[16];
 // Staged 20F66 accelerator counters. The service is compiled by the GPU
 // archive; weak references keep this USB probe usable in kernels without it.
 extern unsigned int nio_accel_property_reads __attribute__((weak_import));
+extern unsigned int nio_accel_plugin_reads __attribute__((weak_import));
+extern char nio_accel_property_log[16][128] __attribute__((weak_import));
 extern unsigned int nio_accel_open_attempts __attribute__((weak_import));
 extern unsigned int nio_accel_uc_accepted __attribute__((weak_import));
 extern unsigned int nio_accel_uc_closed __attribute__((weak_import));
 extern unsigned int nio_accel_uc_methods __attribute__((weak_import));
+extern volatile int native_gpu_addon_probe_status __attribute__((weak_import));
+extern volatile int native_gpu_addon_autostart_status __attribute__((weak_import));
 extern volatile uint32_t nio_keyevents_interests, nio_keyevents_general_interests, nio_keyevents_refused_opens;
 extern volatile uint32_t nio_state_opens, nio_state_calls, nio_state_queries, nio_state_refusals, nio_state_last_selector;
 extern volatile int nio_state_last_status, nio_state_environment_status;
@@ -1387,6 +1391,10 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                  &native_gpu_addon3_stage ? native_gpu_addon3_stage : -1,
                  &native_gpu_addon3_status ? native_gpu_addon3_status : -1);
         s.reply.writeStr(buf);
+        snprintf(buf, sizeof(buf), "[usb] ADDONFRONT: plugin_path_status=%d gpu_request_status=%d source=actual-vnode-lookup-and-request\r\n",
+                 &native_gpu_addon_probe_status ? native_gpu_addon_probe_status : -1,
+                 &native_gpu_addon_autostart_status ? native_gpu_addon_autostart_status : -1);
+        s.reply.writeStr(buf);
         snprintf(buf, sizeof(buf), "[usb] OWNER: data=%d/%d readonly=%d cache=%d/%d\r\n",
                  &native_owner_data_stage ? native_owner_data_stage : -1,
                  &native_owner_data_status ? native_owner_data_status : -1,
@@ -1757,6 +1765,19 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                  &nio_accel_uc_closed ? nio_accel_uc_closed : 0u,
                  &nio_accel_uc_methods ? nio_accel_uc_methods : 0u);
         s.reply.writeStr(buf);
+        snprintf(buf, sizeof(buf), "[usb] METALDISCOVERY: plugin_reads=%u source=actual-copyProperty\r\n",
+                 &nio_accel_plugin_reads ? nio_accel_plugin_reads : 0u);
+        s.reply.writeStr(buf);
+        if (&nio_accel_property_log) {
+            for (unsigned index = 0; index < 16; ++index) {
+                char snapshot[128];
+                memcpy(snapshot, nio_accel_property_log[index], sizeof(snapshot));
+                snapshot[sizeof(snapshot) - 1] = 0;
+                if (!snapshot[0]) continue;
+                snprintf(buf, sizeof(buf), "[usb] METALPROP: slot=%u %.127s sample=racy\r\n", index, snapshot);
+                s.reply.writeStr(buf);
+            }
+        }
         static const char *mnames[] = {"IOAcceleratorES", "IOAccelerator", "IOGPUDevice",
                                        "AGXAccelerator", "IOGPUFamily", "NativeAdreno"};
         for (unsigned i = 0; i < sizeof(mnames) / sizeof(mnames[0]); ++i) {

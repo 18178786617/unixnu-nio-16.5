@@ -371,6 +371,73 @@ extern "C" int test(unsigned){
     return 14
 
 
+def addon_frontend_controls(compiler, zig):
+    """Execute the actual plugin-visibility gate before launchd, without hardware."""
+    patch = (DEVICE / 'patches/xnu-8796/zzy-native-gpu-addon-mount.patch').read_text()
+    added = '\n'.join(line[1:] for line in patch.splitlines()
+                      if line.startswith('+') and not line.startswith('+++'))
+    begin = added.index('\tvnode_t plugin = NULLVP;')
+    end = added.index('\tnative_gpu_addon_mount(p, scratch, 0x600', begin)
+    body = added[begin:end]
+    if 'AGXMetalA11.bundle' not in added or 'AGXMetalA10.bundle' in added:
+        raise AssertionError('20F66 iPhone X lower-directory check must use the real A11 bundle')
+    source = r'''#include <stddef.h>
+using vnode_t=void*;static constexpr vnode_t NULLVP=nullptr;
+static volatile int native_gpu_addon_probe_status=-1,native_gpu_addon_autostart_status=-1;
+static unsigned scenario,lookups,releases,requests;
+static void *vfs_context_current(){return (void*)7;}
+static int vnode_lookup(const char*path,int flags,vnode_t*out,void*ctx){
+ const char*expected="/System/Library/Extensions/NativeAdrenoMetal.bundle/NativeAdrenoMetal";
+ for(unsigned i=0;;++i){if(path[i]!=expected[i])__builtin_trap();if(!path[i])break;}
+ if(flags || ctx!=(void*)7 || *out)__builtin_trap();++lookups;
+ if(scenario==1)return 2;*out=(void*)3;return 0;
+}
+static void vnode_put(vnode_t v){if(v!=(void*)3)__builtin_trap();++releases;}
+static int nio_gpu_request(unsigned mode){if(mode!=12 || releases!=1)__builtin_trap();++requests;return scenario==2?-55:0;}
+static void actual_gate(){
+''' + body + r'''
+}
+extern "C" int test(){
+ for(scenario=0;scenario<3;++scenario){
+  lookups=releases=requests=0;native_gpu_addon_probe_status=native_gpu_addon_autostart_status=-1;
+  actual_gate();
+  if(lookups!=1 || releases!=(scenario==1?0u:1u) || requests!=(scenario==1?0u:1u))return 1;
+  if(native_gpu_addon_probe_status!=(scenario==1?2:0) ||
+     native_gpu_addon_autostart_status!=(scenario==1?-1:scenario==2?-55:0))return 2;
+ }
+ return 0;
+}
+'''
+    flags = ['-std=c++17', '-O1', '-ffreestanding', '-fno-builtin',
+             '-fno-exceptions', '-fno-rtti', '-fno-stack-protector', '-fno-sanitize=all', '-Werror']
+    with tempfile.TemporaryDirectory(prefix='nio-addon-gate-') as td:
+        directory = Path(td)
+        src, obj = directory / 'gate.cpp', directory / 'gate.o'
+        src.write_text(source)
+        target = ['-target', 'aarch64-ios'] if zig else ['-target', 'arm64-apple-ios17.0',
+                  '-isysroot', run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path']).strip()]
+        run([*compiler, *target, *flags, '-c', src, '-o', obj])
+        if zig:
+            src.write_text(source.replace('extern "C" int test()',
+                                          'extern "C" __declspec(dllexport) int test()'))
+            dll = directory / 'gate.dll'
+            run([*compiler, '-target', 'x86_64-windows-gnu', *flags, '-c', src, '-o', obj])
+            run([zig, 'lld-link', '/dll', '/noentry', '/nodefaultlib', '/machine:x64', '/out:' + str(dll), obj])
+        else:
+            dll = directory / 'gate.dylib'
+            run(['xcrun', '--sdk', 'macosx', 'clang++', '-isysroot',
+                 run(['xcrun', '--sdk', 'macosx', '--show-sdk-path']).strip(), *flags, '-dynamiclib', src, '-o', dll])
+        lib = ctypes.CDLL(str(dll))
+        rc = lib.test()
+        if zig:
+            ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(lib._handle))
+        if rc:
+            raise AssertionError('Actual addon plugin-visibility gate failed: ' + str(rc))
+    return {'actual_ARM64_gate_compiled': True, 'host_cases': 3,
+            'missing_plugin_no_GPU_request': True, 'lookup_reference_balanced': True,
+            'request_status_not_fabricated': True, 'runtime_verified': False}
+
+
 def current_peer(builder,test,text):
     # These upstream tests still count the old attach-time WPTR=0 write.
     # The pinned production source deliberately programs six registers and
@@ -547,6 +614,7 @@ def main():
     initializer_links=initializer_link_controls(builder,compiler,args.zig)
     hardware=hardware_controls(compiler,args.zig)
     usb=usb_request_controls(compiler,args.zig)
+    addon_gate=addon_frontend_controls(compiler,args.zig)
     outputs={}
     with tempfile.TemporaryDirectory() as td:
         p=Path(td);inc=p/'include';(inc/'IOKit').mkdir(parents=True);(inc/'pexpert').mkdir()
@@ -574,7 +642,7 @@ def main():
                 run([*host,*common,'-x','c++',*inputs,'-o',exe])
                 outputs[test]=run([exe]).strip()
     print(json.dumps({'driver_revision':builder.GPU_REV,'kit_revisions':builder.KIT_REVISIONS,
-        'firmware_arrays':arrays,'actual_request_ARM64_host_modes':requests,'initializer_links':initializer_links,'actual_wrapper_ARM64_host_modes':hardware,'actual_USB_request_cases':usb,'hardware_peers':outputs,
+        'firmware_arrays':arrays,'actual_request_ARM64_host_modes':requests,'initializer_links':initializer_links,'actual_wrapper_ARM64_host_modes':hardware,'actual_USB_request_cases':usb,'addon_frontend_gate':addon_gate,'hardware_peers':outputs,
         'no_implicit_boot_hardware_access':True,'no_historical_publication_or_Apple_accelerator':True,
         'production8796compile':'required in fullARM64macOS CI','runtime_verified':False},indent=2))
 

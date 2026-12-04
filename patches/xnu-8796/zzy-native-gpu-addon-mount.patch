@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index a5df793..6ebd973 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -6949,6 +6949,321 @@ uint64_t native_owner_data_seed_base, native_owner_data_seed_size;
+@@ -6949,6 +6949,336 @@ uint64_t native_owner_data_seed_base, native_owner_data_seed_size;
  uint8_t native_owner_data_seed_sha256[32];
  char native_owner_data_device_path[64];
  
@@ -19,6 +19,9 @@ index a5df793..6ebd973 100644
 +volatile int native_gpu_addon2_status = -1;
 +volatile int native_gpu_addon3_stage = 0;
 +volatile int native_gpu_addon3_status = -1;
++volatile int native_gpu_addon_probe_status = -1;
++volatile int native_gpu_addon_autostart_status = -1;
++extern int nio_gpu_request(unsigned int);
 +static void
 +native_gpu_addon_mount(proc_t p, user_addr_t scratch, user_addr_t offset, const char *source, size_t source_size,
 +    const char *point, size_t point_size, const char *visible, const char *own, volatile int *stage, volatile int *status)
@@ -303,9 +306,21 @@ index a5df793..6ebd973 100644
 +	static const char extensions_source[] = "/private/var/ngpu/addons", extensions_point[] = "/System/Library/Extensions";
 +	static const char daemons_source[] = "/private/var/ngpu/daemons", daemons_point[] = "/System/Library/LaunchDaemons";
 +	native_gpu_addon_mount(p, scratch, 0x400, extensions_source, sizeof(extensions_source), extensions_point,
-+	    sizeof(extensions_point), "/System/Library/Extensions/AGXMetalA10.bundle",
++	    sizeof(extensions_point), "/System/Library/Extensions/AGXMetalA11.bundle",
 +	    "/System/Library/Extensions/NativeAdrenoMetal.bundle/Info.plist", &native_gpu_addon_stage,
 +	    &native_gpu_addon_status);
++	/* Independently check our real final path: the lower A11 check is diagnostic,
++	 * and must not prevent seeing whether the owner's bundle is actually visible. */
++	vnode_t plugin = NULLVP;
++	native_gpu_addon_probe_status = vnode_lookup(
++	    "/System/Library/Extensions/NativeAdrenoMetal.bundle/NativeAdrenoMetal",
++	    0, &plugin, vfs_context_current());
++	if (!native_gpu_addon_probe_status) {
++		vnode_put(plugin);
++		/* Only this explicit addon boot, after real plugin visibility and before
++		 * launchd: request the already-tested A650 path once, not an extra worker. */
++		native_gpu_addon_autostart_status = nio_gpu_request(12);
++	}
 +	native_gpu_addon_mount(p, scratch, 0x600, daemons_source, sizeof(daemons_source), daemons_point, sizeof(daemons_point),
 +	    "/System/Library/LaunchDaemons/com.apple.backboardd.plist",
 +	    "/System/Library/LaunchDaemons/org.blu-sharky.adrenoprobed.plist", &native_gpu_addon2_stage, &native_gpu_addon2_status);
@@ -324,7 +339,7 @@ index a5df793..6ebd973 100644
  static int
  native_owner_data_prepare(proc_t p, user_addr_t scratch)
  {
-@@ -7007,6 +7322,7 @@ native_owner_data_prepare(proc_t p, user_addr_t scratch)
+@@ -7007,6 +7337,7 @@ native_owner_data_prepare(proc_t p, user_addr_t scratch)
  	if (actual != device || (vfs_flags(data_mount) & MNT_RDONLY) ||
  	    strcmp(vfs_statfs(data_mount)->f_fstypename, "apfs")) error = EINVAL;
  	if (!error) native_owner_data_stage = 4;

@@ -1615,6 +1615,18 @@ bool selfTest() {
  * constructor. The user client is deliberately a counted stub: property
  * discovery can be verified before any Metal command path is claimed. */
 extern "C" unsigned nio_accel_property_reads = 0;
+extern "C" unsigned nio_accel_plugin_reads = 0;
+extern "C" char nio_accel_property_log[16][128] = {};
+extern "C" void proc_selfname(char *, int);
+static void nio20f66_property_read(const char *key) {
+    const unsigned ticket = __atomic_fetch_add(&nio_accel_property_reads, 1u, __ATOMIC_RELAXED);
+    char name[17] = {};
+    proc_selfname(name, sizeof(name));
+    if (key && (!strcmp(key, "MetalPluginName") || !strcmp(key, "MetalPluginClassName")))
+        __atomic_fetch_add(&nio_accel_plugin_reads, 1u, __ATOMIC_RELAXED);
+    snprintf(nio_accel_property_log[ticket % 16], sizeof(nio_accel_property_log[0]),
+             "seq=%u process=%s key=%.80s", ticket + 1, name, key ? key : "<null>");
+}
 extern "C" unsigned nio_accel_open_attempts = 0;
 extern "C" unsigned nio_accel_uc_accepted = 0;
 extern "C" unsigned nio_accel_uc_closed = 0;
@@ -1719,15 +1731,15 @@ IOReturn Nio20F66Accelerator::newUserClient(task_t owningTask, void *securityID,
     return kIOReturnSuccess;
 }
 OSPtr<OSObject> Nio20F66Accelerator::copyProperty(const OSSymbol *key) const {
-    ++nio_accel_property_reads;
+    nio20f66_property_read(key ? key->getCStringNoCopy() : nullptr);
     return IOService::copyProperty(key);
 }
 OSPtr<OSObject> Nio20F66Accelerator::copyProperty(const OSString *key) const {
-    ++nio_accel_property_reads;
+    nio20f66_property_read(key ? key->getCStringNoCopy() : nullptr);
     return IOService::copyProperty(key);
 }
 OSPtr<OSObject> Nio20F66Accelerator::copyProperty(const char *key) const {
-    ++nio_accel_property_reads;
+    nio20f66_property_read(key);
     return IOService::copyProperty(key);
 }
 bool metal() {
