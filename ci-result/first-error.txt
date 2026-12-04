@@ -1,0 +1,12 @@
+--- ci/gpu-preflight.log ---
+11:     if result.returncode:raise RuntimeError('A650 preflight failed:\n'+result.stdout+result.stderr)
+12:                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+13: RuntimeError: A650 preflight failed:
+14: Undefined symbols for architecture arm64:
+15:   "_native_gop_handoff_call", referenced from:
+16:       NioGpuHardwareClient::externalMethod(unsigned int, IOExternalMethodArguments*, IOExternalMethodDispatch*, OSObject*, void*) in hardware-873821.o
+17:   "_native_gop_handoff_memory", referenced from:
+18:       NioGpuHardwareClient::clientMemoryForType(unsigned int, unsigned int*, IOMemoryDescriptor**) in hardware-873821.o
+19: ld: symbol(s) not found for architecture arm64
+20: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+21:
