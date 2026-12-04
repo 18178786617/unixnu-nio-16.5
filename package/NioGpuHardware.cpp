@@ -20,8 +20,35 @@ extern unsigned nio_accel_uc_calls[17], nio_accel_uc_errors[17];
 extern char nio_accel_uc_report[65], nio_accel_uc_opener[17];
 void proc_selfname(char *, int);
 volatile uint64_t nio_gpu_observed_faults;
+// The display hand-off pair, owned by the GopFramebuffer archive when a display
+// component is selected (LinkStubs.c compiles its own pair out in that case).
+// A hand-off-only connection reaches it through this accelerator's user client,
+// which the original sandbox profiles admit where they do not admit the
+// presenter's own service. Open type 0x4148 takes no GPU slot, no VM and no
+// queue range; selectors 0x7000+NGP_METHOD_* carry the wire records, and
+// memory type 0x5343 is the scanout, writable, for the GPU to write.
+IOReturn native_gop_handoff_call(uint32_t op, task_t task, const void *in, size_t inSize, void *out, size_t outSize);
+IOMemoryDescriptor *native_gop_handoff_memory(void);
+volatile uint32_t nio_handoff_opens, nio_handoff_calls, nio_handoff_errors;
+volatile uint32_t nio_handoff_last_op, nio_handoff_last_status;
 }
 namespace {
+// The display hand-off wire, as the official scanout client speaks it: the
+// NGP_METHOD_* numbers travel as 0x7000+op through this accelerator's admitted
+// connection, and the scanout is memory type 0x5343. Open type 0x4148 is the
+// hand-off-only connection (the original sandbox profiles admit this class and
+// not the presenter's own service).
+constexpr uint32_t kHandoffBase=0x7000;
+constexpr uint32_t kHandoffScanoutMemory=0x5343;
+constexpr uint32_t kHandoffOpenType=0x4148;
+// Mirrors NativeGOPWire.h; the presenter re-validates every record's exact size.
+// Only the range bound is read below, so the whole enumeration is asserted here
+// rather than left as an unused constant (R112/R113 lost a CI round to exactly
+// that -Werror diagnostic on this file).
+constexpr uint32_t NGP_METHOD_MODE=0,NGP_METHOD_PRESENT=1,NGP_METHOD_WAIT_SWAP=2,NGP_METHOD_COMPLETE_SWAP=3;
+static_assert(NGP_METHOD_MODE==0 && NGP_METHOD_PRESENT==1 && NGP_METHOD_WAIT_SWAP==2 &&
+              NGP_METHOD_COMPLETE_SWAP==3,"display hand-off method numbering changed");
+static_assert(kHandoffBase>16,"hand-off selectors must stay outside the Adreno ABI range");
 struct Hardware {
     NativeAdrenoVm *vm=nullptr;
     NativeAdrenoSubmit *submit=nullptr;
@@ -54,6 +81,9 @@ class NioGpuHardwareClient : public IOUserClient {
         ~CallGuard() {IOLockUnlock(lock);}
     };
     bool live=false, frontend=false;
+    // A hand-off-only connection serves the display presenter's wire and
+    // nothing else: no GPU slot, no process VM, no queue range, no Adreno ABI.
+    bool handoffOnly=false;
     task_t owner=nullptr;
     IOReturn note(uint32_t selector, IOReturn status) {
         if(frontend) {
@@ -94,9 +124,17 @@ class NioGpuHardwareClient : public IOUserClient {
     }
 public:
     void bindFrontend(task_t task) {frontend=true;owner=task;}
+    void enableHandoffOnly() {handoffOnly=true;}
     IOReturn mount() {
         gate=IOLockAlloc();
         if(!gate)return kIOReturnNoMemory;
+        if(handoffOnly) {
+            // No core, no VM, no queue range: this connection only carries the
+            // display hand-off wire. The presenter itself decides whether GPU
+            // mode is on; a refusal here stays a refusal.
+            live=true;
+            return kIOReturnSuccess;
+        }
         core=new NativeAdrenoUserClient;
         if(!core)return kIOReturnNoMemory;
         IOLockLock(hw.lock);
@@ -144,6 +182,24 @@ public:
         if(!a || a->version!=kIOExternalMethodArgumentsCurrentVersion || a->selector!=selector ||
            a->asyncWakePort || a->asyncReferenceCount || a->scalarInputCount || a->scalarOutputCount ||
            a->structureInputDescriptor || a->structureOutputDescriptor)return note(selector,kIOReturnBadArgument);
+        if(handoffOnly) {
+            // Only the display hand-off wire travels here, and only for the
+            // exact NGP_METHOD_* range. Everything else is refused rather than
+            // silently routed into the Adreno ABI, which has no such selector.
+            if(selector<kHandoffBase || selector>kHandoffBase+NGP_METHOD_COMPLETE_SWAP)
+                return note(selector,kIOReturnUnsupported);
+            const uint32_t op=selector-kHandoffBase;
+            // The presenter validates each record's exact size; it is handed
+            // the caller's real task so WAIT_SWAP can map the frame's pages
+            // into this connection and nowhere else.
+            const IOReturn rc=native_gop_handoff_call(op,owner,a->structureInput,a->structureInputSize,
+                a->structureOutput,a->structureOutputSize);
+            nio_handoff_calls=nio_handoff_calls+1;
+            nio_handoff_last_op=op;
+            nio_handoff_last_status=static_cast<uint32_t>(rc);
+            if(rc)nio_handoff_errors=nio_handoff_errors+1;
+            return note(selector,rc);
+        }
         if(selector==NativeAdrenoMethodBoImport) {
             // The original core has no task at its generic dispatch entry.
             // Only this same-task frontend may pin the caller's actual pages.
@@ -219,6 +275,16 @@ public:
         if(frontend && current_task()!=owner)return kIOReturnNotPermitted;
         if(!gate)return kIOReturnNotReady;
         CallGuard guard(gate);
+        if(handoffOnly) {
+            // Only the scanout, and only writable: this connection exists to
+            // let the GPU write the firmware framebuffer. A refusal (no GPU
+            // mode, no presenter) stays a refusal; nothing is invented.
+            if(type!=kHandoffScanoutMemory)return kIOReturnBadArgument;
+            IOMemoryDescriptor *scanout=native_gop_handoff_memory();
+            if(!scanout)return kIOReturnNotReady;
+            *memory=scanout;*options=kIOMapAnywhere|kIOMapInhibitCache;
+            return kIOReturnSuccess;
+        }
         IOLockLock(hw.lock);
         NativeAdrenoMemory *backing=live?core->memoryForToken(type):nullptr;
         if(!backing) {IOLockUnlock(hw.lock);return kIOReturnNotFound;}
@@ -252,6 +318,12 @@ public:
         IOReturn rc=kIOReturnNotReady;
         {
             CallGuard guard(gate);
+            if(handoffOnly) {
+                // Nothing was allocated on the GPU side, so there is nothing to
+                // drain or quarantine; the presenter abandons its own swap when
+                // this connection goes away.
+                live=false;rc=kIOReturnSuccess;
+            } else {
             releaseViews();
             IOLockLock(hw.lock);
             if(live) {
@@ -261,6 +333,7 @@ public:
                 if(!rc) {live=false;if(!frontend)hw.live=false;++hw.closes;if(frontend)++nio_accel_uc_closed;}
             }
             IOLockUnlock(hw.lock);
+            }
         }
         if(!rc)terminate();
         return rc;
@@ -278,13 +351,16 @@ extern "C" IOReturn nio_gpu_frontend_new_client(IOService *provider,task_t task,
     UInt32 type,OSDictionary *properties,IOUserClient **out) {
     if(!out)return kIOReturnBadArgument;
     *out=nullptr;
-    if(!provider || task==kernel_task || task!=current_task() || type!=0)
-        return kIOReturnNotPermitted;
+    // Type 0 is the real GPU connection; 0x4148 is the hand-off-only one the
+    // scanout client opens so the sandbox admits it. Any other type is refused.
+    if(!provider || task==kernel_task || task!=current_task() ||
+       (type!=0 && type!=kHandoffOpenType))return kIOReturnNotPermitted;
     if(!hw.service || !hw.lock)return kIOReturnNotReady;
     NioGpuHardwareClient *client=new NioGpuHardwareClient;
     if(!client)return kIOReturnNoMemory;
     if(!client->initWithTask(task,security,type,properties)) {client->release();return kIOReturnNoResources;}
     client->bindFrontend(task);
+    if(type==kHandoffOpenType) {client->enableHandoffOnly();++nio_handoff_opens;}
     if(!client->attach(provider)) {client->release();return kIOReturnError;}
     if(!client->start(provider)) {client->detach(provider);client->release();return kIOReturnError;}
     const IOReturn status=client->mount();
