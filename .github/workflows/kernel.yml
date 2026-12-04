@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: macOS host (blank uses macos-26 arm64; owner restored the faster arm64 host at 2026-12-04 00:05. Kernel output remains arm64.)
+        description: macOS host (blank uses macos-15 arm64; owner selected macOS15 after cancelling R117 on 2026-12-04 09:34. Kernel output remains arm64.)
         type: string
         required: false
         default: ''
@@ -45,10 +45,10 @@ env:
 
 jobs:
   kernel:
-    # Owner00:05 2026-12-04 restored the faster macOS26 ARM64 host; the earlier
-    # Intel selection was only for the 21:04 queue. R102 stays cancelled.
+    # Owner09:34 2026-12-04 selected macOS15 after cancelling queued R117.
+    # R117 must stay cancelled; only this new exact-source push is watched.
     # Host is ARM64; the kernel target remains arm64/iOS16.5/8796.101.5.
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 180
     env:
       UNIXNU_DEVICE: ${{ github.workspace }}/device
@@ -65,7 +65,7 @@ jobs:
       NIO_GPU_ADRENOPM4: ${{ github.workspace }}/dependencies/AdrenoPM4
       NIO_GPU_ADRENOFIRMWARE: ${{ github.workspace }}/dependencies/AdrenoFirmware
       NIO_GPU_FIRMWARE: ${{ github.workspace }}/dependencies/NioTouchFirmware/package/GpuFirmwareA650.c
-      NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-26' }}
+      NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-15' }}
     steps:
       - name: Check out the exact device source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -174,7 +174,7 @@ jobs:
               stream.write('DEVELOPER_DIR=' + str(app) + '\n')
           record = {key: os.environ[key] for key in ('GITHUB_REPOSITORY', 'GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_NUMBER', 'GITHUB_RUN_ATTEMPT')}
           if os.environ.get('NIO_REQUESTED_RUNNER') not in ('macos-26', 'macos-15'):
-              raise SystemExit('Owner00:05 restored macos-26 ARM64; macos-15 is the explicit alternative')
+              raise SystemExit('Owner09:34 selected macos-15 ARM64; only explicit macos-15/26 ARM64 labels are allowed')
           if os.environ.get('RUNNER_ARCH') != 'ARM64':
               raise SystemExit('ARM64 host must report measured RUNNER_ARCH=ARM64; kernel target stays arm64')
           record.update(runtime_qualified=False, phone_changed=False,

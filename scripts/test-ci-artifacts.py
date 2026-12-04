@@ -61,23 +61,24 @@ if 'type: string' not in text or "default: ''" not in text:
     errors.append('workflow_dispatch runner must be a blank string like the proven repo')
 def runner_policy_errors(workflow):
     problems = []
-    if "runs-on: ${{ inputs.runner || 'macos-26' }}" not in workflow:
-        problems.append('owner00:05 restored macos-26 ARM64 for the serial GPU CI')
+    if "runs-on: ${{ inputs.runner || 'macos-15' }}" not in workflow:
+        problems.append('owner09:34 selected macos-15 ARM64 after cancelling R117')
     if "if os.environ.get('RUNNER_ARCH') != 'ARM64':" not in workflow:
         problems.append('runner must verify measured ARM64 RUNNER_ARCH before cross-compiling arm64')
     if "if os.environ.get('NIO_REQUESTED_RUNNER') not in ('macos-26', 'macos-15'):" not in workflow:
         problems.append('explicit runner overrides must reject every unauthorized host label')
-    if "NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-26' }}" not in workflow:
+    if "NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-15' }}" not in workflow:
         problems.append('actual requested host label must reach the validation step')
     return problems
 
 
 errors.extend(runner_policy_errors(text))
 for label, altered in (
-        ('silent Intel queue fallback', text.replace("inputs.runner || 'macos-26'", "inputs.runner || 'macos-15-intel'")),
+        ('silent Intel queue fallback', text.replace("inputs.runner || 'macos-15'", "inputs.runner || 'macos-15-intel'")),
+        ('stale macos26 default', text.replace("inputs.runner || 'macos-15'", "inputs.runner || 'macos-26'")),
         ('missing actual host check', text.replace("if os.environ.get('RUNNER_ARCH') != 'ARM64':", "if False:")),
         ('unauthorized label override', text.replace("if os.environ.get('NIO_REQUESTED_RUNNER') not in ('macos-26', 'macos-15'):", "if False:")),
-        ('missing requested label', text.replace("      NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-26' }}\n", ""))):
+        ('missing requested label', text.replace("      NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-15' }}\n", ""))):
     if not runner_policy_errors(altered):
         errors.append('runner policy regression accepted: ' + label)
 guard_begin = text.index("          if os.environ.get('NIO_REQUESTED_RUNNER')")
