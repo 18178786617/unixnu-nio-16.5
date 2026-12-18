@@ -1358,6 +1358,150 @@ bool gpuInterrupt() {
 // ubwc_config for the SM8250 has macrotile_mode set; UBWC 4.0 of the SM8250).
 NativeAdrenoAbiDeviceInfo kDeviceInfo = {0x06050002u, 0x120000u, 0, 0x1fffffffff000ull, 0x20000000ull, 0x60000000ull,
                                          16, 6, 1, 4, NativeAdrenoDeviceClientIova, 0};
+
+// J716F Phase 4b (a2d5f54, 2026-11-27): test the real A650 IO-coherence path
+// before trusting it. NIO previously hard-coded native_adreno_owned_coherent=0
+// and left native_adreno_io_coherent at zero, so every owned/imported BO took
+// the conservative write-combined or explicit-cache-maintenance path. The
+// test below proves both directions and a hardware GPU copy on scratch pages:
+// CPU cache lines dirty above DRAM, the GPU reads the newer cached values,
+// writes reach the CPU's cache view, and a GPU-cleaned page is visible to both.
+// Only a complete pass enables the faster path (and the Turnip cached-coherent
+// device flag). Defaults follow J716F; nio-gpu-coherent=0 or
+// nio-gpu-owned-coherent=0 retain the previous safe path for bisection.
+char gCoherenceRow[120];
+
+bool nioCoherenceSubmit(const uint32_t *words, size_t count)
+{
+    uint32_t fence = 0, seen = 0;
+    if (gRing->submit(words, count, &fence)) return false;
+    return gRing->wait(fence, &gClock, 200000u, &seen) == NativeAdrenoRingFenceComplete;
+}
+
+bool readDramPageUncached(uint64_t pa, uint32_t *out)
+{
+    IODeviceMemory *dev = IODeviceMemory::withRange(pa, 0x1000u);
+    if (!dev) return false;
+    IOMemoryMap *map = dev->map(kIOMapAnywhere | kIOMapInhibitCache);
+    dev->release();
+    if (!map) return false;
+    const volatile uint32_t *src = reinterpret_cast<const volatile uint32_t *>(map->getVirtualAddress());
+    for (unsigned i = 0; i < 1024u; ++i) out[i] = src[i];
+    map->release();
+    return true;
+}
+
+bool gpuCopyPage4k(uint64_t src, uint64_t dst)
+{
+    uint32_t words[7] = {};
+    if (AdrenoPM4Type7(0x75u, 5u, &words[0]) != AdrenoPM4Success ||
+        AdrenoPM4Type7(0x12u, 0u, &words[6]) != AdrenoPM4Success) return false;
+    words[1] = 1024u;
+    words[2] = static_cast<uint32_t>(src);
+    words[3] = static_cast<uint32_t>(src >> 32);
+    words[4] = static_cast<uint32_t>(dst);
+    words[5] = static_cast<uint32_t>(dst >> 32);
+    return nioCoherenceSubmit(words, 7u);
+}
+
+void runIoCoherenceProbe(NativeAdrenoVm *vm)
+{
+    unsigned wanted = 1u;
+    PE_parse_boot_argn("nio-gpu-coherent", &wanted, sizeof wanted);
+    if (!wanted || !vm) {
+        native_adreno_io_coherent = 0u;
+        native_adreno_owned_coherent = 0u;
+        snprintf(gCoherenceRow, sizeof gCoherenceRow, "H skip(arg=%u)", wanted);
+        return;
+    }
+    constexpr uint64_t kIova = 0x18000000ULL;
+    constexpr size_t kBytes = 4u * 4096u;
+    uint8_t *buf = static_cast<uint8_t *>(IOMallocAligned(kBytes, 4096u));
+    NativeAdrenoMemory mem;
+    uint64_t handle = 0;
+    uint32_t k[7] = {};
+    unsigned attempts = 0;
+    IOReturn st = buf ? mem.importTask(kernel_task, reinterpret_cast<uint64_t>(buf), kBytes, 36u, kBytes)
+                      : kIOReturnNoMemory;
+    k[0] = 1u;
+    if (!st) {
+        k[0] = 2u;
+        st = vm->map(&mem, 0u, kIova, 3u, 1u, 3u, &handle);
+    }
+    uint64_t phys[4] = {};
+    for (size_t j = 0; !st && j < mem.spanCount(); ++j) {
+        for (size_t at = 0; at < mem.spans()[j].bytes; at += 4096u) {
+            phys[(mem.spans()[j].offset + at) / 4096u] = mem.spans()[j].physical + at;
+        }
+    }
+    static uint32_t words[1024];
+    bool pass = false;
+    if (!st && phys[0] && phys[1] && phys[2] && phys[3]) {
+        k[0] = 3u;
+        volatile uint32_t *s = reinterpret_cast<volatile uint32_t *>(buf);
+        volatile uint32_t *d = s + 1024;
+        volatile uint32_t *r = s + 2048;
+        volatile uint32_t *t = s + 3072;
+        bool dirty = false;
+        for (unsigned attempt = 0; attempt < 8u && !st && !dirty; ++attempt) {
+            attempts = attempt + 1u;
+            for (unsigned i = 0; i < 1024u; ++i) {
+                s[i] = 0x11110000u | i;
+                d[i] = 0u;
+                r[i] = 0x33330000u | i;
+                t[i] = 0x44440000u | i;
+            }
+            st = NativeAdrenoMaintainOwnedPages(buf, kBytes, NativeAdrenoCleanInvalidate);
+            for (unsigned i = 0; i < 1024u; ++i) s[i] = 0x22220000u | i;
+            __asm__ volatile("dsb sy" ::: "memory");
+            k[1] = 0u;
+            if (!st && readDramPageUncached(phys[0], words)) {
+                for (unsigned i = 0; i < 1024u; i += 16u) k[1] += (words[i] == (0x11110000u | i)) ? 1u : 0u;
+            }
+            dirty = (k[1] >= 48u);
+        }
+        if (!st && dirty) {
+            k[0] = 4u;
+            if (gpuCopyPage4k(kIova, kIova + 4096u) && readDramPageUncached(phys[1], words)) {
+                k[0] = 5u;
+                for (unsigned i = 0; i < 1024u; ++i) {
+                    k[2] += (words[i] == (0x22220000u | i)) ? 1u : 0u;
+                    k[3] += (words[i] == (0x11110000u | i)) ? 1u : 0u;
+                }
+            }
+        }
+        if (!st && k[0] == 5u) {
+            st = NativeAdrenoMaintainOwnedPages(const_cast<uint32_t *>(t), 4096u, NativeAdrenoClean);
+        }
+        uint32_t touch = 0;
+        for (unsigned i = 0; i < 1024u; ++i) touch += t[i];
+        __asm__ volatile("dsb sy" ::: "memory");
+        if (!st && k[0] == 5u && gpuCopyPage4k(kIova + 8192u, kIova + 12288u)) {
+            k[0] = 6u;
+            for (unsigned i = 0; i < 1024u; ++i) k[4] += (t[i] == (0x33330000u | i)) ? 1u : 0u;
+            if (readDramPageUncached(phys[3], words)) {
+                for (unsigned i = 0; i < 1024u; ++i) k[5] += (words[i] == (0x33330000u | i)) ? 1u : 0u;
+            }
+        }
+        (void)touch;
+        pass = (k[0] == 6u && k[1] >= 48u && k[2] == 1024u && k[4] == 1024u && k[5] == 1024u);
+    }
+    k[6] = static_cast<uint32_t>(st);
+    if (handle) (void)vm->unmap(handle);
+    if (buf) (void)NativeAdrenoMaintainOwnedPages(buf, kBytes, NativeAdrenoCleanInvalidate);
+    (void)mem.release();
+    if (buf) IOFreeAligned(buf, kBytes);
+
+    native_adreno_io_coherent = pass ? 1u : 0u;
+    unsigned owned = 1u;
+    PE_parse_boot_argn("nio-gpu-owned-coherent", &owned, sizeof owned);
+    native_adreno_owned_coherent = (pass && owned) ? 1u : 0u;
+    snprintf(gCoherenceRow, sizeof gCoherenceRow, "H d%u/64 a%u r%u/%u w%u/%u s%x k%u -> %s",
+             k[1], attempts, k[2], k[3], k[4], k[5], k[6], k[0], pass ? "on" : "off");
+    printf("[nio gpu] [live] COH %s (io=%u owned=%u)\n", gCoherenceRow, native_adreno_io_coherent,
+           native_adreno_owned_coherent);
+}
+
 NativeAdrenoSubmit *gSubmit;
 NativeAdrenoTimer *gTimer;
 NativeAdrenoTimeIo gTimerIo{nullptr, naRead};
@@ -1392,6 +1536,8 @@ bool publish() {
     gSubmit = new NativeAdrenoSubmit;
     gTimer = new NativeAdrenoTimer;
     if (!vm || !gSubmit || !gTimer) {publishRow("no objects"); return false;}
+    runIoCoherenceProbe(vm);
+    if (native_adreno_io_coherent) kDeviceInfo.flags |= NativeAdrenoDeviceCachedCoherent;
     kDeviceInfo.gmem_base = gUcheGmem16M ? 0x1000000 : 0;
     p[0] = uint32_t(gSubmit->attach(vm, gRing));
     p[1] = uint32_t(gTimer->attach(&gTimerIo, NativeAdrenoTimeCp));
@@ -1936,9 +2082,9 @@ void cpErrorRow() {
             // until the driver's generic unstick path has to rewrite it.
             uint32_t fence = 0;
             (void)gmuRead(nullptr, A650GmuCore, GPB_GMU_AHB_FENCE_STATUS, &fence);
-            snprintf(line, sizeof line, "WPTR writes %u recovered %u retries %u gaveup %u | fence %08x",
+            snprintf(line, sizeof line, "WPTR writes %u recovered %u retries %u gaveup %u | fence %08x | COH %s",
                      native_adreno_wptr_fence[0], native_adreno_wptr_fence[1], native_adreno_wptr_fence[2],
-                     native_adreno_wptr_fence[3], fence);
+                     native_adreno_wptr_fence[3], fence, gCoherenceRow);
             if (strncmp(line, native_gpu_rows[kRowWptr], sizeof line)) {
                 strlcpy(native_gpu_rows[kRowWptr], line, sizeof native_gpu_rows[0]);
                 changed();

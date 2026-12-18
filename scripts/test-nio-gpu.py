@@ -739,8 +739,22 @@ def main():
     if ('if (gmuRead(nullptr, A650GmuCore, kAhbFenceStatus, &value)) return -1;' not in actual or
             'constexpr uint32_t kAhbFenceAck = GPB_GMU_REG(0x9314u);' not in actual or
             'NativeAdrenoRingIo gRio{nullptr, naWrite, naRead, naBarrier, nullptr, naFenceStatus};' not in actual or
-            'WPTR writes %u recovered %u retries %u gaveup %u | fence %08x' not in actual):
+            'WPTR writes %u recovered %u retries %u gaveup %u | fence %08x | COH %s' not in actual):
         raise AssertionError('J716F A650 AHB-fenced WPTR status/retry wiring or diagnostic row missing')
+    # J716F Phase 4b (a2d5f54): the real IO-coherence probe must gate both the
+    # cached-coherent Turnip flag and the owned/imported BO fast paths. The NIO
+    # driver already exposes the three variables; it previously forced them off.
+    for marker in (
+            'PE_parse_boot_argn("nio-gpu-coherent", &wanted, sizeof wanted);',
+            'PE_parse_boot_argn("nio-gpu-owned-coherent", &owned, sizeof owned);',
+            'st = vm->map(&mem, 0u, kIova, 3u, 1u, 3u, &handle);',
+            'if (gpuCopyPage4k(kIova, kIova + 4096u) && readDramPageUncached(phys[1], words)) {',
+            'native_adreno_io_coherent = pass ? 1u : 0u;',
+            'native_adreno_owned_coherent = (pass && owned) ? 1u : 0u;',
+            'runIoCoherenceProbe(vm);',
+            'if (native_adreno_io_coherent) kDeviceInfo.flags |= NativeAdrenoDeviceCachedCoherent;'):
+        if marker not in actual:
+            raise AssertionError('J716F Phase4b live IO-coherence probe wiring missing: '+marker)
     usb_source=(DEVICE/'package/UsbDebugCdc.cpp').read_text(encoding='utf-8')
     if ('extern char native_gpu_rows[33][256]' not in usb_source or
             'for (unsigned i = 0; i < 33; ++i)' not in usb_source):
