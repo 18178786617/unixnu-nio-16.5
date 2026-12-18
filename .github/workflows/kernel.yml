@@ -59,12 +59,12 @@ jobs:
       NIO_RAM_SOURCE: ${{ github.workspace }}/dependencies/RamBlock
       NIO_GOP_SOURCE: ${{ github.workspace }}/dependencies/GopFramebuffer
       NIO_KEYEVENTS_SOURCE: ${{ github.workspace }}/dependencies/AppleKeyStoreState
-      NIO_TOUCH_FIRMWARE: ${{ github.workspace }}/dependencies/NioTouchFirmware/rootfs/tsfw.bin
+      NIO_TOUCH_FIRMWARE: ${{ github.workspace }}/device/vendor/NioTouchFirmware/rootfs/tsfw.bin
       NIO_GPU_SOURCE: ${{ github.workspace }}/dependencies/Adreno650
       NIO_GPU_ARMSMMU4K: ${{ github.workspace }}/dependencies/ArmSmmu4K
       NIO_GPU_ADRENOPM4: ${{ github.workspace }}/dependencies/AdrenoPM4
       NIO_GPU_ADRENOFIRMWARE: ${{ github.workspace }}/dependencies/AdrenoFirmware
-      NIO_GPU_FIRMWARE: ${{ github.workspace }}/dependencies/NioTouchFirmware/package/GpuFirmwareA650.c
+      NIO_GPU_FIRMWARE: ${{ github.workspace }}/device/vendor/NioTouchFirmware/package/GpuFirmwareA650.c
       NIO_REQUESTED_RUNNER: ${{ inputs.runner || 'macos-15' }}
     steps:
       - name: Check out the exact device source
@@ -114,17 +114,24 @@ jobs:
           ref: 42ff83e08b2265fe741d4adaf084bebe003452ba
           path: dependencies/AppleKeyStoreState
           persist-credentials: false
-      - name: Check out the pinned NIO sensor firmware input
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: 18178786617/UniXNU-nio
-          ref: 76508c6db3d374c0c8ca4c50ee2e949464204a04
-          path: dependencies/NioTouchFirmware
-          sparse-checkout: |
-            rootfs/tsfw.bin
-            package/GpuFirmwareA650.c
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
+      - name: Materialize pinned vendored NIO firmware input
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, hashlib
+          from pathlib import Path
+          root = Path('device/vendor/NioTouchFirmware')
+          encoded = root / 'rootfs/tsfw.bin.b64'
+          firmware = root / 'rootfs/tsfw.bin'
+          raw = base64.b64decode(encoded.read_bytes().strip(), validate=True)
+          if len(raw) != 88308 or hashlib.sha256(raw).hexdigest() != '7ac8fe91759759ca46ea4a7232ed74ad858194aaa741986a060c4de3d1b272c4':
+              raise SystemExit('vendored NIO sensor firmware identity differs')
+          firmware.write_bytes(raw)
+          gpu = root / 'package/GpuFirmwareA650.c'
+          if hashlib.sha256(gpu.read_bytes().replace(b'\r\n', b'\n')).hexdigest() != 'b496200b2412ed50ab3c02cb6df19e2d45e610e53f041a37aa540e625ae150e8':
+              raise SystemExit('vendored A650 firmware source differs')
+          print('vendored NIO firmware verified', len(raw), hashlib.sha256(raw).hexdigest())
+          PY
       - name: Check out the pinned A650 hardware driver
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

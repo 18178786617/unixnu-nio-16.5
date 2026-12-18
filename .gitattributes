@@ -18,6 +18,7 @@
 *.toml text eol=lf
 *.json text eol=lf
 *.py text eol=lf
+*.b64 text eol=lf
 *.series text eol=lf
 # The series files are named "series" without an extension, so *.series does
 # not match them.
