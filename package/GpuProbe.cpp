@@ -137,18 +137,23 @@ IOService *native_adreno_published_service();
 // The pinned source's BO memory row: [0] user BOs from the system, [1] their spans, [2] refused, [3] the last refusal's
 // status, [4] MiB live, [5] the peak, [6] kernel-mapped BOs, [7] import spans. It replaces the fixed pool's counters.
 extern volatile uint32_t native_adreno_bo_memory[8];
+// NativeAdrenoRing's fenced-WPTR counters, written by the pinned A650 ring on every write:
+// [0] writes, [1] writes that were dropped at least once then landed, [2] retries issued,
+// [3] writes still dropped after the retry limit. They become meaningful only when
+// NativeAdrenoRingIo.fence_status is wired to the GMU AHB fence below.
+extern volatile uint32_t native_adreno_wptr_fence[4];
 }
 
-// Rows (at most 119 characters each, as the log copies them): 0 summary, 1 GCC, 2 GPUCC, 3 SMMU, 4-5 GMU clocks, 6-7 GMU state,
+// Rows (256 bytes each in this board): 0 summary, 1 GCC, 2 GPUCC, 3 SMMU, 4-5 GMU clocks, 6-7 GMU state,
 // 8 command DB ARC entries, 9 its BCM entries, 10-12 the gfx, mx and cx level lists, 13 the GMU's SMMU context, 14 the cold
 // start's load, 15 its HFI messages, 16 the GMU state after it, 17 GX power, 18 the GPU's SMMU context, 19 the CP steps, 20 the
 // CP's state after them, 21 the zap shader and the secure-mode exit, 22 the GPU interrupt, 23 the publication and the user-client
 // rounds, 24 the Metal accelerator, 25 the live counters, 26-27 the CP's state once it stops moving, 28 the GPU SMMU's faults,
 // 29 the UCHE and UBWC registers as read back, 30 the tiling registers, 31 the CP hardware-error registers latched by the
-// interrupt that raises them.
+// interrupt that raises them, 32 the J716F-derived AHB-fenced WPTR retry counters and current GMU fence status.
 enum {kRowSummary, kRowGcc, kRowGpucc, kRowSmmu, kRowClk, kRowClk2, kRowGmu, kRowGmu2, kRowDbArc, kRowDbBcm, kRowLevels,
       kRowContext = kRowLevels + 3, kRowLoad, kRowHfi, kRowAfter, kRowGx, kRowGpuCtx, kRowCp, kRowCpState, kRowZap, kRowIrq,
-      kRowPublish, kRowMetal, kRowLive, kRowHang, kRowHang2, kRowFaults, kRowUche, kRowTiling, kRowCpErr, kRows};
+      kRowPublish, kRowMetal, kRowLive, kRowHang, kRowHang2, kRowFaults, kRowUche, kRowTiling, kRowCpErr, kRowWptr, kRows};
 extern "C" {
 char native_gpu_rows[kRows][256];
 volatile uint32_t native_gpu_changes;
@@ -762,8 +767,23 @@ int naIdle(void *) {
     return 0;
 }
 void naProgress(uint32_t step) {native_gpu_step = 110 + step;}
-// No AHB fence status: the A650's GMU runs without IFPC here, so the GPU domain stays up and a WPTR write is not dropped.
-NativeAdrenoRingIo gRio{nullptr, naWrite, naRead, naBarrier, nullptr, nullptr};
+// J716F's kmdFenceStatus: a WPTR write is fenced by the GMU. Bit 0 of GMU_AHB_FENCE_STATUS
+// reports that the write arrived while the GPU domain was not ready and was dropped; clear
+// it through the ACK register (0x9314) and let NativeAdrenoRing::writeWptr give WPTR again.
+// The pinned Ring already carries J716F's retry loop; this board left fence_status null, so
+// that loop never ran and the exports native_adreno_wptr_fence stayed hidden. Keep the
+// J716F register semantics verbatim: dword registers are converted to byte offsets here.
+int naFenceStatus(void *cookie, int clear, uint32_t *status) {
+    (void)cookie;
+    constexpr uint32_t kAhbFenceStatus = GPB_GMU_AHB_FENCE_STATUS;
+    constexpr uint32_t kAhbFenceAck = GPB_GMU_REG(0x9314u);
+    uint32_t value = 0;
+    if (gmuRead(nullptr, A650GmuCore, kAhbFenceStatus, &value)) return -1;
+    if (clear && (value & 1u)) (void)gmuWrite(nullptr, A650GmuCore, kAhbFenceAck, 1u);
+    if (status) *status = value;
+    return 0;
+}
+NativeAdrenoRingIo gRio{nullptr, naWrite, naRead, naBarrier, nullptr, naFenceStatus};
 NativeAdrenoRingCache gCache{nullptr, naPublish, naAcquire};
 NativeAdrenoRingClock gClock{nullptr, naNow, naIdle};
 void gw(uint32_t dword, uint32_t value) {naWrite(nullptr, dword, value);}
@@ -1909,6 +1929,21 @@ void cpErrorRow() {
         ucheRow();
         submitRow();
         cpErrorRow();
+        {
+            // Prove that J716F's GMU AHB fence gate is live: report the pinned ring's retry
+            // counters and the register naFenceStatus reads. With the callback wired, a
+            // dropped WPTR write should show recovered/retries rather than silently stalling
+            // until the driver's generic unstick path has to rewrite it.
+            uint32_t fence = 0;
+            (void)gmuRead(nullptr, A650GmuCore, GPB_GMU_AHB_FENCE_STATUS, &fence);
+            snprintf(line, sizeof line, "WPTR writes %u recovered %u retries %u gaveup %u | fence %08x",
+                     native_adreno_wptr_fence[0], native_adreno_wptr_fence[1], native_adreno_wptr_fence[2],
+                     native_adreno_wptr_fence[3], fence);
+            if (strncmp(line, native_gpu_rows[kRowWptr], sizeof line)) {
+                strlcpy(native_gpu_rows[kRowWptr], line, sizeof native_gpu_rows[0]);
+                changed();
+            }
+        }
         static bool oobDumped;
         if (!oobDumped && (gIrqSeen & (1u << 24))) {oobDumped = true; regDump("oob");}   // RBBM_INT_0 UCHE_OOB_ACCESS
         IOSleep(2000);

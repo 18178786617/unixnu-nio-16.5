@@ -193,7 +193,7 @@ extern volatile unsigned native_touch_stroke_count __attribute__((weak_import));
 extern char native_touch_rows[4][120] __attribute__((weak_import));
 
 extern volatile unsigned native_gpu_step __attribute__((weak_import));
-extern char native_gpu_rows[32][256] __attribute__((weak_import));
+extern char native_gpu_rows[33][256] __attribute__((weak_import));
 extern int nio_gpu_request(unsigned mode);
 extern volatile unsigned native_mdss_step __attribute__((weak_import));
 extern char native_mdss_rows[31][120] __attribute__((weak_import));
@@ -1959,7 +1959,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         snprintf(buf, sizeof(buf), "[usb] GPU: step=%u\r\n", &native_gpu_step ? native_gpu_step : 0u);
         s.reply.writeStr(buf);
         if (&native_gpu_rows) {
-            for (unsigned i = 0; i < 32; ++i) {
+            for (unsigned i = 0; i < 33; ++i) {
                 if (!native_gpu_rows[i][0]) continue;
                 snprintf(buf, sizeof(buf), "[usb] GPU[%u]: %s\r\n", i, native_gpu_rows[i]);
                 s.reply.writeStr(buf);

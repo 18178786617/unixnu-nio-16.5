@@ -733,12 +733,23 @@ def main():
         import hashlib
         if hashlib.sha256((DEVICE/'package'/name).read_bytes().replace(b'\r\n',b'\n')).hexdigest()!=digest:
             raise AssertionError('Fixed board source drift:'+name)
-    actual=builder.adapt_probe((DEVICE/'package/GpuProbe.cpp').read_text())
+    actual=builder.adapt_probe((DEVICE/'package/GpuProbe.cpp').read_text(encoding='utf-8'))
+    # J716F's A650 WPTR fence: the pinned Ring already implements its retry loop, but the
+    # board side had left fence_status null. Guard the exact wiring and its observable row.
+    if ('if (gmuRead(nullptr, A650GmuCore, kAhbFenceStatus, &value)) return -1;' not in actual or
+            'constexpr uint32_t kAhbFenceAck = GPB_GMU_REG(0x9314u);' not in actual or
+            'NativeAdrenoRingIo gRio{nullptr, naWrite, naRead, naBarrier, nullptr, naFenceStatus};' not in actual or
+            'WPTR writes %u recovered %u retries %u gaveup %u | fence %08x' not in actual):
+        raise AssertionError('J716F A650 AHB-fenced WPTR status/retry wiring or diagnostic row missing')
+    usb_source=(DEVICE/'package/UsbDebugCdc.cpp').read_text(encoding='utf-8')
+    if ('extern char native_gpu_rows[33][256]' not in usb_source or
+            'for (unsigned i = 0; i < 33; ++i)' not in usb_source):
+        raise AssertionError('USB CDC does not expose the new WPTR row 32')
     if 'memBench()' in actual or 'IOSleep(5000)' in actual or 'PE_parse_boot_argn("nio-gpu",' in actual:
         raise AssertionError('GPU startup delay/benchmark/implicit boot request remained')
     if 'NativeAdrenoPublish' in builder.GPU_OBJECTS or 'NativeAdrenoAccelerator' in builder.GPU_OBJECTS:
         raise AssertionError('Historical user-space publication must not enter hardware stage')
-    builder_text=(DEVICE/'scripts/build-nio-gpu.py').read_text()
+    builder_text=(DEVICE/'scripts/build-nio-gpu.py').read_text(encoding='utf-8')
     if '-DPIPA_GPU_ACCELERATOR=1' not in builder_text or '-DPIPA_GPU_ACCELERATOR=0' in builder_text:
         raise AssertionError('Measured 20F66 accelerator must be compiled without the old compile-out gate')
     for old in ('0xFFFFFFF004BD3B20','0xFFFFFFF004BD3B64','0xFFFFFFF006AEB688'):
@@ -773,7 +784,7 @@ def main():
             'kIOReturnUnsupported' in uc_body):
         raise AssertionError('Accelerator must delegate its real user client to the shared A650 backend')
     for counter in ('nio_accel_uc_accepted', 'nio_accel_uc_closed', 'nio_accel_uc_methods'):
-        if counter not in actual or counter not in (DEVICE / 'package/UsbDebugCdc.cpp').read_text():
+        if counter not in actual or counter not in usb_source:
             raise AssertionError('R116 user-client lifecycle counter missing: ' + counter)
     if 'minimum_owner_user_client' not in builder_text:
         raise AssertionError('R116 build report must disclose the lifecycle-only client')
