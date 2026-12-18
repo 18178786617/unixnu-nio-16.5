@@ -168,6 +168,15 @@ def verify_initializer_closure(objects, initializers):
 
 
 def adapt_driver(name, text):
+    if name == 'NativeAdrenoSubmit':
+        # The pinned driver's phase[4..5] is a diagnostic IB dump. On NIO
+        # each system BO word can require its own uncached map/read/unmap.
+        # Keep every default-VM self-test record for replay, and use the
+        # existing coherence sampling cadence for process VMs. The separate
+        # stalled-fence snapshot and all publication/barrier logic stay intact.
+        record = '        const uint32_t slot=native_adreno_ib_log_count&3;uint32_t head[96],view[96];'
+        text = once(text, '    {\n' + record,
+                    '    if (vm == this->defaultVm() || sample) {\n' + record)
     if name == 'NativeAdrenoGmuMemory':
         text = once(text, 'return {0xffc000,0x4000,0x7000,0x4000,0x4000};',
                     'return {0x160000,0x4000,0x7000,0x4000,0x4000};')

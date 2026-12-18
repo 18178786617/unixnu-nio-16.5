@@ -813,6 +813,22 @@ def main():
         raise AssertionError('R114 request gate must accept mode12 for staged accelerator')
     if 'gMode >= 12' not in actual or 'selfTest() && gMode >= 12' not in actual:
         raise AssertionError('metal() must dispatch at gMode>=12')
+    raw_submit = (driver/'NativeAdrenoSubmit.cpp').read_text(encoding='utf-8')
+    submit = builder.adapt_driver('NativeAdrenoSubmit', raw_submit)
+    guard = '    if (vm == this->defaultVm() || sample) {'
+    if submit.count(guard) != 1 or submit.replace(guard, '    {', 1) != raw_submit:
+        raise AssertionError('IB sampling must change only the diagnostic block guard')
+    before, block = submit.split(guard)
+    dump, after = block.split('    phase[5]=mach_absolute_time();', 1)
+    if ('const bool sample=!(coherence_turn++&63);' not in before or
+            'IOReturn status=vm_->publishMapped();' not in before or
+            'phase[4]=mach_absolute_time();' not in before or
+            'native_adreno_ib_log_count=native_adreno_ib_log_count+1;' not in dump or
+            dump.count('peekWordsUncached(') != 3 or
+            'status=useVm(vm,clock);' not in after or
+            'status=ring_->submitFramed(words,word_count,&value);' not in after or
+            'if(ring_->stallState(words))return;' not in after):
+        raise AssertionError('IB sample guard must exclude publication, submission and hang handling')
     adapted=builder.adapt_driver('NativeAdrenoSmmuContext',(driver/'NativeAdrenoSmmuContext.cpp').read_text())
     if '.coherent_walk=0,' not in adapted:raise AssertionError('NIO noncoherent SMMU walk not selected')
     compiler=[str(args.zig),'c++'] if args.zig else ['xcrun','--sdk','iphoneos','clang++']
