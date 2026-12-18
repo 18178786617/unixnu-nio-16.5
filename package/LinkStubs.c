@@ -253,7 +253,8 @@ __attribute__((weak)) char native_battery_row[120];
 __attribute__((weak)) char native_flip_rows[16][120];
 __attribute__((weak)) volatile uint32_t native_gop_gpu_completions;
 __attribute__((weak)) volatile uint32_t native_gop_gpu_offers;
-__attribute__((weak)) char native_gpu_rows[32][256];
+// 32 legacy rows + row 32 (J716F AHB-fenced WPTR retry counters exposed by GpuProbe).
+__attribute__((weak)) char native_gpu_rows[33][256];
 __attribute__((weak)) volatile uint32_t native_gpu_step;
 __attribute__((weak)) volatile uint64_t native_legacy_gop_bytes;
 

@@ -35,7 +35,7 @@ def request_controls(builder,compiler,zig):
 #include <stddef.h>
 using thread_t=void*;static constexpr int kIOReturnBadArgument=-1,kIOReturnExclusiveAccess=-2,kIOReturnNoMemory=-3;
 static unsigned sequence,probeInit,hardwareInit,started,released,scenario,gMode,native_gpu_step;
-static char native_gpu_rows[32][256];static constexpr unsigned kRowCpErr=31;
+static char native_gpu_rows[33][256];static constexpr unsigned kRowCpErr=31;
 static int snprintf(char*p,size_t n,const char*,...){if(n)*p=0;return 0;}
 static int dramRead32(uint64_t,uint32_t*){return 0;}static int(*native_adreno_dram_read32)(uint64_t,uint32_t*);
 static void gpuThread(void*,int){}
@@ -745,6 +745,11 @@ def main():
     if ('extern char native_gpu_rows[33][256]' not in usb_source or
             'for (unsigned i = 0; i < 33; ++i)' not in usb_source):
         raise AssertionError('USB CDC does not expose the new WPTR row 32')
+    linkstubs_source=(DEVICE/'package/LinkStubs.c').read_text(encoding='utf-8')
+    usb_test_source=(DEVICE/'scripts/test-usb-bringup.py').read_text(encoding='utf-8')
+    if ('char native_gpu_rows[33][256]' not in linkstubs_source or
+            'sizeof(native_gpu_rows) != 33 * 256' not in usb_test_source):
+        raise AssertionError('LinkStubs/usb preflight still assume the old 32-row native_gpu_rows shape')
     if 'memBench()' in actual or 'IOSleep(5000)' in actual or 'PE_parse_boot_argn("nio-gpu",' in actual:
         raise AssertionError('GPU startup delay/benchmark/implicit boot request remained')
     if 'NativeAdrenoPublish' in builder.GPU_OBJECTS or 'NativeAdrenoAccelerator' in builder.GPU_OBJECTS:
