@@ -1,0 +1,4 @@
+730a6f6f0170c7109e4e6c46235e328879f6f42458a25fc7cfaa086f2b0a6b1a  gpuaddon-nodaemon.bin
+f45fa0e9c66a4b20413e58686a43cc6829a2aef720dee68d7252ebc66f60751a  gpuaddon-with-daemon.bin
+8b108e9afec77bf4bb46d7c8ad0c8245c05c74d7a51adf8d94e3cde460e0f374  trust.json
+4b5f50f64bfc9c8e89d672dc3ea1bacab001c10e7fb6818712f55f31a06774f6  gpu-build.json
