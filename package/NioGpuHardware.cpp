@@ -44,6 +44,9 @@ namespace {
 constexpr uint32_t kHandoffBase=0x7000;
 constexpr uint32_t kHandoffScanoutMemory=0x5343;
 constexpr uint32_t kHandoffOpenType=0x4148;
+// NativeAdrenoPublish.cpp NativeAdrenoPluginOpenType: the Metal plugin and
+// adrenoprobed IOServiceOpen the IOAcceleratorES service with this type.
+constexpr uint32_t NativeAdrenoPluginOpenType=0x4147;
 // Mirrors NativeGOPWire.h; the presenter re-validates every record's exact size.
 // Only the range bound is read below, so the whole enumeration is asserted here
 // rather than left as an unused constant (R112/R113 lost a CI round to exactly
@@ -392,10 +395,16 @@ extern "C" IOReturn nio_gpu_frontend_new_client(IOService *provider,task_t task,
     UInt32 type,OSDictionary *properties,IOUserClient **out) {
     if(!out)return kIOReturnBadArgument;
     *out=nullptr;
-    // Type 0 is the real GPU connection; 0x4148 is the hand-off-only one the
-    // scanout client opens so the sandbox admits it. Any other type is refused.
+    // Type 0x4147 is the NativeAdrenoPluginOpenType: the NativeAdrenoMetal
+    // plugin and adrenoprobed match IOAcceleratorES and IOServiceOpen with
+    // this type to obtain the render server's Metal device. Upstream
+    // NativeAdrenoPublish.cpp serves exactly this type. Refusing it left
+    // METALCLIENT opens=0 and every frame on the CPU copy path. Type 0 is the
+    // kernel self-test connection and 0x4148 is the hand-off-only scanout
+    // client; every other type is refused. (0x4147xxxx progress markers are
+    // not connections and must stay refused.)
     if(!provider || task==kernel_task || task!=current_task() ||
-       (type!=0 && type!=kHandoffOpenType))return kIOReturnNotPermitted;
+       (type!=0 && type!=NativeAdrenoPluginOpenType && type!=kHandoffOpenType))return kIOReturnNotPermitted;
     if(!hw.service || !hw.lock)return kIOReturnNotReady;
     NioGpuHardwareClient *client=new NioGpuHardwareClient;
     if(!client)return kIOReturnNoMemory;

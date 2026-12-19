@@ -508,6 +508,15 @@ static int controls(unsigned value){scenario=value;
   if(vmCreated!=vmBefore || scopes!=scopeBefore || opens!=openBefore)return 71;
   IOUserClient*rejected=(IOUserClient*)1;
   if(nio_gpu_frontend_new_client(s,actual_task,nullptr,0x4149,nullptr,&rejected)!=kIOReturnNotPermitted || rejected)return 72;
+  // The NativeAdrenoMetal plugin opens IOAcceleratorES with type 0x4147 to get
+  // the render server's Metal device. It must be served as a real GPU
+  // connection, not refused: refusing it is what leaves METALCLIENT opens=0.
+  {
+   IOUserClient*plugin=(IOUserClient*)1;
+   const unsigned plugOpen=opens;
+   if(nio_gpu_frontend_new_client(s,actual_task,nullptr,0x4147,nullptr,&plugin) || !plugin || opens!=plugOpen+1)return 74;
+   if(plugin->clientClose())return 75;plugin->release();
+  }
   IOExternalMethodArguments h{};h.version=2;
   for(uint32_t op=0;op<=3;++op){
    h.selector=0x7000+op;
