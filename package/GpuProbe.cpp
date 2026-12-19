@@ -2170,6 +2170,82 @@ void gpuThread(void *, wait_result_t) {
 }
 }  // namespace
 
+// ---- Panel timing probe (UMI/alioth SM8250 display stack, read-only) -------------------------
+// Ported from refs/UniXNU-alioth's DpuProbe.cpp and the UMI hakios.display.c panel scan. Same SoC
+// (SM8250/kona), so the display register layout is the same; only the INTF instance base differs
+// between boards, so we scan the two known kona candidates and keep the one whose frame counter
+// actually advances. Everything here is a READ: the MDP/dispcc register space on this SoC is held
+// by the secure world (alioth fix76-78 sec 11.5 proved writes hang the bus), so a read-only timing
+// probe is the only safe first step. Results land in native_mdss_rows[], which the USB CDC 'display'
+// and 'mdss' commands already print (LinkStubs.c declares these as weak; this is the strong def).
+extern "C" {
+volatile uint32_t native_mdss_step;
+char native_mdss_rows[31][120];
+}
+
+namespace {
+constexpr uint64_t kPanelIntfCandidates[2] = {0x0ae6b800ULL, 0x0ae36000ULL};  // UMI INTF1, kona INTF
+constexpr uint64_t kPanelDispcc = 0x0af00000ULL;
+constexpr uint32_t kIntfFrameCount = 0x0ac, kIntfLineCount = 0x0b0;
+constexpr uint32_t kDispAhbCbcr = 0x2080, kDispMdpCbcr = 0x200c;  // dispcc-kona CBCRs
+
+void panelProbeThread(void *, wait_result_t) {
+    native_mdss_step = 1;
+    char *row = native_mdss_rows[0];
+    const size_t cap = sizeof native_mdss_rows[0];
+
+    // Map dispcc read-only and record whether the display clocks are actually running. A set bit 1
+    // (CLK_OFF) means the MDP block is gated and reads would return nothing; alioth measured these
+    // already on at boot (ahb=1 mdp=221), and we must not write them (secure-world concern).
+    uint32_t ahb = 0xffffffffu, mdp = 0xffffffffu;
+    IODeviceMemory *cc = IODeviceMemory::withRange(kPanelDispcc, 0x2000);
+    IOMemoryMap *ccMap = cc ? cc->map(kIOMapAnywhere | kIOMapInhibitCache) : nullptr;
+    if (cc) cc->release();
+    if (ccMap) {
+        volatile uint32_t *c = reinterpret_cast<volatile uint32_t *>(ccMap->getVirtualAddress());
+        ahb = c[kDispAhbCbcr / 4];
+        mdp = c[kDispMdpCbcr / 4];
+        ccMap->release();
+    }
+    snprintf(row, cap, "PANEL dispcc ahb=%08x mdp=%08x (bit1=CLK_OFF)", ahb, mdp);
+
+    // Scan both candidate INTF bases. Map one 4 KiB page, sample the frame counter twice ~16 ms
+    // apart; a live video-mode interface advances once per panel frame. command-mode panels do not
+    // advance the frame counter continuously, so also report the line counter and the raw config
+    // word (0x288) which tells video vs command mode on kona DPU.
+    for (unsigned i = 0; i < 2; ++i) {
+        const uint64_t base = kPanelIntfCandidates[i];
+        IODeviceMemory *mem = IODeviceMemory::withRange(base, 0x1000);
+        IOMemoryMap *map = mem ? mem->map(kIOMapAnywhere | kIOMapInhibitCache) : nullptr;
+        if (mem) mem->release();
+        if (!map) {
+            snprintf(native_mdss_rows[1 + i], sizeof native_mdss_rows[0], "PANEL intf%u %08llx NOMAP", i,
+                     (unsigned long long)base);
+            continue;
+        }
+        volatile uint32_t *r = reinterpret_cast<volatile uint32_t *>(map->getVirtualAddress());
+        const uint32_t f0 = r[kIntfFrameCount / 4], l0 = r[kIntfLineCount / 4];
+        const uint32_t cfg = r[0x288 / 4], refresh = r[0x2b4 / 4], hsync = r[0x008 / 4];
+        IODelay(20000);  // 20 ms, ~2 frames at 90-120 Hz
+        const uint32_t f1 = r[kIntfFrameCount / 4], l1 = r[kIntfLineCount / 4];
+        map->release();
+        snprintf(native_mdss_rows[1 + i], sizeof native_mdss_rows[0],
+                 "PANEL intf%u %08llx f=%u->%u(+%u) l=%u->%u cfg=%08x hsync=%08x",
+                 i, (unsigned long long)base, f0, f1, f1 - f0, l0, l1, cfg, hsync);
+        if (f1 != f0) {
+            // frame counter advanced by f1-f0 in 20 ms -> Hz = delta * 50
+            snprintf(native_mdss_rows[3], sizeof native_mdss_rows[0],
+                     "PANEL VIDEO hz~%u (frames +%u / 20ms) refresh=%08x", (f1 - f0) * 50u, f1 - f0, refresh);
+        }
+    }
+    if (!native_mdss_rows[3][0])
+        snprintf(native_mdss_rows[3], sizeof native_mdss_rows[0],
+                 "PANEL no advancing frame counter -> command mode or clocks gated");
+    native_mdss_step = 2;
+    changed();
+}
+}  // namespace
+
 // The board hook the driver asks for by name (NativeAdrenoVm.h:30): "reads one aligned word of
 // physical memory through a fresh uncached mapping; 0 on success". NativeAdrenoVm::peekWords uses
 // it for a mapping with no kernel CPU view (an imported BO), and dramWord returns false at once
@@ -2263,6 +2339,16 @@ extern "C" void native_gpu_probe(void) {
     snprintf(native_gpu_rows[kRowCpErr], sizeof native_gpu_rows[0], "GPUPARSE arg=%u parsed=%d gMode=%u", mode,
              parsed ? 1 : 0, gMode);
     changed();
+    // Read-only panel timing probe (UMI/alioth SM8250 display stack, phase 1). Independent of the
+    // GPU bring-up mode: a boot that only wants panel numbers sets nio-gpu-panel=1. Reads MDP/dispcc
+    // registers through the same IODeviceMemory mapping the GPU probe already uses; never writes.
+    {
+        unsigned panel = 0;
+        if (PE_parse_boot_argn("nio-gpu-panel", &panel, sizeof panel) && panel && native_mdss_step == 0) {
+            thread_t pt = nullptr;
+            if (kernel_thread_start(panelProbeThread, nullptr, &pt) == KERN_SUCCESS) thread_deallocate(pt);
+        }
+    }
     if (gMode || !parsed || !mode) return;
     gMode = mode > 12 ? 12 : mode;
     // The row that says which mode the probe runs in is written after gpb_run(), and on

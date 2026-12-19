@@ -402,7 +402,7 @@ def validate_local_bootargs(command, original_kernel):
                 'offline-mobile-graphics-load=1', 'offline-legacy-register=1',
                 'offline-legacy-phase=4', 'offline-legacy-gop=1', 'offline-legacy-unit-scale=2',
                 'offline-legacy-pm=1', 'offline-legacy-validate=1', 'offline-legacy-transfer=1',
-                'offline-legacy-cpu-present=1', 'sheng-vsync=90', 'sheng-vsync-fixed=1', 'nio-zh-cn=1', 'usb-hud=0')
+                'offline-legacy-cpu-present=1', 'sheng-vsync=90', 'sheng-vsync-fixed=1', 'nio-gpu-panel=1', 'nio-zh-cn=1', 'usb-hud=0')
     tokens = command.split()
     if any(tokens.count(token) != 1 for token in required):
         raise ValueError('Local command line lost or duplicated an actual required consumer')
@@ -1226,7 +1226,7 @@ title = "XNU8796 UFS kernel run %s"
 type = "xnu"
 path = "Payloads/kernel.macho"
 initrd = "Payloads/scratch-data.img"
-args = "keepsyms=1 -v vm_compressor=2 native-ufs-root=1 j716f-usb=1 sheng-data-persist=0 sheng-smp=1 armcpu-self-ipi=1 armcpu-spi-ipi=1 nio-root-lba=58840832 offline-apfs-load=1 -apfs_shared_datavolume amfi_get_out_of_my_way=1 amfi_allow_any_signature=1 wdt=-1 offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-phase=4 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-cpu-present=1 aks=1 sheng-vsync=90 sheng-vsync-fixed=1 nio-zh-cn=1 usb-hud=0"
+args = "keepsyms=1 -v vm_compressor=2 native-ufs-root=1 j716f-usb=1 sheng-data-persist=0 sheng-smp=1 armcpu-self-ipi=1 armcpu-spi-ipi=1 nio-root-lba=58840832 offline-apfs-load=1 -apfs_shared_datavolume amfi_get_out_of_my_way=1 amfi_allow_any_signature=1 wdt=-1 offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-phase=4 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-cpu-present=1 aks=1 sheng-vsync=90 sheng-vsync-fixed=1 nio-gpu-panel=1 nio-zh-cn=1 usb-hud=0"
 ''' % meta['run_number']
     if gpu_addon:
         # Local-only GPU control, never part of the reviewed board arguments:
