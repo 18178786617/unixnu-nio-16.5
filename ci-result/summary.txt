@@ -1,0 +1,12 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 5c5e87873b49b29413eb1af548764c4a601817e2
+Run: 50449142625 / 132
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- ci/artifacts-preflight.log (raw tail) ---
+1: FAIL: unsafe RAM command accepted: missing vsync
+```

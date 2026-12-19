@@ -1,0 +1,2 @@
+--- ci/artifacts-preflight.log (raw tail) ---
+1: FAIL: unsafe RAM command accepted: missing vsync
