@@ -390,6 +390,8 @@ def main():
                   'int kickWatchdog() {',
                   'class NativeLegacyDisplay;',
                   'return display?display->kickWatchdog():0;',
+                  'extern "C" void native_legacy_vsync_scan(uint64_t out[16]) {',
+                  'const unsigned word=(off-0x1000)/8,idx=word/64,bit=word%64;',
                   'extern "C" int native_legacy_vsync_kick(void) {',
                   'gVsyncTickRearms=gVsyncTickRearms+1;'):
         if token not in adapted:raise AssertionError('J716F vsync watchdog missing: '+token[:48])

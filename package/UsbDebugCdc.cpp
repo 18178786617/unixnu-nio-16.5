@@ -220,6 +220,7 @@ extern "C" volatile unsigned nio_vsync_hz __attribute__((weak_import));
 // while the render server waits never restarts by itself. Ask every pass.
 extern "C" int native_legacy_vsync_kick(void) __attribute__((weak_import));
 extern "C" unsigned native_legacy_vsync_state(uint64_t *,uint64_t *,unsigned *) __attribute__((weak_import));
+extern "C" void native_legacy_vsync_scan(uint64_t [16]) __attribute__((weak_import));
 extern "C" volatile uint32_t nio_swap_count __attribute__((weak_import));
 extern "C" volatile uint64_t nio_swap_first_submitted __attribute__((weak_import));
 extern "C" volatile uint64_t nio_swap_last_submitted __attribute__((weak_import));
@@ -1828,6 +1829,13 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         if (mm) mm->release();
         snprintf(buf, sizeof(buf), "[usb] METAL: IOAccelerator services=%u\r\n", mn);
         s.reply.writeStr(buf);
+    } else if (strEq(raw, "vsync.scan")) {
+        if (&native_legacy_vsync_scan) {
+            uint64_t bits[16]={};native_legacy_vsync_scan(bits);
+            for (unsigned i=0;i<16;++i)
+                snprintf(buf,sizeof(buf),"[usb] VSCAN %u %016llx\r\n",i,(unsigned long long)bits[i]),
+                s.reply.writeStr(buf);
+        } else s.reply.writeStr("[usb] VSCAN unavailable\r\n");
     } else if (strEq(raw, "vsync")) {
         if (&native_legacy_vsync_state) {
             uint64_t last=0,interval=0;unsigned rearms=0;

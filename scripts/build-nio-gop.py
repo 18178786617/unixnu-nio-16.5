@@ -256,6 +256,23 @@ def adapt(text):
         'extern "C" int native_legacy_vsync_kick(void) {\n'
         '    NativeLegacyDisplay *display=gVsyncDisplay;\n'
         '    return display?display->kickWatchdog():0;\n'
+        '}\n'
+        '// Read-only probe: count non-null kernel-pointer slots in the family\n'
+        '// instance tail (0x1000..0x1660). slot 0x1380 is the current guess.\n'
+        '// Returns a bitmask of 8-byte indices (index*8+0x1000) whose value looks\n'
+        '// like a kernel VA; the USB reader walks all 16 words of the mask.\n'
+        'extern "C" void native_legacy_vsync_scan(uint64_t out[16]) {\n'
+        '    for(unsigned i=0;i<16;++i) out[i]=0;\n'
+        '    NativeLegacyDisplay *display=gVsyncDisplay;\n'
+        '    if(!display)return;\n'
+        '    const unsigned char *base=reinterpret_cast<const unsigned char *>(display);\n'
+        '    for(unsigned off=0x1000;off<0x1660;off+=8) {\n'
+        '        uint64_t v=0;memcpy(&v,base+off,8);\n'
+        '        if(v>=0xfffffff000000000ULL && v<0xffffffffffffffffULL) {\n'
+        '            const unsigned word=(off-0x1000)/8,idx=word/64,bit=word%64;\n'
+        '            if(idx<16) out[idx]|=UINT64_C(1)<<bit;\n'
+        '        }\n'
+        '    }\n'
         '}', 1)
     return text
 
