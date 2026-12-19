@@ -115,7 +115,7 @@ timeout = -1
 # These flags do not by themselves authorize writing or installing an image.
 # XNU8796 arm64 copies608 bytes, including the terminating NUL. Keep the
 # complete measured CPU display controls inside that real handoff boundary.
-kernel_args = ["keepsyms=1", "-v", "vm_compressor=2", "native-ufs-root=1", "j716f-usb=1", "sheng-data-persist=0", "sheng-smp=1", "armcpu-self-ipi=1", "armcpu-spi-ipi=1", "nio-root-lba=58840832", "offline-apfs-load=1", "-apfs_shared_datavolume", "amfi_get_out_of_my_way=1", "amfi_allow_any_signature=1", "wdt=-1", "offline-mobile-graphics-load=1", "offline-legacy-register=1", "offline-legacy-phase=4", "offline-legacy-gop=1", "offline-legacy-unit-scale=2", "offline-legacy-pm=1", "offline-legacy-validate=1", "offline-legacy-transfer=1", "offline-legacy-cpu-present=1", "aks=1", "sheng-vsync=90", "sheng-vsync-fixed=1", "sheng-cpufreq=1", "nio-fb-bgra=1", "nio-zh-cn=1", "usb-hud=0"]
+kernel_args = ["keepsyms=1", "-v", "vm_compressor=2", "native-ufs-root=1", "j716f-usb=1", "sheng-data-persist=0", "sheng-smp=1", "armcpu-self-ipi=1", "armcpu-spi-ipi=1", "nio-root-lba=58840832", "offline-apfs-load=1", "-apfs_shared_datavolume", "amfi_get_out_of_my_way=1", "amfi_allow_any_signature=1", "wdt=-1", "offline-mobile-graphics-load=1", "offline-legacy-register=1", "offline-legacy-phase=4", "offline-legacy-gop=1", "offline-legacy-unit-scale=2", "offline-legacy-pm=1", "offline-legacy-validate=1", "offline-legacy-transfer=1", "offline-legacy-cpu-present=1", "aks=1", "sheng-vsync=90", "sheng-vsync-fixed=1", "sheng-cpufreq=1", "nio-fb-bgra=1", "nio-zh-cn=1"]
 
 [payload.adt]
 chip_id = "0x164"

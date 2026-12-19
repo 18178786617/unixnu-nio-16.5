@@ -93,7 +93,7 @@ def validate_bootargs(command, *, expected=None, allow_local_gpu_addon=False):
                 'offline-legacy-gop=1', 'offline-legacy-unit-scale=2',
                 'offline-legacy-pm=1', 'offline-legacy-validate=1',
                 'offline-legacy-transfer=1', 'offline-legacy-cpu-present=1',
-                'sheng-vsync=90', 'sheng-vsync-fixed=1', 'sheng-cpufreq=1', 'nio-fb-bgra=1', 'nio-zh-cn=1', 'usb-hud=0')
+                'sheng-vsync=90', 'sheng-vsync-fixed=1', 'sheng-cpufreq=1', 'nio-fb-bgra=1', 'nio-zh-cn=1')
     require(all(token in tokens for token in required), 'required real consumer missing')
     require(not any('data-reset' in t or 'persist=2' in t for t in tokens),
             'persistent Data action is not a RAM control')
