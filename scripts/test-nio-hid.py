@@ -111,6 +111,11 @@ struct kmod_info_t{char name[64];};
 extern "C"{kmod_info_t g_kernel_kmod_info;volatile uint32_t nio_hid_stage=3;volatile int nio_hid_family_status=0,nio_hid_event_status=0;}
 '''
 SUFFIX=r'''
+// Host doubles for the weak-import CPU-frequency hooks the physical tick reads
+// once all seven SM8250 cores are up. Defined after the weak_import declaration
+// in the actual source so the declaration precedes the definition.
+extern "C" volatile uint32_t armcpu_smp_running=7;
+extern "C" void sheng_cpufreq_probe(void){}
 extern "C" void nio_hid20_static_init(void){}
 static unsigned xy(unsigned at){return lastBytes[at]|(unsigned(lastBytes[at+1])<<8);}
 static void fire(NioHidInput20F66&d){d.getWorkLoop()->fire();}

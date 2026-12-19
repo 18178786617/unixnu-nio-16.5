@@ -74,7 +74,6 @@ static Gesture gesture;
 static volatile uint32_t cpufreqRevoted;
 static inline void cpufreqMaybeRevote(void) {
   if(cpufreqRevoted)return;
-  if(!(&armcpu_smp_running) || !(&sheng_cpufreq_probe))return;
   if(__atomic_load_n(&armcpu_smp_running,__ATOMIC_ACQUIRE)<7)return;
   if(!__atomic_exchange_n(&cpufreqRevoted,1u,__ATOMIC_ACQ_REL))sheng_cpufreq_probe();
 }
