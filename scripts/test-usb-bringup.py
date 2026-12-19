@@ -1635,8 +1635,8 @@ def main():
     for name, suffix in reports:
         extra = ', true' if 'bool' in suffix else (', 17u' if 'unsigned' in suffix else '')
         calls.append(f'CHECK_REPORT({name}(out, REPORT_CAP{extra}));')
-    if len(calls) != 15:
-        raise AssertionError('Expected all 15 callable diagnostic fallbacks')
+    if len(calls) != 16:
+        raise AssertionError('Expected all 16 callable diagnostic fallbacks')
     harness = '''#include "LinkStubs.c"
 #if __STDC_HOSTED__
 #include <string.h>

@@ -438,6 +438,8 @@ __attribute__((weak)) volatile uint64_t nio_swap_first_submitted;
 __attribute__((weak)) volatile uint64_t nio_swap_last_done;
 __attribute__((weak)) volatile uint64_t nio_swap_last_submitted;
 __attribute__((weak)) void nio_touch_edge_report(char *out, size_t size) { nio_diagnostic_unavailable(out, size); }
+__attribute__((weak)) int nio_touch_gesture_start(unsigned kind, unsigned x0, unsigned y0, unsigned x1, unsigned y1, unsigned steps) { (void)kind;(void)x0;(void)y0;(void)x1;(void)y1;(void)steps; return -1; }
+__attribute__((weak)) void nio_touch_gesture_report(char *out, size_t size) { nio_diagnostic_unavailable(out, size); }
 __attribute__((weak)) void nio_touch_test_report(char *out, size_t size, bool start) { (void)start; nio_diagnostic_unavailable(out, size); }
 __attribute__((weak)) void nio_touch_tree_report(char *out, size_t size) { nio_diagnostic_unavailable(out, size); }
 __attribute__((weak)) void nio_virtual_home_report(char *out, size_t size, bool start) { (void)start; nio_diagnostic_unavailable(out, size); }

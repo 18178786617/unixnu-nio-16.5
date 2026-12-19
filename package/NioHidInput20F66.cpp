@@ -44,6 +44,33 @@ static bool metaReady,matchedPhysical,matchedHome;
 static uint64_t physicalDriver,homeDriver;
 static unsigned physicalDriverState,physicalQualified,homeDriverState,homeTicks;
 static int homeMatchStatus=-1;
+
+// Unattended synthetic touch gestures (owner-controlled, USB console only).
+// A gesture is a scripted down -> move* -> up sequence injected through the
+// exact same validated HID report path as real sensor contacts. It runs only
+// while no physical finger is down, so it cannot fight a human touch. Frames
+// are emitted one per 16 ms physicalTick, matching the real report cadence.
+// Coordinates are in the panel's normalised 0..32767 space (x from1080, y
+// from2520), identical to the physical path's uint64_t(px)*32767/max conversion.
+struct Gesture {
+  volatile uint32_t active;      // 0 idle, 1 running, 2 finishing release
+  volatile uint32_t kind;        // 0 tap, 1 swipe line, 2 home-swipe (edge)
+  volatile uint32_t frame;       // current frame index
+  volatile uint32_t frames;      // total move frames (>=1)
+  volatile uint32_t x0,y0,x1,y1; // normalised endpoints
+  volatile uint32_t results;     // completed gesture count
+  volatile int lastRc;
+  volatile uint32_t downRc,upRc,moveRc;
+};
+static Gesture gesture;
+// Mirrors whether any real finger is currently down, so the global start
+// function can refuse to inject over a live physical touch.
+static volatile uint32_t gesturePhysDown;
+// Panel geometry used to convert pixel arguments into the report's 0..32767
+// space. Matches the known-good 1080x2520 NT36672C panel.
+static constexpr uint32_t kPanelW=1080,kPanelH=2520,kNorm=32767;
+static inline uint32_t normX(uint32_t px){return px>=kPanelW?kNorm:uint32_t(uint64_t(px)*kNorm/kPanelW);}
+static inline uint32_t normY(uint32_t py){return py>=kPanelH?kNorm:uint32_t(uint64_t(py)*kNorm/kPanelH);}
 static bool put(OSDictionary*d,const char*k,const char*v){
  OSString*s=OSString::withCString(v);if(!s)return false;bool ok=d->setObject(k,s);s->release();return ok;
 }
@@ -182,6 +209,40 @@ class NioHidInput20F66 : public IOHIDDevice {
   physicalQualified=classified && page && usage && page->unsigned32BitValue()==13 && usage->unsigned32BitValue()==4;
   if(physicalQualified)(void)nio_edge20::install(d);
   d->release();if(!physicalQualified)return;
+
+  // Synthetic gesture takes priority over the sensor while it runs. Emit one
+  // 62-byte digitizer report per tick: slot 1 only, tip switch 3=down/move,
+  // 2=up, 16-bit x/y in 0..32767. iOS unlock/home swipes begin near the
+  // bottom edge, so kind=2 marks the first frame with the edge hint bit that
+  // nio_edge20::mark would set for a real edge-origin finger.
+  if(gesture.active) {
+    bool anyPhysical=false;for(unsigned id=1;id<=10;++id)anyPhysical|=previous[id];
+    if(anyPhysical){gesture.active=0;} // never override a real finger
+    else {
+      const uint32_t total=gesture.frames?gesture.frames:1;
+      const uint32_t f=gesture.frame;
+      bool up=false;uint32_t x,y;
+      if(f==0){x=gesture.x0;y=gesture.y0;}                       // touch down
+      else if(f<=total){                                          // move
+        const uint32_t t=(gesture.kind==0)?total:f;
+        x=gesture.x0+uint32_t((int64_t(gesture.x1)-int64_t(gesture.x0))*int64_t(t)/int64_t(total));
+        y=gesture.y0+uint32_t((int64_t(gesture.y1)-int64_t(gesture.y0))*int64_t(t)/int64_t(total));
+      } else {up=true;x=gesture.x1;y=gesture.y1;}                 // lift
+      uint8_t bytes[62]={3};
+      bytes[1]=up?2:3;bytes[2]=0;                                 // slot id 0 -> finger 1
+      bytes[3]=uint8_t(x);bytes[4]=uint8_t(x>>8);
+      bytes[5]=uint8_t(y);bytes[6]=uint8_t(y>>8);
+      bytes[61]=1;
+      const IOReturn rc=send(bytes,sizeof(bytes));gesture.lastRc=rc;
+      if(up){gesture.upRc++;gesture.active=0;gesture.results++;}
+      else if(f==0)gesture.downRc++;
+      else gesture.moveRc++;
+      gesture.frame++;
+      ++physicalReports;++nio_edge20::reports;
+      return;
+    }
+  }
+
   NioTouchSnapshot f={};copyStatus=nio_nvt_copy_touch(&f);
   if(copyStatus || !f.sequence || f.sequence==sequence || f.count>10 || !f.max_x || !f.max_y)return;
   bool held[11]={};uint16_t x[11]={},y[11]={};
@@ -200,7 +261,9 @@ class NioHidInput20F66 : public IOHIDDevice {
   bytes[61]=used;reportStatus=send(bytes,sizeof(bytes));++physicalReports;++nio_edge20::reports;
   if(reportStatus)return; // Failed releases keep the previous state for retry.
   sequence=f.sequence;downs+=nd;moves+=nm;ups+=nu;
-  for(unsigned id=1;id<=10;++id){previous[id]=held[id];if(held[id]){px[id]=x[id];py[id]=y[id];}}
+  unsigned physDown=0;
+  for(unsigned id=1;id<=10;++id){previous[id]=held[id];if(held[id]){px[id]=x[id];py[id]=y[id];physDown=1;}}
+  __atomic_store_n(&gesturePhysDown,physDown,__ATOMIC_RELEASE);
  }
  static void tick(OSObject*owner,IOTimerEventSource*source){
   auto*self=OSDynamicCast(NioHidInput20F66,owner);if(!self)return;
@@ -292,4 +355,29 @@ extern "C" void nio_physical_hid_report(char*out,size_t capacity,bool request){
  if(!out || !capacity)return;if(request)physicalStatus=create(true,&physicalDevice);
  snprintf(out,capacity,"PHYSICALHID ready=%u driver=%llu status=%x copy_rc=%d reports=%u report_rc=%x down=%u move=%u up=%u source=validated-sensor-only driver_state=%x qualified=%u original20F66=1\n",
   physicalDevice?1u:0u,physicalDriver,physicalStatus,copyStatus,physicalReports,reportStatus,downs,moves,ups,physicalDriverState,physicalQualified);
+}
+
+// USB-console-triggered synthetic gestures. kind: 0=tap, 1=swipe, 2=edge
+// swipe (unlock/home); coordinates are pixel values in the 1080x2520 panel.
+// Returns 0 when a gesture was armed, non-zero if the driver is not ready or
+// a gesture is still in flight. All injection is bounded and self-terminating.
+extern "C" int nio_touch_gesture_start(uint32_t kind,uint32_t x0,uint32_t y0,
+                                        uint32_t x1,uint32_t y1,uint32_t steps){
+  if(!physicalDevice || !physicalQualified)return -1;
+  if(__atomic_load_n(&gesture.active,__ATOMIC_ACQUIRE))return -2;
+  if(__atomic_load_n(&gesturePhysDown,__ATOMIC_ACQUIRE))return -3;
+  if(steps<1)steps=1;if(steps>64)steps=64;
+  gesture.kind=kind;gesture.x0=normX(x0);gesture.y0=normY(y0);
+  gesture.x1=normX(x1);gesture.y1=normY(y1);
+  gesture.frames=steps;gesture.frame=0;gesture.downRc=0;gesture.moveRc=0;gesture.upRc=0;
+  gesture.lastRc=0;__atomic_store_n(&gesture.active,1u,__ATOMIC_RELEASE);
+  return 0;
+}
+extern "C" void nio_touch_gesture_report(char*out,size_t capacity){
+ if(!out || !capacity)return;
+ snprintf(out,capacity,"GESTURE active=%u kind=%u frame=%u/%u x0=%u y0=%u x1=%u y1=%u results=%u down=%u move=%u up=%u last_rc=%x norm=%ux%u ready=%u\n",
+  __atomic_load_n(&gesture.active,__ATOMIC_ACQUIRE),gesture.kind,gesture.frame,gesture.frames,
+  gesture.x0,gesture.y0,gesture.x1,gesture.y1,gesture.results,
+  gesture.downRc,gesture.moveRc,gesture.upRc,gesture.lastRc,kPanelW,kPanelH,
+  physicalDevice&&physicalQualified?1u:0u);
 }

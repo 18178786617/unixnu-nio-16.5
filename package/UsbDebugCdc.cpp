@@ -117,6 +117,8 @@ extern void nio_nvt_report(char *, size_t, bool) __attribute__((weak_import));
 extern void nio_nvt_select_read_profile(unsigned) __attribute__((weak_import));
 extern void nio_nvt_matrix_report(char *, size_t, bool) __attribute__((weak_import));
 extern void nio_physical_hid_report(char *, size_t, bool) __attribute__((weak_import));
+extern int nio_touch_gesture_start(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned) __attribute__((weak_import));
+extern void nio_touch_gesture_report(char *, size_t) __attribute__((weak_import));
 extern void nio_touch_test_report(char *, size_t, bool) __attribute__((weak_import));
 extern void nio_touch_tree_report(char *, size_t) __attribute__((weak_import));
 extern void nio_touch_edge_report(char *, size_t) __attribute__((weak_import));
@@ -1933,6 +1935,42 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if(strEq(raw,"touch.hid.start") || strEq(raw,"touch.hid.status")) {
         if(nio_physical_hid_report){char report[512]={};nio_physical_hid_report(report,sizeof(report),strEq(raw,"touch.hid.start"));s.reply.writeStr(report);}
         else s.reply.writeStr("PHYSICALHID unavailable\r\n");
+    } else if(strEq(raw,"touch.gesture") || strEq(raw,"touch.gesture.status")) {
+        if(nio_touch_gesture_report){char report[512]={};nio_touch_gesture_report(report,sizeof(report));s.reply.writeStr(report);}
+        else s.reply.writeStr("GESTURE unavailable\r\n");
+    } else if(strEq(raw,"touch.unlock") || strStarts(raw,"touch.unlock ") ||
+              strEq(raw,"touch.swipe") || strStarts(raw,"touch.swipe ") ||
+              strEq(raw,"touch.tap") || strStarts(raw,"touch.tap ")) {
+        // Parse up to five unsigned decimal arguments after the command word.
+        // unlock: edge swipe bottom-centre(540,2460)->(540,700), 20 frames
+        // tap:    x y             -> kind 0, 1 frame
+        // swipe:  x0 y0 x1 y1 [steps] -> kind 1
+        unsigned argv[5]={0,0,0,0,0};unsigned argc=0;bool valid=true;
+        const char*p=raw;while(*p && *p!=' ')++p; // skip command word
+        while(*p && argc<5){
+            while(*p==' '||*p=='\t')++p;
+            if(!*p)break;
+            if(*p<'0'||*p>'9'){valid=false;break;}
+            unsigned v=0;while(*p>='0'&&*p<='9'){v=v*10u+unsigned(*p-'0');++p;}
+            argv[argc++]=v;
+            if(*p && *p!=' ' && *p!='\t'){valid=false;break;}
+        }
+        unsigned kind=0,x0=0,y0=0,x1=0,y1=0,steps=1;
+        if(strStarts(raw,"touch.unlock")){
+            kind=2;x0=540;y0=2460;x1=540;y1=700;steps=20;valid=valid&&argc==0;
+        } else if(strStarts(raw,"touch.tap")){
+            kind=0;valid=valid&&argc==2;if(valid){x0=argv[0];y0=argv[1];x1=x0;y1=y0;steps=1;}
+        } else { // swipe
+            kind=1;valid=valid&&(argc==4||argc==5);
+            if(valid){x0=argv[0];y0=argv[1];x1=argv[2];y1=argv[3];steps=argc==5?argv[4]:16;}
+        }
+        int rc=kIOReturnBadArgument;
+        if(valid && nio_touch_gesture_start)
+            rc=nio_touch_gesture_start(kind,x0,y0,x1,y1,steps);
+        snprintf(buf,sizeof(buf),"[usb] GESTURESTART kind=%u %u,%u->%u,%u steps=%u rc=%x argc=%u valid=%u provider=%s\r\n",
+            kind,x0,y0,x1,y1,steps,rc,argc,valid?1u:0u,
+            nio_touch_gesture_start?"real":"stub");
+        s.reply.writeStr(buf);
     } else if (strEq(raw, "touch.physical.start") || strEq(raw, "touch.physical.status") ||
                strEq(raw,"touch.read.vendor") || strEq(raw,"touch.read.local")) {
         if(nio_nvt_select_read_profile && (strEq(raw,"touch.read.vendor") || strEq(raw,"touch.read.local")))
