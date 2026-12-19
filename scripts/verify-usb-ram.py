@@ -29,6 +29,8 @@ GPU_ADDON_NAME = 'EFI/UniXNU/Payloads/kernel.macho.gpuaddon'
 GPU_ADDON_ARG = 'sheng-gpu-addon=1'
 GPU_OFFER_ARG = 'sheng-fb-gpu=1'
 GPU_ADDON_KINDS = {
+    '85257dcb2a66d8d3fe6543341796a845d253ce4f9b719ed5320907b347faa395':
+        'R133-local-ios16-gpu-scanout-plus-iOS16-wallpaper-png',
     '4a85a8af5b1ac32c1e9199c57cc9164971c64784dc97ee62d9d9a489c4d118fb':
         'R128-local-ios16-gpu-scanout-compute-RGhA-to-BGRX',
     '6821df935753eb715313f1804a107a911d1033fdc2d833071b4b012d6b541d47':
