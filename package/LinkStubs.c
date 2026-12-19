@@ -308,13 +308,13 @@ __attribute__((weak)) volatile unsigned native_touch_stage_value;
 __attribute__((weak)) volatile unsigned native_touch_tlmm_probe;
 __attribute__((weak)) volatile unsigned native_ufs_dpu_state;
 
-// 2026-11-27: three more weak_import hooks in LegacyDisplayProbe.cpp that the
-// static kernel link refuses to leave undefined. nio has none of these
-// components: no UFS DPU (smmu base), no QcomXnuUsbDebug framebuffer sink,
-// no cpufreq probe yet. No-op / zero is truthful.
+// 2026-11-27: weak_import hooks in LegacyDisplayProbe.cpp that the static
+// kernel link refuses to leave undefined. nio has no UFS DPU (smmu base) and
+// no QcomXnuUsbDebug framebuffer sink. No-op / zero is truthful.
+// sheng_cpufreq_probe is now implemented for real in GpuProbe.cpp (J716F
+// EPSS cpufreq vote); the weak no-op was removed so the strong symbol wins.
 __attribute__((weak)) uintptr_t native_ufs_smmu_base(void) { return 0; }
 __attribute__((weak)) int qcom_usb_debug_register_framebuffer(const void *fb) { (void)fb; return 0; }
-__attribute__((weak)) void sheng_cpufreq_probe(void) {}
 
 // 2026-11-30: the USB CDC console's status command reads these two counters
 // too. This board selects no GPU addon and no j716f skip-setup path, so a

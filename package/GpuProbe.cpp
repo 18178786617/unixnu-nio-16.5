@@ -153,7 +153,8 @@ extern volatile uint32_t native_adreno_wptr_fence[4];
 // interrupt that raises them, 32 the J716F-derived AHB-fenced WPTR retry counters and current GMU fence status.
 enum {kRowSummary, kRowGcc, kRowGpucc, kRowSmmu, kRowClk, kRowClk2, kRowGmu, kRowGmu2, kRowDbArc, kRowDbBcm, kRowLevels,
       kRowContext = kRowLevels + 3, kRowLoad, kRowHfi, kRowAfter, kRowGx, kRowGpuCtx, kRowCp, kRowCpState, kRowZap, kRowIrq,
-      kRowPublish, kRowMetal, kRowLive, kRowHang, kRowHang2, kRowFaults, kRowUche, kRowTiling, kRowCpErr, kRowWptr, kRows};
+      kRowPublish, kRowMetal, kRowLive, kRowHang, kRowHang2, kRowFaults, kRowUche, kRowTiling, kRowCpErr, kRowWptr,
+      kRowCpufreq, kRows};
 extern "C" {
 char native_gpu_rows[kRows][256];
 volatile uint32_t native_gpu_changes;
@@ -2254,6 +2255,70 @@ extern "C" void nio_panel_probe_start(void) {
         thread_t pt = nullptr;
         if (kernel_thread_start(panelProbeThread, nullptr, &pt) == KERN_SUCCESS) thread_deallocate(pt);
     }
+}
+
+// J716F upstream (UniXNU verified, BootRamoops.c cpufreq()) CPU frequency vote, ported to NIO on
+// the same SM8250. The EPSS cpufreq-hw domains are at fixed physical addresses on this SoC:
+// domain 0 CPUs 0-3 (Silver/E), 1 CPUs 4-6 (Gold/P), 2 CPU 7 (Gold Prime), plus the L3 cluster.
+// sheng-cpufreq=1 asks each domain for its top LUT row; the hardware's limits management still
+// caps the result. This is the piece the UMI/J716F reference uses to stop CA render threads on
+// the little cores from running at 300 MHz (a measured caller-side frame-time bottleneck).
+// Called once from LegacyDisplayProbe's early path; weak no-op in LinkStubs.c is overridden here.
+extern "C" void sheng_cpufreq_probe(void) {
+    unsigned want = 0;
+    if (!PE_parse_boot_argn("sheng-cpufreq", &want, sizeof want) || !want) {
+        snprintf(native_gpu_rows[kRowCpufreq], sizeof native_gpu_rows[0], "CPUFREQ off (sheng-cpufreq=0)");
+        return;
+    }
+    enum { kDomains = 3, kEn = 0x000U, kState = 0x020U, kL3Vote = 0x090U, kDcvs = 0x0b0U,
+           kLut = 0x100U, kPerf = 0x320U, kRows = 40U };
+    static const vm_offset_t phys[kDomains] = {0x18591000UL, 0x18592000UL, 0x18593000UL};
+    static const unsigned domainCpus[kDomains] = {4U, 3U, 1U};
+    static volatile uint32_t *domain[kDomains];
+    static volatile uint32_t *l3;
+    auto mhz = [](uint32_t entry) -> uint32_t {
+        return ((entry >> 30) & 3) ? (entry & 0xffU) * 192U / 10U : 300U;
+    };
+    char text[320];
+    unsigned at = 0;
+    for (unsigned d = 0; d < kDomains && at + 64 < sizeof text; ++d) {
+        if (!domain[d]) domain[d] = reinterpret_cast<volatile uint32_t *>(
+            ml_io_map_unmappable(phys[d], 0x1000, 7));
+        volatile uint32_t *r = domain[d];
+        if (!r) { at += (unsigned)snprintf(text + at, sizeof text - at, "d%u unmapped | ", d); continue; }
+        uint32_t rows = 0, top = 0, topMhz = 0, prev = 0;
+        for (; rows < kRows; ++rows) {
+            uint32_t m = mhz(r[(kLut + 4 * rows) / 4]);
+            if (rows && m == prev) break;
+            if (m >= topMhz) { topMhz = m; top = rows; }
+            prev = m;
+        }
+        if (rows) {
+            r[kPerf / 4] = top;
+            if (r[kDcvs / 4] & 1U)
+                for (unsigned c = 1; c < domainCpus[d]; ++c) r[(kPerf + 4 * c) / 4] = top;
+            __asm__ volatile("dsb sy" ::: "memory");
+        }
+        uint32_t perf = r[kPerf / 4];
+        uint32_t cur = (r[kState / 4] & 0xffU) * 192U / 10U;
+        at += (unsigned)snprintf(text + at, sizeof text - at, "d%u e%u cur %uMHz perf %u/%u top %uMHz | ",
+                                 d, r[kEn / 4] & 1U, cur, perf, rows, topMhz);
+    }
+    if (!l3) l3 = reinterpret_cast<volatile uint32_t *>(ml_io_map_unmappable(0x18590000UL, 0x1000, 7));
+    if (l3 && at + 40 < sizeof text) {
+        uint32_t rows = 0, top = 0, topMhz = 0, prev = 0;
+        for (; rows < kRows; ++rows) {
+            uint32_t m = mhz(l3[(kLut + 4 * rows) / 4]);
+            if (rows && m == prev) break;
+            if (m >= topMhz) { topMhz = m; top = rows; }
+            prev = m;
+        }
+        if (rows) { l3[kL3Vote / 4] = top; __asm__ volatile("dsb sy" ::: "memory"); }
+        at += (unsigned)snprintf(text + at, sizeof text - at, "L3 e%u v%u top %uMHz",
+                                 l3[kEn / 4] & 1U, l3[kL3Vote / 4], topMhz);
+    }
+    snprintf(native_gpu_rows[kRowCpufreq], sizeof native_gpu_rows[0], "CPUFREQ %s", text);
+    changed();
 }
 
 // The board hook the driver asks for by name (NativeAdrenoVm.h:30): "reads one aligned word of
