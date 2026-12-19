@@ -385,7 +385,11 @@ def main():
                   'gVsyncTickInterval=vsyncInterval;gVsyncLastTick=mach_absolute_time();gVsyncDisplay=this;',
                   'gVsyncLastTick=now;',
                   'extern "C" unsigned native_legacy_vsync_state(uint64_t *last,uint64_t *interval,unsigned *rearms) {',
-                  'static IOReturn nioVsyncRestartAction(OSObject *owner,void *,void *,void *,void *) {',
+                  'bool restartVsync() {',
+                  'static IOReturn restartVsyncAction(OSObject *owner,void *,void *,void *,void *) {',
+                  'int kickWatchdog() {',
+                  'class NativeLegacyDisplay;',
+                  'return display?display->kickWatchdog():0;',
                   'extern "C" int native_legacy_vsync_kick(void) {',
                   'gVsyncTickRearms=gVsyncTickRearms+1;'):
         if token not in adapted:raise AssertionError('J716F vsync watchdog missing: '+token[:48])

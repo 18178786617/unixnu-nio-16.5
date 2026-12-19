@@ -191,9 +191,13 @@ def adapt(text):
     need(text.count('extern "C" void native_legacy_gpu_complete(void *display,int status)') == 1,
          'display tail anchor')
     need(text.count('public:\n') == 1, 'single public boundary anchor')
+    # Forward declare the class so the watchdog globals can live at file scope
+    # before the class definition (the C++ compile needs the complete type only
+    # where members are touched, which is inside the class methods below).
     text = text.replace(
         'extern "C" void native_legacy_vsync_observed(unsigned event,unsigned hz);',
         'extern "C" void native_legacy_vsync_observed(unsigned event,unsigned hz);\n'
+        'class NativeLegacyDisplay;\n'
         'static NativeLegacyDisplay *gVsyncDisplay=nullptr;\n'
         'static volatile uint64_t gVsyncLastTick=0,gVsyncTickInterval=0;\n'
         'static volatile unsigned gVsyncTickRearms=0;', 1)
@@ -211,7 +215,33 @@ def adapt(text):
     # public accessor so the watchdog below can read it, as J716F does.
     text = text.replace('public:\n',
         'public:\n'
-        '    bool vsyncWaiting() const {return vsyncWanted();}\n', 1)
+        '    bool vsyncWaiting() const {return vsyncWanted();}\n'
+        '    // J716F watchdog: re-arm a tick silent for eight intervals while a\n'
+        '    // client waits. Runs on the work loop, inside the class so the\n'
+        '    // protected timer/armed/next state is accessible.\n'
+        '    bool restartVsync() {\n'
+        '        if(!vsyncTimer || !vsyncWanted())return false;\n'
+        '        const uint64_t now=mach_absolute_time();\n'
+        '        if(vsyncArmed && now-gVsyncLastTick<=8*gVsyncTickInterval)return false;\n'
+        '        vsyncArmed=true;vsyncNext=now+gVsyncTickInterval;\n'
+        '        vsyncTimer->wakeAtTime(vsyncNext);\n'
+        '        gVsyncTickRearms=gVsyncTickRearms+1;return true;\n'
+        '    }\n'
+        '    static IOReturn restartVsyncAction(OSObject *owner,void *,void *,void *,void *) {\n'
+        '        static_cast<NativeLegacyDisplay *>(owner)->restartVsync();return kIOReturnSuccess;\n'
+        '    }\n'
+        '    // Called by the USB watchdog off the work loop; touches only class state.\n'
+        '    int kickWatchdog() {\n'
+        '        if(!vsyncWaiting())return 0;\n'
+        '        const uint64_t interval=gVsyncTickInterval;\n'
+        '        if(!interval)return 0;\n'
+        '        const uint64_t now=mach_absolute_time();\n'
+        '        if(gVsyncLastTick && now-gVsyncLastTick<=8*interval)return 0;\n'
+        '        IOWorkLoop *loop=getWorkLoop();\n'
+        '        if(!loop)return 0;\n'
+        '        loop->runAction(&restartVsyncAction,this);\n'
+        '        return 1;\n'
+        '    }\n', 1)
     text = text.replace(
         'extern "C" void native_legacy_gpu_complete(void *display,int status) {if(display)static_cast<NativeLegacyDisplay *>(display)->gpuComplete(status);}',
         'extern "C" void native_legacy_gpu_complete(void *display,int status) {if(display)static_cast<NativeLegacyDisplay *>(display)->gpuComplete(status);}\n'
@@ -221,28 +251,11 @@ def adapt(text):
         '    if(interval)*interval=gVsyncTickInterval;\n'
         '    if(rearms)*rearms=gVsyncTickRearms;\n'
         '    NativeLegacyDisplay *display=gVsyncDisplay;\n'
-        '    return display && display->vsyncWanted()?1u:0u;\n'
-        '}\n'
-        'static IOReturn nioVsyncRestartAction(OSObject *owner,void *,void *,void *,void *) {\n'
-        '    NativeLegacyDisplay *display=static_cast<NativeLegacyDisplay *>(owner);\n'
-        '    if(!display->vsyncTimer || !display->vsyncWanted())return kIOReturnSuccess;\n'
-        '    const uint64_t now=mach_absolute_time();\n'
-        '    if(display->vsyncArmed && now-gVsyncLastTick<=8*gVsyncTickInterval)return kIOReturnSuccess;\n'
-        '    display->vsyncArmed=true;display->vsyncNext=now+gVsyncTickInterval;\n'
-        '    display->vsyncTimer->wakeAtTime(display->vsyncNext);\n'
-        '    gVsyncTickRearms=gVsyncTickRearms+1;return kIOReturnSuccess;\n'
+        '    return display && display->vsyncWaiting()?1u:0u;\n'
         '}\n'
         'extern "C" int native_legacy_vsync_kick(void) {\n'
         '    NativeLegacyDisplay *display=gVsyncDisplay;\n'
-        '    if(!display || !display->vsyncWanted())return 0;\n'
-        '    const uint64_t interval=gVsyncTickInterval;\n'
-        '    if(!interval)return 0;\n'
-        '    const uint64_t now=mach_absolute_time();\n'
-        '    if(gVsyncLastTick && now-gVsyncLastTick<=8*interval)return 0;\n'
-        '    IOWorkLoop *loop=display->getWorkLoop();\n'
-        '    if(!loop)return 0;\n'
-        '    loop->runAction(&nioVsyncRestartAction,display);\n'
-        '    return 1;\n'
+        '    return display?display->kickWatchdog():0;\n'
         '}', 1)
     return text
 
