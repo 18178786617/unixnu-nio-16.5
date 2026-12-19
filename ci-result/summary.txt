@@ -1,0 +1,18 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 6a4298f828a85e80f060e109fc2ae50e353a0d5f
+Run: 50486847830 / 148
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- ci/usb-preflight.log ---
+8:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/scripts/test-usb-bringup.py", line 27, in run
+9:     raise RuntimeError(' '.join(map(str, command)) + '\n' + result.stdout + result.stderr)
+10: RuntimeError: xcrun clang -target arm64-apple-ios17.0 -isysroot /Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.5.sdk -ffreestanding -mkernel -std=gnu11 -Wstrict-prototypes -O2 -Wall -Wextra -Werror -ferror-limit=0 -I /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/package -c /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/out/usb-preflight-jtvkzjwb/fallbacks.c -o /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/out/usb-preflight-jtvkzjwb/fallbacks.o
+11: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/out/usb-preflight-jtvkzjwb/fallbacks.c:121:13: error: redeclaration of 'native_gpu_rows' with a different type: 'char[34][256]' vs 'char[33][256]'
+12:   121 | extern char native_gpu_rows[34][256];
+13:       |             ^
+14: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/package/LinkStubs.c:257:28: note: previous definition is here
+```
