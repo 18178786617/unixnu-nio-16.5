@@ -82,6 +82,13 @@ extern "C" int nio_gpu_request(unsigned mode) {
     const int meta=OSMetaClass::postModLoad(handle);
     if(meta)return meta;
     native_adreno_dram_read32=dramRead32;
+    // Vote EPSS/L3 CPU frequencies before the render threads start. The board
+    // GpuProbe defines sheng_cpufreq_probe() in this same translation unit
+    // (adapt_probe keeps it; it is the display archive's dead-code call that
+    // never ran). Calling it here, on the real GPU-start path, makes the
+    // sheng-cpufreq=1 bootarg actually take effect and lifts the caller-side
+    // little-core frames the UMI/J716F reference identifies as the bottleneck.
+    sheng_cpufreq_probe();
     gMode=mode;native_gpu_step=1;
     snprintf(native_gpu_rows[kRowCpErr],sizeof native_gpu_rows[0],"NIO A650 exact8796 explicitUSBmode=%u",mode);
     thread_t thread=nullptr;
