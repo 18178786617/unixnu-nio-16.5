@@ -1,0 +1,20 @@
+--- ci/gpu-preflight.log ---
+11:     if result.returncode:raise RuntimeError('A650 preflight failed:\n'+result.stdout+result.stderr)
+12:                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+13: RuntimeError: A650 preflight failed:
+14: /var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpqp0gv0ko/request.cpp:48:9: error: use of undeclared identifier 'native_mdss_step'; did you mean 'native_gpu_step'?
+15:    48 |     if (native_mdss_step == 0) {
+16:       |         ^~~~~~~~~~~~~~~~
+17:       |         native_gpu_step
+19:     5 | static unsigned sequence,probeInit,hardwareInit,started,released,scenario,gMode,native_gpu_step;
+20:       |                                                                                 ^
+21: /var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpqp0gv0ko/request.cpp:50:33: error: use of undeclared identifier 'panelProbeThread'
+22:    50 |         if (kernel_thread_start(panelProbeThread, nullptr, &pt) == KERN_SUCCESS) thread_deallocate(pt);
+23:       |                                 ^
+24: /var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpqp0gv0ko/request.cpp:50:68: error: use of undeclared identifier 'KERN_SUCCESS'
+25:    50 |         if (kernel_thread_start(panelProbeThread, nullptr, &pt) == KERN_SUCCESS) thread_deallocate(pt);
+26:       |                                                                    ^
+27: /var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpqp0gv0ko/request.cpp:57:9: error: use of undeclared identifier 'PE_parse_boot_argn'
+28:    57 |     if (PE_parse_boot_argn("nio-gpu-panel", &panel, sizeof panel) && panel) nio_panel_probe_start();
+29:       |         ^
+30: 4 errors generated.
