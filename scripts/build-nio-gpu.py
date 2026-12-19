@@ -72,6 +72,7 @@ def adapt_probe(text):
 
 def request_source():
     return r'''extern "C" void nio_gpu_static_init(void);
+extern "C" void sheng_cpufreq_probe(void);
 extern "C" int nio_gpu_request(unsigned mode) {
     if(mode!=1 && mode!=3 && mode!=7 && mode!=9 && mode!=11 && mode!=12)return kIOReturnBadArgument;
     static unsigned claimed;

@@ -38,6 +38,7 @@ static unsigned sequence,probeInit,hardwareInit,started,released,scenario,gMode,
 static char native_gpu_rows[34][256];static constexpr unsigned kRowCpErr=31;
 static int snprintf(char*p,size_t n,const char*,...){if(n)*p=0;return 0;}
 static int dramRead32(uint64_t,uint32_t*){return 0;}static int(*native_adreno_dram_read32)(uint64_t,uint32_t*);
+static void sheng_cpufreq_probe(void){}
 static void gpuThread(void*,int){}
 struct{const char*name="kernel";}g_kernel_kmod_info;
 struct OSMetaClass{static void*preModLoad(const char*){++sequence;return scenario==1?nullptr:(void*)1;}static int postModLoad(void*){++sequence;return scenario==2?-4:0;}};
