@@ -1,0 +1,49 @@
+--- nio/ios-16.5-20F66/nio/logs/archive-11-build-nio-gpu.log ---
+8:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-gpu.py", line 39, in need
+9:     raise ValueError(message)
+10: ValueError: A650 real8796 compile failures:
+11: GpuProbe.cpp
+12: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/GpuProbe.cpp:290:53: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+13:   290 |             if (rc[i]) n += snprintf(row + n, cap - n, " %s:%d", names[i], rc[i]);
+19:   300 |             n += snprintf(row + n, cap - n, " %u", gpb_le16(found[i].aux + k));
+20:       |                                        ~ ^
+21: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/GpuProbe.cpp:2165:6: error: unused function 'panelProbeThread' [-Werror,-Wunused-function]
+22:  2165 | void panelProbeThread(void *, wait_result_t) {
+23:       |      ^~~~~~~~~~~~~~~~
+24: 3 warnings and 1 error generated.
+
+--- ci/build-console.log ---
+106:   "_nio_volatile_open_result", referenced from:
+107:       _is_io_service_open_extended in IOUserClient.cpo
+108: ld: symbol(s) not found for architecture arm64
+109: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+110: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+111: make[2]: *** [build_all] Error 2
+112: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+146:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-gpu.py", line 39, in need
+147:     raise ValueError(message)
+148: ValueError: A650 real8796 compile failures:
+149: GpuProbe.cpp
+150: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/GpuProbe.cpp:290:53: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+151:   290 |             if (rc[i]) n += snprintf(row + n, cap - n, " %s:%d", names[i], rc[i]);
+157:   300 |             n += snprintf(row + n, cap - n, " %u", gpb_le16(found[i].aux + k));
+158:       |                                        ~ ^
+159: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/GpuProbe.cpp:2165:6: error: unused function 'panelProbeThread' [-Werror,-Wunused-function]
+160:  2165 | void panelProbeThread(void *, wait_result_t) {
+161:       |      ^~~~~~~~~~~~~~~~
+162: 3 warnings and 1 error generated.
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871356: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871357: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871358: Undefined symbols for architecture arm64:
+871359:   "_native_legacy_display_late_probe", referenced from:
+871360:       _bsd_init in bsd_init.o
+871361:       _bsd_autoconf in bsd_init.o
+871383:   "_nio_volatile_open_result", referenced from:
+871384:       _is_io_service_open_extended in IOUserClient.cpo
+871385: ld: symbol(s) not found for architecture arm64
+871386: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871387: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871388: make[2]: *** [build_all] Error 2
+871389: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
