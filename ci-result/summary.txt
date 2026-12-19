@@ -1,0 +1,18 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 6f2aac911c7d2c0d03618b566940696d1f67db54
+Run: 50492675329 / 150
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- ci/gpu-preflight.log ---
+11:     if result.returncode:raise RuntimeError('A650 preflight failed:\n'+result.stdout+result.stderr)
+12:                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+13: RuntimeError: A650 preflight failed:
+14: /var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmp5cfbbajk/request.cpp:42:5: error: use of undeclared identifier 'sheng_cpufreq_probe'
+15:    42 |     sheng_cpufreq_probe();
+16:       |     ^
+17: 1 error generated.
+```
