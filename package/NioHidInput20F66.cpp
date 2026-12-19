@@ -288,7 +288,12 @@ class NioHidInput20F66 : public IOHIDDevice {
     // enough to exercise the full 90 Hz panel. handleReport() costs ~16 ms,
     // so a 4 ms timer yields ~20-30 ms per frame in practice; the physical
     // path keeps its original 16 ms cadence when idle.
-    source->setTimeoutMS(__atomic_load_n(&gesture.active,__ATOMIC_ACQUIRE)?4:16);
+    // A tap (kind=0) is only 3 frames, so at 4 ms it lasts ~12 ms and UIKit
+    // filters it out as noise. Keep the idle 16 ms cadence for taps so the
+    // down/up separation is ~48 ms, which iOS accepts as a real tap. Swipes
+    // keep the fast cadence to reach 90 Hz.
+    source->setTimeoutMS(__atomic_load_n(&gesture.active,__ATOMIC_ACQUIRE)
+                         ? (gesture.kind==0 ? 16u : 4u) : 16u);
     return;
   }
   ++homeTicks;
