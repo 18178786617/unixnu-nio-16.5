@@ -1,0 +1,116 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: ead2658ca02f4902473c55a7d16d416678905a56
+Run: 50476802564 / 143
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- nio/ios-16.5-20F66/nio/logs/component-AppleKeyStoreState.log ---
+11:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-gop.py", line 77, in need
+12:     raise ValueError('20F66 GOP refused: ' + why)
+13: ValueError: 20F66 GOP refused: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:94:8: error: unknown type name 'NativeLegacyDisplay'
+14:    94 | static NativeLegacyDisplay *gVsyncDisplay=nullptr;
+15:       |        ^
+16: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:711:32: error: 'vsyncWanted' is a protected member of 'NativeLegacyDisplay'
+17:   711 |     return display && display->vsyncWanted()?1u:0u;
+18:       |                                ^
+19: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:218:10: note: declared protected here
+20:   218 |     bool vsyncWanted() const {
+21:       |          ^
+22: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:715:18: error: 'vsyncTimer' is a protected member of 'NativeLegacyDisplay'
+23:   715 |     if(!display->vsyncTimer || !display->vsyncWanted())return kIOReturnSuccess;
+24:       |                  ^
+25: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:214:25: note: declared protected here
+26:   214 |     IOTimerEventSource *vsyncTimer=nullptr;
+27:       |                         ^
+28: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:715:42: error: 'vsyncWanted' is a protected member of 'NativeLegacyDisplay'
+29:   715 |     if(!display->vsyncTimer || !display->vsyncWanted())return kIOReturnSuccess;
+30:       |                                          ^
+31: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:218:10: note: declared protected here
+32:   218 |     bool vsyncWanted() const {
+33:       |          ^
+34: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:717:17: error: 'vsyncArmed' is a protected member of 'NativeLegacyDisplay'
+35:   717 |     if(display->vsyncArmed && now-gVsyncLastTick<=8*gVsyncTickInterval)return kIOReturnSuccess;
+36:       |                 ^
+37: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:217:10: note: declared protected here
+38:   217 |     bool vsyncArmed=false;
+39:       |          ^
+40: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:718:14: error: 'vsyncArmed' is a protected member of 'NativeLegacyDisplay'
+41:   718 |     display->vsyncArmed=true;display->vsyncNext=now+gVsyncTickInterval;
+42:       |              ^
+43: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:217:10: note: declared protected here
+44:   217 |     bool vsyncArmed=false;
+45:       |          ^
+46: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:718:39: error: 'vsyncNext' is a protected member of 'NativeLegacyDisplay'
+47:   718 |     display->vsyncArmed=true;display->vsyncNext=now+gVsyncTickInterval;
+48:       |                                       ^
+49: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:215:30: note: declared protected here
+50:   215 |     uint64_t vsyncInterval=0,vsyncNext=0;
+51:       |                              ^
+52: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:719:14: error: 'vsyncTimer' is a protected member of 'NativeLegacyDisplay'
+53:   719 |     display->vsyncTimer->wakeAtTime(display->vsyncNext);
+54:       |              ^
+55: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:214:25: note: declared protected here
+56:   214 |     IOTimerEventSource *vsyncTimer=nullptr;
+57:       |                         ^
+58: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:719:46: error: 'vsyncNext' is a protected member of 'NativeLegacyDisplay'
+59:   719 |     display->vsyncTimer->wakeAtTime(display->vsyncNext);
+60:       |                                              ^
+61: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:215:30: note: declared protected here
+62:   215 |     uint64_t vsyncInterval=0,vsyncNext=0;
+63:       |                              ^
+64: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:724:30: error: 'vsyncWanted' is a protected member of 'NativeLegacyDisplay'
+65:   724 |     if(!display || !display->vsyncWanted())return 0;
+66:       |                              ^
+67: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:218:10: note: declared protected here
+
+--- ci/build-console.log ---
+106:   "_nio_volatile_open_result", referenced from:
+107:       _is_io_service_open_extended in IOUserClient.cpo
+108: ld: symbol(s) not found for architecture arm64
+109: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+110: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+111: make[2]: *** [build_all] Error 2
+112: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+137:   217 |     bool vsyncArmed=false;
+138:       |          ^
+139: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:718:39: error: 'vsyncNext' is a protected member of 'NativeLegacyDisplay'
+140:   718 |     display->vsyncArmed=true;display->vsyncNext=now+gVsyncTickInterval;
+141:       |                                       ^
+142: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:215:30: note: declared protected here
+143:   215 |     uint64_t vsyncInterval=0,vsyncNext=0;
+144:       |                              ^
+145: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:719:14: error: 'vsyncTimer' is a protected member of 'NativeLegacyDisplay'
+146:   719 |     display->vsyncTimer->wakeAtTime(display->vsyncNext);
+147:       |              ^
+148: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:214:25: note: declared protected here
+149:   214 |     IOTimerEventSource *vsyncTimer=nullptr;
+150:       |                         ^
+151: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:719:46: error: 'vsyncNext' is a protected member of 'NativeLegacyDisplay'
+152:   719 |     display->vsyncTimer->wakeAtTime(display->vsyncNext);
+153:       |                                              ^
+154: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:215:30: note: declared protected here
+155:   215 |     uint64_t vsyncInterval=0,vsyncNext=0;
+156:       |                              ^
+157: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:724:30: error: 'vsyncWanted' is a protected member of 'NativeLegacyDisplay'
+158:   724 |     if(!display || !display->vsyncWanted())return 0;
+159:       |                              ^
+160: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/native-legacy-display/NativeLegacyDisplay.cpp:218:10: note: declared protected here
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871356: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871357: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871358: Undefined symbols for architecture arm64:
+871359:   "_native_legacy_display_late_probe", referenced from:
+871360:       _bsd_init in bsd_init.o
+871361:       _bsd_autoconf in bsd_init.o
+871383:   "_nio_volatile_open_result", referenced from:
+871384:       _is_io_service_open_extended in IOUserClient.cpo
+871385: ld: symbol(s) not found for architecture arm64
+871386: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871387: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871388: make[2]: *** [build_all] Error 2
+871389: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+```
