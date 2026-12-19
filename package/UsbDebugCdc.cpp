@@ -195,6 +195,7 @@ extern char native_touch_rows[4][120] __attribute__((weak_import));
 extern volatile unsigned native_gpu_step __attribute__((weak_import));
 extern char native_gpu_rows[33][256] __attribute__((weak_import));
 extern int nio_gpu_request(unsigned mode);
+extern void nio_panel_probe_start(void) __attribute__((weak_import));
 extern volatile unsigned native_mdss_step __attribute__((weak_import));
 extern char native_mdss_rows[31][120] __attribute__((weak_import));
 extern char native_flip_rows[16][120] __attribute__((weak_import));
@@ -1657,9 +1658,9 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if (strEq(raw, "ping")) {
         s.reply.writeStr("[usb] PONG TB-J716F\r\n");
     } else if (strEq(raw, "features")) {
-        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag ioclient.state vsync addon.status addon.inspect gpu.clients ping status info smp metal metal.abi uptime bootargs display usb touch gpu.status gpu.start data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag ioclient.state vsync addon.status addon.inspect gpu.clients panel.probe ping status info smp metal metal.abi uptime bootargs display usb touch gpu.status gpu.start data.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "help")) {
-        s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status panel.probe replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "info") || strEq(raw, "uptime") || strEq(raw, "status")) {
         const uint32_t cpus = &armcpu_smp_running ? armcpu_smp_running : 0u;
         const uint64_t ms = nowMs();
@@ -1877,7 +1878,9 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                 s.reply.writeStr(buf);
             }
         }
-    } else if (strEq(raw, "mdss") || strEq(raw, "mdss.status")) {
+    } else if (strEq(raw, "mdss") || strEq(raw, "mdss.status") || strEq(raw, "panel.probe")) {
+        // Start the read-only SM8250 panel timing probe on first request (UMI/alioth phase 1).
+        if ((&nio_panel_probe_start) && strEq(raw, "panel.probe")) nio_panel_probe_start();
         snprintf(buf, sizeof(buf), "[usb] MDSS: step=%u\r\n", &native_mdss_step ? native_mdss_step : 0u);
         s.reply.writeStr(buf);
         if (&native_mdss_rows) {

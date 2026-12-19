@@ -2339,16 +2339,8 @@ extern "C" void native_gpu_probe(void) {
     snprintf(native_gpu_rows[kRowCpErr], sizeof native_gpu_rows[0], "GPUPARSE arg=%u parsed=%d gMode=%u", mode,
              parsed ? 1 : 0, gMode);
     changed();
-    // Read-only panel timing probe (UMI/alioth SM8250 display stack, phase 1). Independent of the
-    // GPU bring-up mode: a boot that only wants panel numbers sets nio-gpu-panel=1. Reads MDP/dispcc
-    // registers through the same IODeviceMemory mapping the GPU probe already uses; never writes.
-    {
-        unsigned panel = 0;
-        if (PE_parse_boot_argn("nio-gpu-panel", &panel, sizeof panel) && panel && native_mdss_step == 0) {
-            thread_t pt = nullptr;
-            if (kernel_thread_start(panelProbeThread, nullptr, &pt) == KERN_SUCCESS) thread_deallocate(pt);
-        }
-    }
+    // The read-only panel timing probe is triggered from request_source() (the compiled-in
+    // native_gpu_probe / nio_panel_probe_start), not here: adapt_probe() replaces this function.
     if (gMode || !parsed || !mode) return;
     gMode = mode > 12 ? 12 : mode;
     // The row that says which mode the probe runs in is written after gpb_run(), and on
