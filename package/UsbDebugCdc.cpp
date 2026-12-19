@@ -216,6 +216,10 @@ extern "C" volatile uint32_t nio_exit_wr __attribute__((weak_import));
 // nio display/vsync diagnostics mirrored from LegacyDisplayProbe.
 extern "C" volatile uint64_t nio_vsync_events[6] __attribute__((weak_import));
 extern "C" volatile unsigned nio_vsync_hz __attribute__((weak_import));
+// J716F vsync watchdog: the GOP scanout has no vblank, so a tick that stopped
+// while the render server waits never restarts by itself. Ask every pass.
+extern "C" int native_legacy_vsync_kick(void) __attribute__((weak_import));
+extern "C" unsigned native_legacy_vsync_state(uint64_t *,uint64_t *,unsigned *) __attribute__((weak_import));
 extern "C" volatile uint32_t nio_swap_count __attribute__((weak_import));
 extern "C" volatile uint64_t nio_swap_first_submitted __attribute__((weak_import));
 extern "C" volatile uint64_t nio_swap_last_submitted __attribute__((weak_import));
@@ -1825,6 +1829,13 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         snprintf(buf, sizeof(buf), "[usb] METAL: IOAccelerator services=%u\r\n", mn);
         s.reply.writeStr(buf);
     } else if (strEq(raw, "vsync")) {
+        if (&native_legacy_vsync_state) {
+            uint64_t last=0,interval=0;unsigned rearms=0;
+            const unsigned waiting=native_legacy_vsync_state(&last,&interval,&rearms);
+            snprintf(buf,sizeof(buf),"[usb] VSYNCKICK: wait=%u last=%llu interval=%llu rearms=%u\r\n",
+                     waiting,(unsigned long long)last,(unsigned long long)interval,rearms);
+            s.reply.writeStr(buf);
+        }
         snprintf(buf, sizeof(buf),
                  "[usb] VSYNC: hz=%u armed=%llu sent=%llu idle=%llu late=%llu start=%llu props=%llu\r\n",
                  &nio_vsync_hz ? nio_vsync_hz : 0u,
@@ -2356,12 +2367,20 @@ static void usbDebugThread(void *arg, int waitResult) {
 
     uint64_t bootTick = nowMs();
     uint64_t hudTick  = 0;
+    uint64_t vsyncKickTick = 0;
     unsigned replugs  = 0;
 
     for (;;) {
         pollUsbEvents(*s);
 
         const uint64_t now = nowMs();
+        // J716F Phase4b watchdog: re-arm the display's refresh tick if it
+        // stopped while a client waits (no swap -> no family kick). Cheap while
+        // ticks arrive; the GOP side checks last-tick/interval before acting.
+        if (now >= vsyncKickTick) {
+            vsyncKickTick = now + 100ULL;
+            if (&native_legacy_vsync_kick) (void)native_legacy_vsync_kick();
+        }
         if (now >= hudTick) {
             hudTick = now + 250ULL;
             const uint32_t dsts = s->hw.rd(DWC3_DSTS);

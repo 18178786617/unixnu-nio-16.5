@@ -377,8 +377,25 @@ def main():
                   'mapping->getPhysicalAddress()==(video.v_baseAddr&~3ULL)',
                   'supportedFrameInfo(uint32_t,uint32_t *count,char *key) override'):
         if token not in adapted:raise AssertionError('Real display lifecycle missing: '+token)
+    # J716F vsync watchdog must be present and bounded: the public accessor,
+    # the last-tick/interval state, the re-arm action and the exported kick.
+    for token in ('bool vsyncWaiting() const {return vsyncWanted();}',
+                  'static volatile uint64_t gVsyncLastTick=0,gVsyncTickInterval=0;',
+                  'static volatile unsigned gVsyncTickRearms=0;',
+                  'gVsyncTickInterval=vsyncInterval;gVsyncLastTick=mach_absolute_time();gVsyncDisplay=this;',
+                  'gVsyncLastTick=now;',
+                  'extern "C" unsigned native_legacy_vsync_state(uint64_t *last,uint64_t *interval,unsigned *rearms) {',
+                  'static IOReturn nioVsyncRestartAction(OSObject *owner,void *,void *,void *,void *) {',
+                  'extern "C" int native_legacy_vsync_kick(void) {',
+                  'gVsyncTickRearms=gVsyncTickRearms+1;'):
+        if token not in adapted:raise AssertionError('J716F vsync watchdog missing: '+token[:48])
+    # Ticks that arrive must not be re-armed: the watchdog returns before the
+    # work-loop action when the last tick is within eight intervals.
+    if 'now-gVsyncLastTick<=8*interval)return 0;' not in adapted:
+        raise AssertionError('vsync kick would re-arm a live tick')
     for old in ('    // Direct scanout state, used on the work loop only.', '    bool vsyncWanted() const {',
-                '        startVsync();startDirect();return true;'):
+                '        startVsync();startDirect();return true;',
+                '        native_legacy_vsync_notify(this,now,mach_continuous_time(),vsyncInterval);'):
         try:b.adapt(sources['NativeLegacyDisplay.cpp'].replace(old,'changed anchor removed',1))
         except ValueError:refused.append('changed source anchor '+old[:30])
         else:raise AssertionError('Wrong adaptation source accepted')
