@@ -273,9 +273,19 @@ class IOUserClient:public IOService {public:bool initWithTask(task_t,void*,UInt3
 };
 static bool peerPoisoned;
 struct NativeAdrenoStatus {uint64_t faults_=0;void noteFault(){++faults_;}uint64_t faults()const{return faults_;}};
-struct NativeAdrenoVm{};struct NativeAdrenoRing{bool poisoned(){return peerPoisoned;}};struct NativeAdrenoTimer{};
+constexpr IOReturn kIOReturnTimeout=-30;
+static unsigned fenceWord=1,pauses=0,waitDispatch=0;
+static uint64_t simulatedUs=1;
+static int idleAction=0;
+static IOUserClient *sleepClient=nullptr;
+struct NativeAdrenoVm{};
+struct NativeAdrenoRing{
+ bool poisoned(){return peerPoisoned;}
+ uint32_t lastSubmitted(){return 3;}
+ IOReturn fenceValue(uint32_t *v){if(locked!=2)__builtin_trap();*v=fenceWord;return 0;}
+};struct NativeAdrenoTimer{};
 struct NativeAdrenoAbiDeviceInfo{uint64_t va_start=0x20000000,va_size=0x60000000;};
-struct NativeAdrenoRingClock {void*cookie;uint64_t(*now_us)(void*);};
+struct NativeAdrenoRingClock {void*cookie;uint64_t(*now_us)(void*);int(*idle)(void*)=nullptr;};
 static constexpr uint64_t NativeAdrenoQueueRange=UINT64_C(1)<<32,GpuClientVaStart=UINT64_C(1)<<32;
 struct NativeAdrenoProcessVm {NativeAdrenoVm space;NativeAdrenoVm*vm(){return &space;}};
 struct NativeAdrenoGpuContext {
@@ -291,7 +301,18 @@ struct NativeAdrenoSubmit {
  IOReturn setTableSwitching(unsigned mode,IOReturn(*)(void*,uint64_t),void*cookie){return mode==1 && cookie==&context?0:-1;}
  IOReturn forgetVm(NativeAdrenoVm*,const NativeAdrenoRingClock*,unsigned){++forgotten;return scenario==12?-23:0;}
 };
-static uint64_t now(void*){return 1;}
+static uint64_t now(void*){return simulatedUs;}
+static int pauseFence(void*) {
+ if(locked || ++pauses>8)__builtin_trap();
+ simulatedUs+=100;
+ if(idleAction==1){
+  IOExternalMethodArguments query{};query.selector=1;
+  if(sleepClient->externalMethod(1,&query,nullptr,nullptr,nullptr) || locked)__builtin_trap();
+  if(pauses==2)fenceWord=2;
+ }
+ if(idleAction==2 && sleepClient->clientClose())__builtin_trap();
+ return idleAction==3;
+}
 static constexpr unsigned NativeAdrenoAbiVersion=1,NativeAdrenoMethodBoImport=16,
  NativeAdrenoMethodQuery=1,NativeAdrenoMethodWaitFence=6,NativeAdrenoMethodSetMetadata=9,
  NativeAdrenoMethodGetStatus=8,NativeAdrenoMethodBoCpuUnmap=14,NativeAdrenoParamsHostImport=1;
@@ -312,7 +333,15 @@ class NativeAdrenoUserClient {public:NativeAdrenoMemory backing;
  IOReturn attachTimer(const NativeAdrenoTimer*){return scenario==2?-12:0;}IOReturn attachDeviceInfo(const NativeAdrenoAbiDeviceInfo*){return scenario==3?-13:0;}
  IOReturn close(){++closed;return 0;}
  IOReturn releaseAll(const NativeAdrenoRingClock*,unsigned){++closed;return scenario==5?-14:0;}
- IOReturn dispatch(unsigned selector,const void*,size_t,void *out,size_t n,const NativeAdrenoRingClock*){++dispatches;
+ IOReturn dispatch(unsigned selector,const void *input,size_t,void *out,size_t n,const NativeAdrenoRingClock*){++dispatches;
+  if(selector==NativeAdrenoMethodWaitFence){
+   const auto *w=static_cast<const NativeAdrenoAbiWaitFence*>(input);
+   if(locked!=2 || w->timeout_ns || n || out)__builtin_trap();
+   ++waitDispatch;
+   if(peerPoisoned)return kIOReturnNotReady;
+   if(!w->fence || w->fence>3)return kIOReturnBadArgument;
+   return w->fence<=fenceWord?kIOReturnSuccess:kIOReturnTimeout;
+  }
   if(selector==NativeAdrenoMethodQuery && out && n==sizeof(NativeAdrenoAbiParams))((NativeAdrenoAbiParams*)out)->flags=NativeAdrenoParamsHostImport|2;
   return selector==NativeAdrenoMethodSetMetadata?kIOReturnBadArgument:0;}
  IOReturn importBo(const NativeAdrenoAbiBoImport*,void*task,NativeAdrenoAbiBoAllocReply*reply){++imports;imported_task=task;reply->handle=42;return scenario==7?-15:0;}
@@ -387,8 +416,22 @@ static int controls(unsigned value){scenario=value;
   NativeAdrenoAbiWaitFence wait{1,2000000001ULL};a={};a.selector=NativeAdrenoMethodWaitFence;
   a.structureInput=&wait;a.structureInputSize=sizeof(wait);
   if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnBadArgument || dispatches!=before)return 31;
+  clock.idle=pauseFence;sleepClient=c;
   wait.timeout_ns=2000000000ULL;
-  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr))return 32;
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr) || pauses || waitDispatch!=1)return 32;
+  wait={2,0};
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnTimeout || pauses || nio_fence_stats[0]!=1)return 82;
+  wait={2,1000000};idleAction=1;
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr) || pauses!=2 || locked || waitDispatch!=3 || wait.timeout_ns!=1000000)return 83;
+  wait={3,200000};idleAction=0;
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnTimeout || pauses!=4 || nio_fence_stats[3]!=1)return 84;
+  wait={3,1000000};idleAction=3;
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnTimeout || pauses!=5 || locked)return 85;
+  wait={4,1000000};
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnBadArgument || pauses!=5 || waitDispatch!=6)return 86;
+  wait={UINT64_C(0x100000001),1000};
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnBadArgument || waitDispatch!=6)return 87;
+  if(nio_fence_stats[2]!=5 || nio_fence_stats[4]!=500 || nio_fence_stats[5]!=200 || nio_fence_stats[6]!=1)return 88;
   NativeAdrenoAbiMetadata report{};report.bytes=3;report.text[0]='r';report.text[1]='a';report.text[2]='w';
   a={};a.selector=NativeAdrenoMethodSetMetadata;a.structureInput=&report;a.structureInputSize=sizeof(report);
   if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnBadArgument)return 33;
@@ -415,7 +458,11 @@ static int controls(unsigned value){scenario=value;
   if(imports!=1 || imported_task!=actual_task)return 43;
   if(value==7) {if(importStatus!=-15 || imported.handle!=99)return 44;}
   else if(importStatus || imported.handle!=42)return 45;
-  if(c->clientClose() || nio_accel_uc_closed!=3 || vmDestroyed!=3)return 37;
+  // Close this connection from the pause callback. No stale dispatch after wake.
+  idleAction=2;sleepClient=c;wait={3,1000000};a={};a.selector=NativeAdrenoMethodWaitFence;
+  a.structureInput=&wait;a.structureInputSize=sizeof(wait);
+  if(c->externalMethod(a.selector,&a,nullptr,nullptr,nullptr)!=kIOReturnNotReady ||
+     waitDispatch!=6 || pauses!=6 || locked || nio_accel_uc_closed!=3 || vmDestroyed!=3)return 37;
   c->release();
  }
  if(value>=8 && value!=9) {

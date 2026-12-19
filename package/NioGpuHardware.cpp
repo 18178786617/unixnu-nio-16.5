@@ -20,6 +20,9 @@ extern unsigned nio_accel_uc_calls[17], nio_accel_uc_errors[17];
 extern char nio_accel_uc_report[65], nio_accel_uc_opener[17];
 void proc_selfname(char *, int);
 volatile uint64_t nio_gpu_observed_faults;
+// Per-call counters, updated under hw.lock. USB samples individual words.
+// Polls, timed calls, unlocked pauses, timed expirations, timed us, max us, errors.
+volatile uint64_t nio_fence_stats[7];
 // The display hand-off pair, owned by the GopFramebuffer archive when a display
 // component is selected (LinkStubs.c compiles its own pair out in that case).
 // A hand-off-only connection reaches it through this accelerator's user client,
@@ -223,7 +226,45 @@ public:
            a->structureInputSize==sizeof(NativeAdrenoAbiWaitFence)) {
             NativeAdrenoAbiWaitFence wait{};
             memcpy(&wait,a->structureInput,sizeof(wait));
-            if(wait.timeout_ns>2000000000ULL)return note(selector,kIOReturnBadArgument);
+            if(wait.timeout_ns>2000000000ULL || !wait.fence || wait.fence>UINT32_MAX || a->structureOutputSize)
+                return note(selector,kIOReturnBadArgument);
+            // Like upstream NativeAdrenoPublish, leave the CP time to make
+            // progress outside both locks. Only the core may retire a job.
+            // The in-flight IOKit method holds this client; close can set live
+            // false while we sleep. Never carry a job or VM across that gap.
+            const NativeAdrenoRingClock *clock=hw.clock;
+            const uint64_t start=clock->now_us(clock->cookie),budget=wait.timeout_ns/1000;
+            uint64_t pauses=0;
+            IOLockLock(hw.lock);
+            if(clock->idle) {
+                wait.timeout_ns=0;
+                while(live && budget && !hw.ring->poisoned() && !hw.submit->poisoned() &&
+                      wait.fence<=hw.ring->lastSubmitted()) {
+                    uint32_t completed=0;
+                    if(hw.ring->fenceValue(&completed) || completed>=wait.fence ||
+                       clock->now_us(clock->cookie)-start>=budget)break;
+                    IOLockUnlock(hw.lock);
+                    IOLockUnlock(gate);
+                    const int interrupted=clock->idle(clock->cookie);
+                    ++pauses;
+                    IOLockLock(gate);
+                    IOLockLock(hw.lock);
+                    if(interrupted)break;
+                }
+            }
+            const IOReturn result=live?core->dispatch(selector,&wait,sizeof(wait),nullptr,0,clock):kIOReturnNotReady;
+            const uint64_t elapsed=clock->now_us(clock->cookie)-start;
+            const unsigned kind=budget?1u:0u;
+            nio_fence_stats[kind]=nio_fence_stats[kind]+1;
+            nio_fence_stats[2]=nio_fence_stats[2]+pauses;
+            if(budget) {
+                if(result==kIOReturnTimeout)nio_fence_stats[3]=nio_fence_stats[3]+1;
+                nio_fence_stats[4]=nio_fence_stats[4]+elapsed;
+                if(elapsed>nio_fence_stats[5])nio_fence_stats[5]=elapsed;
+            }
+            if(result && result!=kIOReturnTimeout)nio_fence_stats[6]=nio_fence_stats[6]+1;
+            IOLockUnlock(hw.lock);
+            return note(selector,result);
         }
         if(selector==NativeAdrenoMethodBoCpuUnmap && a->structureInput &&
            a->structureInputSize==sizeof(NativeAdrenoAbiBoCpuUnmap) && !a->structureOutputSize) {

@@ -51,6 +51,7 @@ extern unsigned int nio_accel_open_attempts __attribute__((weak_import));
 extern unsigned int nio_accel_uc_accepted __attribute__((weak_import));
 extern unsigned int nio_accel_uc_closed __attribute__((weak_import));
 extern unsigned int nio_accel_uc_methods __attribute__((weak_import));
+extern volatile uint64_t nio_fence_stats[7] __attribute__((weak_import));
 extern unsigned int nio_accel_uc_last_selector, nio_accel_uc_last_status, nio_accel_uc_first_error __attribute__((weak_import));
 extern unsigned int nio_accel_uc_calls[17], nio_accel_uc_errors[17] __attribute__((weak_import));
 extern char nio_accel_uc_report[65], nio_accel_uc_opener[17] __attribute__((weak_import));
@@ -1783,6 +1784,14 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                          selector, nio_accel_uc_calls[selector], nio_accel_uc_errors[selector]);
                 s.reply.writeStr(buf);
             }
+        }
+        if (&nio_fence_stats) {
+            snprintf(buf,sizeof(buf),"[usb] GPUWAIT: poll=%llu timed=%llu pauses=%llu expired=%llu total_us=%llu max_us=%llu errors=%llu\r\n",
+                     (unsigned long long)nio_fence_stats[0],(unsigned long long)nio_fence_stats[1],
+                     (unsigned long long)nio_fence_stats[2],(unsigned long long)nio_fence_stats[3],
+                     (unsigned long long)nio_fence_stats[4],(unsigned long long)nio_fence_stats[5],
+                     (unsigned long long)nio_fence_stats[6]);
+            s.reply.writeStr(buf);
         }
         snprintf(buf, sizeof(buf), "[usb] METALDISCOVERY: plugin_reads=%u source=actual-copyProperty\r\n",
                  &nio_accel_plugin_reads ? nio_accel_plugin_reads : 0u);
