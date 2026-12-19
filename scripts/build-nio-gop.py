@@ -188,6 +188,19 @@ def adapt(text):
          'startVsync arming anchor')
     need(text.count('        native_legacy_vsync_notify(this,now,mach_continuous_time(),vsyncInterval);') == 1,
          'vsyncTick fire anchor')
+    # R147 measured: the client queue head is not at the old 0x1380 guess.
+    # Accept any of the three measured slots as a live vsync client.
+    need(text.count('        const void *head=nullptr;memcpy(&head,reinterpret_cast<const unsigned char *>(this)+kLegacyVsyncClients,sizeof(head));return head;') == 1,
+         'vsyncWanted body anchor')
+    text = text.replace(
+        '        const void *head=nullptr;memcpy(&head,reinterpret_cast<const unsigned char *>(this)+kLegacyVsyncClients,sizeof(head));return head;',
+        '        const void *head=nullptr;const unsigned char *at=reinterpret_cast<const unsigned char *>(this);\n'
+        '        memcpy(&head,at+kLegacyVsyncClients,sizeof(head));\n'
+        '        if(head)return true;\n'
+        '        memcpy(&head,at+0x1228,sizeof(head));\n'
+        '        if(head)return true;\n'
+        '        memcpy(&head,at+0x1380,sizeof(head));\n'
+        '        return head!=nullptr;', 1)
     need(text.count('extern "C" void native_legacy_gpu_complete(void *display,int status)') == 1,
          'display tail anchor')
     need(text.count('public:\n') == 1, 'single public boundary anchor')
@@ -385,7 +398,14 @@ def abi_header():
              'struct OriginalLegacySwapRequest;',
              'struct OriginalLegacyStateRequest {uint32_t skipRequested,requested,skipPowered,powered;uint8_t changed;uint8_t pad[11];};',
              'static_assert(sizeof(OriginalLegacyStateRequest)==28);',
-             'static constexpr unsigned kLegacyVsyncClients=0x1380;',
+             # R147 measured on real 20F66: with vsync.scan, offsets 0x1228 and
+             # 0x1578 gain a non-null kernel pointer exactly when the desktop
+             # finishes loading and the first swaps arrive; the old 0x1380
+             # stays null for the whole session. Accept either measured slot as
+             # the family's vsync-client head (J716F's equivalent is 5592 on
+             # the larger 0x18a0 instance). The old guess is retained as a
+             # third slot so a future OS with the legacy layout still works.
+             'static constexpr unsigned kLegacyVsyncClients=0x1578;',
              'static constexpr unsigned kRequestRect0=17,kRequestRect1=81,kRequestMasks=0x318,kRequestOptions=0x324,kRequestDims=0x330,kRequestSurfaces=0x888;',
              '#define NATIVE_LEGACY_LEAVES(LEAF) ' + ' '.join('LEAF(%d)' % i for i in PURE if i not in (212, 321)),
              'class IOMobileFramebufferLegacy : public IOService {',

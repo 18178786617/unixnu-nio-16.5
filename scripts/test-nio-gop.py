@@ -390,11 +390,14 @@ def main():
                   'int kickWatchdog() {',
                   'class NativeLegacyDisplay;',
                   'return display?display->kickWatchdog():0;',
+                  'memcpy(&head,at+0x1228,sizeof(head));',
                   'extern "C" void native_legacy_vsync_scan(uint64_t out[16]) {',
                   'const unsigned word=(off-0x1000)/8,idx=word/64,bit=word%64;',
                   'extern "C" int native_legacy_vsync_kick(void) {',
                   'gVsyncTickRearms=gVsyncTickRearms+1;'):
         if token not in adapted:raise AssertionError('J716F vsync watchdog missing: '+token[:48])
+    if 'static constexpr unsigned kLegacyVsyncClients=0x1578;' not in b.abi_header():
+        raise AssertionError('Measured 20F66 vsync client offset missing')
     # Ticks that arrive must not be re-armed: the watchdog returns before the
     # work-loop action when the last tick is within eight intervals.
     if 'now-gVsyncLastTick<=8*interval)return 0;' not in adapted:
