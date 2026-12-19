@@ -19,6 +19,8 @@
 extern "C" kmod_info_t g_kernel_kmod_info;
 extern "C" void nio_hid20_static_init(void) __asm__("__GLOBAL__sub_I_NioHidInput20F66.cpp");
 extern "C" {extern volatile uint32_t nio_hid_stage;extern volatile int nio_hid_family_status,nio_hid_event_status;}
+extern "C" volatile uint32_t armcpu_smp_running __attribute__((weak_import));
+extern "C" void sheng_cpufreq_probe(void) __attribute__((weak_import));
 namespace {
 static const uint8_t homeDescriptor[]={
  0x05,0x01,0x09,0x06,0xa1,0x01,0x85,0x01,
@@ -63,6 +65,19 @@ struct Gesture {
   volatile uint32_t downRc,upRc,moveRc;
 };
 static Gesture gesture;
+// J716F alignment: the EPSS/L3 CPU frequency vote must be re-issued once all
+// seven cores are running, not only at early boot. The first vote is issued
+// from the GPU-start path before the render threads; on SM8250 the SMP bring-up
+// finishes later and resets the perf registers, so the early vote is lost.
+// Re-probe once when armcpu_smp_running reaches 7, exactly as J716F's ramoops
+// writer does. Idempotent: at most one re-vote per RAM boot.
+static volatile uint32_t cpufreqRevoted;
+static inline void cpufreqMaybeRevote(void) {
+  if(cpufreqRevoted)return;
+  if(!(&armcpu_smp_running) || !(&sheng_cpufreq_probe))return;
+  if(__atomic_load_n(&armcpu_smp_running,__ATOMIC_ACQUIRE)<7)return;
+  if(!__atomic_exchange_n(&cpufreqRevoted,1u,__ATOMIC_ACQ_REL))sheng_cpufreq_probe();
+}
 // Mirrors whether any real finger is currently down, so the global start
 // function can refuse to inject over a live physical touch.
 static volatile uint32_t gesturePhysDown;
@@ -199,6 +214,7 @@ class NioHidInput20F66 : public IOHIDDevice {
   IOReturn rc=b?handleReport(b,0,0):kIOReturnNoMemory;OSSafeReleaseNULL(b);return rc;
  }
  void physicalTick(){
+  cpufreqMaybeRevote();
   IOService*d=registeredDriver(this,4);physicalDriver=d?d->getRegistryEntryID():0;physicalDriverState=d?d->getState():0;
   physicalQualified=0;
   if(!d)return;

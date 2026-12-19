@@ -119,6 +119,7 @@ extern void nio_nvt_matrix_report(char *, size_t, bool) __attribute__((weak_impo
 extern void nio_physical_hid_report(char *, size_t, bool) __attribute__((weak_import));
 extern int nio_touch_gesture_start(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned) __attribute__((weak_import));
 extern void nio_touch_gesture_report(char *, size_t) __attribute__((weak_import));
+extern void sheng_cpufreq_probe(void) __attribute__((weak_import));
 extern void nio_touch_test_report(char *, size_t, bool) __attribute__((weak_import));
 extern void nio_touch_tree_report(char *, size_t) __attribute__((weak_import));
 extern void nio_touch_edge_report(char *, size_t) __attribute__((weak_import));
@@ -2024,6 +2025,15 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         const int rc=valid?nio_gpu_request(mode):kIOReturnBadArgument;
         snprintf(buf,sizeof(buf),"[usb] GPUSTART: mode=%u request_rc=%x provider=real-A650-hardware-only runtime_completion=separate-gpu.status\r\n",mode,rc);
         s.reply.writeStr(buf);
+    } else if (strEq(raw, "gpu.cpufreq")) {
+        // Re-issue the J716F EPSS/L3 top-frequency vote and refresh the live
+        // CPUFREQ row. The early-boot vote can be reset by the later SMP
+        // bring-up; re-probing here reports the real post-SMP state.
+        int rc=0;
+        if(&sheng_cpufreq_probe)sheng_cpufreq_probe();else rc=-1;
+        snprintf(buf,sizeof(buf),"[usb] CPUFREQREPROBE rc=%d provider=%s\r\n",rc,&sheng_cpufreq_probe?"real":"stub");
+        s.reply.writeStr(buf);
+        if(&native_gpu_rows){const char*row=native_gpu_rows[33];if(row&&row[0]){snprintf(buf,sizeof(buf),"[usb] %s\r\n",row);s.reply.writeStr(buf);}}
     } else if (strEq(raw, "gpu") || strEq(raw, "gpu.status") || strEq(raw, "gpu.observe")) {
         snprintf(buf, sizeof(buf), "[usb] GPU: step=%u\r\n", &native_gpu_step ? native_gpu_step : 0u);
         s.reply.writeStr(buf);
