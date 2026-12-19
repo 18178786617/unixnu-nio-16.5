@@ -1958,7 +1958,7 @@ def main():
         ('R88 oversized real8796 boot command', lambda c, s: c['payload']['kernel_args'].append('x' * 608)),
         ('R88 lost display power control', lambda c, s: c['payload']['kernel_args'].remove('offline-legacy-pm=1')),
         ('R88 lost swap transfer control', lambda c, s: c['payload']['kernel_args'].remove('offline-legacy-transfer=1')),
-        ('R88 lost vsync control', lambda c, s: c['payload']['kernel_args'].remove('sheng-vsync=60')),
+        ('R88 lost vsync control', lambda c, s: c['payload']['kernel_args'].remove('sheng-vsync=90')),
         ('R88 duplicate display power control', lambda c, s: c['payload']['kernel_args'].append('offline-legacy-pm=0')),
         ('CPU display archive disabled', lambda c, s: s.update(XNU_NATIVE_LEGACY_DISPLAY=False)),
         ('required A650 hardware backend disabled', lambda c, s: s.update(XNU_NATIVE_ADRENO=False)),

@@ -297,7 +297,7 @@ try:
             ('R88 truncated tail', command[:608] + 'x' * 608),
             ('missing power', command.replace('offline-legacy-pm=1', '')),
             ('missing transfer', command.replace('offline-legacy-transfer=1', '')),
-            ('missing vsync', command.replace('sheng-vsync=60', '')),
+            ('missing vsync', command.replace('sheng-vsync=90', '')),
             ('conflicting power', command + ' offline-legacy-pm=0'),
             ('embedded NUL', command + '\0'),
             ('control-byte injection', command + '\n')):
