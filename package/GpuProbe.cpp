@@ -2246,6 +2246,16 @@ void panelProbeThread(void *, wait_result_t) {
 }
 }  // namespace
 
+// Entry point for the read-only panel timing probe. The USB CDC 'panel.probe' command weak-imports
+// this and calls it on request, independent of GPU bring-up. Starts at most once per RAM boot.
+// Defined here (before native_gpu_probe, which adapt_probe replaces) so adapt_probe keeps it.
+extern "C" void nio_panel_probe_start(void) {
+    if (native_mdss_step == 0) {
+        thread_t pt = nullptr;
+        if (kernel_thread_start(panelProbeThread, nullptr, &pt) == KERN_SUCCESS) thread_deallocate(pt);
+    }
+}
+
 // The board hook the driver asks for by name (NativeAdrenoVm.h:30): "reads one aligned word of
 // physical memory through a fresh uncached mapping; 0 on success". NativeAdrenoVm::peekWords uses
 // it for a mapping with no kernel CPU view (an imported BO), and dramWord returns false at once

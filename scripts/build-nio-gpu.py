@@ -19,7 +19,7 @@ import subprocess
 GPU_REV = '70771a71795d7e1a78afdb82badd7943adb0a3a0'
 BOARD_REV = '76508c6db3d374c0c8ca4c50ee2e949464204a04'
 BOARD_HASHES = {
-    'GpuProbe.cpp': '491f5833ffaa101fe57a92baf8e286c78ce11051c07c1da986c8294ad285f20f',
+    'GpuProbe.cpp': '7646de8a418699ed7b135b4e3457a941651bc364e81257541f4f7ecfe93b8e66',
     'GpuPowerBoard.h': '5f93516e58e51d12818abec8b2245f82aafd035aa230bb18921374f06fe6dba4',
     'pipa/A650Gmu.c': 'be556a4c22f680d76efbf50fc9e1ad7e8da30f5601c64091a9a2408cd3a749b6',
     'pipa/A650Gmu.h': '1b4ed3fdffc5e9442f3915ef15a24e825aae8ce18dba61f1872e3248135f7423',
@@ -91,19 +91,10 @@ extern "C" int nio_gpu_request(unsigned mode) {
     else {gMode=0;}
     return rc;
 }
-extern "C" void nio_panel_probe_start(void) {
-    // Read-only SM8250 panel timing probe (UMI/alioth phase 1). Independent of GPU bring-up:
-    // the CDC 'panel.probe' command calls this. Starts at most once per RAM boot.
-    if (native_mdss_step == 0) {
-        thread_t pt = nullptr;
-        if (kernel_thread_start(panelProbeThread, nullptr, &pt) == KERN_SUCCESS) thread_deallocate(pt);
-    }
-}
 extern "C" void native_gpu_probe(void) {
     // Linked by the board archive, but never starts from boot without a request.
-    // The panel probe is also requestable here for boots that set nio-gpu-panel=1.
-    unsigned panel = 0;
-    if (PE_parse_boot_argn("nio-gpu-panel", &panel, sizeof panel) && panel) nio_panel_probe_start();
+    // The read-only panel timing probe is started independently by the CDC 'panel.probe' command,
+    // which calls nio_panel_probe_start() defined in the board GpuProbe.cpp (outside this source).
 }
 '''
 
