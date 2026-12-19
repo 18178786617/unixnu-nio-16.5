@@ -60,6 +60,16 @@ def once(text, old, new):
 
 
 def adapt_probe(text):
+    # UniXNU feb5612 / asteroids T62: grant the Metal user client to every process
+    # ("*") so the render server, PosterBoard and the iOS16 poster extensions
+    # (GradientPoster/EmojiPoster/...) can open the accelerator. The old explicit
+    # name list names only iOS17 posters, so iOS16 UI stayed on the CPU path and
+    # wallpaper/widgets were blank. The kernel grant patch names "*" as a wildcard.
+    text = once(text,
+        '    accelerator->setProperty("NativeSandboxGrantProcess",\n'
+        '        "backboardd,iconservicesagent,Preferences,CollectionsPoster,AegirPoster,KaleidoscopePoster,"\n'
+        '        "PhotosPosterProvider,PosterBoard,WidgetRenderer_Default,mediaserverd,SpringBoard");',
+        '    accelerator->setProperty("NativeSandboxGrantProcess", "*");')
     # No synthetic memory benchmark or startup delay on the user's boot path.
     text = once(text, '    IOSleep(5000);\n    memBench();', '    // Explicit USB hardware request; no boot-path delay or memory benchmark.')
     begin = text.index('void memBench() {')
