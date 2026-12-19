@@ -282,7 +282,15 @@ class NioHidInput20F66 : public IOHIDDevice {
  }
  static void tick(OSObject*owner,IOTimerEventSource*source){
   auto*self=OSDynamicCast(NioHidInput20F66,owner);if(!self)return;
-  if(self->physical){self->physicalTick();source->setTimeoutMS(16);return;}
+  if(self->physical){
+    self->physicalTick();
+    // While a synthetic gesture is running, drive the report cadence fast
+    // enough to exercise the full 90 Hz panel. handleReport() costs ~16 ms,
+    // so a 4 ms timer yields ~20-30 ms per frame in practice; the physical
+    // path keeps its original 16 ms cadence when idle.
+    source->setTimeoutMS(__atomic_load_n(&gesture.active,__ATOMIC_ACQUIRE)?4:16);
+    return;
+  }
   ++homeTicks;
   IOService*d=registeredDriver(self,4);homeDriver=d?d->getRegistryEntryID():0;homeDriverState=d?d->getState():0;if(d)d->release();
   if(self->homeDown || (homeDriver && __atomic_exchange_n(&homePending,0u,__ATOMIC_ACQ_REL))){
