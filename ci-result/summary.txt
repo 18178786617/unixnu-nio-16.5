@@ -1,0 +1,23 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 50c96864c40bcf9ea66d29a065ae2a105680d1ce
+Run: 50511790628 / 154
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- ci/hid-preflight.log ---
+9:     if r.returncode:raise RuntimeError('Input test compile failed: '+str(cmd)+'\n'+r.stdout+r.stderr)
+10:                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+11: RuntimeError: Input test compile failed: ['xcrun', '--sdk', 'macosx', 'clang++', '-isysroot', '/Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.5.sdk', '-O1', '-std=c++17', '-ffreestanding', '-fno-builtin', '-fno-exceptions', '-fno-rtti', '-fno-threadsafe-statics', '-fno-stack-protector', '-fno-sanitize=all', '-Werror', '-dynamiclib', PosixPath('/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpvgsh1chy/actual-input.cpp'), '-o', PosixPath('/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpvgsh1chy/input.dylib')]
+12: Undefined symbols for architecture arm64:
+13:   "_armcpu_smp_running", referenced from:
+14:       NioHidInput20F66::physicalTick() in actual-input-11b49f.o
+15:   "_sheng_cpufreq_probe", referenced from:
+16:       NioHidInput20F66::physicalTick() in actual-input-11b49f.o
+17:       NioHidInput20F66::physicalTick() in actual-input-11b49f.o
+18: ld: symbol(s) not found for architecture arm64
+19: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+20:
+```
