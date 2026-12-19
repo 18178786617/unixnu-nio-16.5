@@ -2,7 +2,7 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
 index adfb3d1..b1a5949 100644
 --- a/iokit/Kernel/IOUserClient.cpp
 +++ b/iokit/Kernel/IOUserClient.cpp
-@@ -4221,6 +4221,41 @@ is_io_service_set_authorization_id(
+@@ -4221,6 +4221,36 @@ is_io_service_set_authorization_id(
  }
  
  /* Routine io_service_open_ndr */
@@ -19,11 +19,6 @@ index adfb3d1..b1a5949 100644
 +	char name[17] = {};
 +	if (!list) {
 +		return false;
-+	}
-+	/* "*": every process that opens the service (the GPU: every Metal client runs the driver's plugin, no name list).
-+	 * Ported from UniXNU feb5612 (asteroids bringup): the old code compared "*" as a literal process name. */
-+	if (list->isEqualTo("*")) {
-+		return true;
 +	}
 +	proc_selfname(name, sizeof(name));
 +	for (const char * at = list->getCStringNoCopy(); *at;) {
@@ -44,7 +39,7 @@ index adfb3d1..b1a5949 100644
  kern_return_t
  is_io_service_open_extended(
  	io_object_t _service,
-@@ -4249,7 +4284,7 @@ is_io_service_open_extended(
+@@ -4249,7 +4279,7 @@ is_io_service_open_extended(
  	}
  
  #if CONFIG_MACF
@@ -53,7 +48,7 @@ index adfb3d1..b1a5949 100644
  		return kIOReturnNotPermitted;
  	}
  #endif
-@@ -4408,7 +4443,9 @@ is_io_service_open_extended(
+@@ -4408,7 +4438,9 @@ is_io_service_open_extended(
  				res = kIOReturnNotPrivileged;
  			}
  #if CONFIG_MACF
@@ -64,7 +59,7 @@ index adfb3d1..b1a5949 100644
  				IOLog("IOUC %s failed MACF in process %s\n",
  				    client->getMetaClass()->getClassName(), creatorNameCStr);
  				res = kIOReturnNotPermitted;
-@@ -4416,6 +4453,7 @@ is_io_service_open_extended(
+@@ -4416,6 +4448,7 @@ is_io_service_open_extended(
  #endif
  
  			if ((kIOReturnSuccess == res)
