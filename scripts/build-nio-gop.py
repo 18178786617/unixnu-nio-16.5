@@ -136,14 +136,25 @@ def adapt(text):
     text = between(text, '        if(directOn && !half && !gpuBypass && latchRequest)',
                    '        stat(7);note(7,-1,request);', '')
     text = text.replace('            directToBoot();\n', '')
-    text = once(text, '        if(primary && hz>60 && hz<=240)native_legacy_set_refresh_properties(this);',
-                '        if(hz>60)native_legacy_backend_guard(287,this,__builtin_return_address(0));')
-    # Keep the actual original60Hz refresh query; no high-refresh policy is invented.
-    text = between(text, '    bool getRefreshAttributes(uint64_t *words,bool fixed) override {',
-                   '    // A swap the client submitted while the previous one was still on its way',
-                   '    bool getRefreshAttributes(uint64_t *words,bool fixed) override {\n'
-                   '        return IOMobileFramebufferLegacy::getRefreshAttributes(words,fixed);\n    }\n')
-    text = once(text, 'extern "C" bool native_legacy_set_refresh_properties(void *display);\n', '')
+    # J716F-proven fixed-rate publication. The original 20F66 source already
+    # carries the real setDisplayRefreshProperties + getRefreshAttributes logic;
+    # R87 over-deleted it while avoiding high refresh, which also removed the
+    # safe 60 Hz fixed path. J716F proves sheng-vsync=60 + sheng-vsync-fixed=1
+    # publishes IOMFBDisplayRefresh and pins the render server at 1/60 s. Without
+    # it the generic 24-60 Hz range lets a missed 1/60 s settle at 24 Hz, which
+    # is exactly the measured 24.6 fps / 41.7 ms swap cadence on NIO.
+    text = once(text, '        unsigned hz=native_legacy_refresh_hz();\n'
+                      '        if(primary && hz>60 && hz<=240)native_legacy_set_refresh_properties(this);',
+                      '        unsigned hz=native_legacy_refresh_hz();\n'
+                      '        unsigned locked=0;PE_parse_boot_argn("sheng-vsync-fixed",&locked,sizeof(locked));\n'
+                      '        if(primary && (hz>60 || (hz && locked==1)) && hz<=240)native_legacy_set_refresh_properties(this);')
+    text = once(text, '        if(hz<=60 || hz>240)return true;\n'
+                      '        unsigned locked=0;PE_parse_boot_argn("sheng-vsync-fixed",&locked,sizeof(locked));',
+                      '        unsigned locked=0;PE_parse_boot_argn("sheng-vsync-fixed",&locked,sizeof(locked));\n'
+                      '        if(!hz || hz>240 || (hz<=60 && locked!=1))return true;')
+    # R87 also replaced the whole getRefreshAttributes body with a bare base
+    # call and dropped the extern declaration. Keep the original measured
+    # 60 Hz body and declaration so the fixed path above stays linkable.
     # R90: original20F66 selector74 sets only x1=index,x2=count,x3=64byte key.
     # x4 is still the original user-client target, not a fourth output pointer.
     # The old *mask store overwrote that object's vptr before MIG released it.
@@ -386,6 +397,10 @@ def measure(data, np, *, linked=False):
          '38284373f329a4a19a22338ae5ceb2af35ea9ab95488715d955c7d276896c415',
          'selector74 original three-argument slot212 caller changed')
     need(read(0xfffffff005c1d838, 12) == bytes.fromhex('ff0302d1fd7b07a9fdc30191'), 'original vsync sender start')
+    # setDisplayRefreshProperties: measured entry + IOMFBDisplayRefresh xref.
+    # If the fixed donor ever changes, refuse instead of binding a wrong address.
+    need(read(0xfffffff005c25610, 8) == bytes.fromhex('ff0302d1fd7b07a9'), 'original setDisplayRefreshProperties prologue changed')
+    need(read(0xfffffff005c257b0, 4) == bytes.fromhex('419affd0'), 'original IOMFBDisplayRefresh xref changed')
     need(hashlib.sha256(read(0xfffffff00571c000,276644)).hexdigest() ==
          'f50ee9543f8a27cb87eebdcc868559b4c38cdc4f76a11df1036b36d13584054d',
          'complete original20F66 HID family code changed')
@@ -686,7 +701,15 @@ def main():
               '__ZN25IOMobileFramebufferLegacyC1EPK11OSMetaClass':CTOR+SHIFT,
               '__ZN25IOMobileFramebufferLegacyC2EPK11OSMetaClass':CTOR+SHIFT,
               '__ZN25IOMobileFramebufferLegacyD2Ev':DTOR+SHIFT,
-              '_native_legacy_vsync_notify':0xfffffff005c1d838+SHIFT}
+              '_native_legacy_vsync_notify':0xfffffff005c1d838+SHIFT,
+              # Measured on the exact 20F66 donor by ADRP+ADD xref of the
+              # IOMFBDisplayRefresh string (VA 0xfffffff004f6f492): the sole
+              # referencing function is setDisplayRefreshProperties, entry
+              # 0xfffffff005c25610 (sub sp,#0x80; stp x29,x30,[sp,#0x70]).
+              # It is adjacent to slot287 getRefreshAttributes (0x...c254b4),
+              # matching J716F's layout. Publishes IOMFBDisplayRefresh and
+              # returns true; no foreign high-refresh policy is introduced.
+              '_native_legacy_set_refresh_properties':0xfffffff005c25610+SHIFT}
     for i,name in enumerate(names):
         if i in (0,1)or i in PURE:continue
         if '25IOMobileFramebufferLegacy'in name:bindings[name]=slots[i]+SHIFT
