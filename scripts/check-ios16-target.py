@@ -59,7 +59,7 @@ def inspect_config(config, switches):
     # by CONFIG_XNU_EXTRA_LD_ARCHIVES. They add no storage/display/HID ABI.
     require(config['kernel']['archives'] == ['build-corecrypto-14.py', 'build-corecrypto-14.py --namespace',
             'component:ArmDTPlatform', 'component:ArmCpu', 'component:SoftwareAES', 'build-libpthread-kernel.py',
-            'build-nio-ufs.py', 'component:RamBlock', 'component:AppleKeyStoreState', 'build-link-stubs.py', 'build-nio-gpu.py', 'build-usb-debug.py'], 'Unexpected archive plan')
+            'build-nio-ufs.py', 'component:RamBlock', 'component:AppleKeyStoreState', 'build-link-stubs.py', 'build-nio-gpu.py', 'build-usb-debug.py', 'build-nio-wifi.py'], 'Unexpected archive plan')
     require(bool(os.environ.get('NIO_RAM_SOURCE')) and switches.get('XNU_NATIVE_RAM_BLOCK') is True,
             'RAM source/driver must be explicit')
     require('component:RamBlock' in config['kernel']['archives'], 'RAM archive must have an actual build step')
@@ -121,14 +121,17 @@ def inspect_config(config, switches):
     require(config['qualification'].get('ufs_bringup_stage') is True and
             config['qualification']['storage_abi_qualified'] is False,
             'UFS stage must not overclaim a runtime ABI verdict')
-    # A declared archive plan is not an enabled one: the two scripts must exist
-    # and the defconfig must actually force-load both archives into the link.
-    for script in ('build-nio-ufs.py', 'build-link-stubs.py', 'build-usb-debug.py'):
+    # A declared archive plan is not an enabled one: the scripts must exist
+    # and the defconfig must actually force-load the board-data archives into
+    # the link. The WiFi probe archive adds no storage/display/HID ABI: it is a
+    # CDC-triggered QCA6390 hardware probe (no bootarg, no network stack).
+    for script in ('build-nio-ufs.py', 'build-link-stubs.py', 'build-usb-debug.py', 'build-nio-wifi.py'):
         require((DEVICE / 'scripts' / script).is_file(), 'Bring-up archive script missing: ' + script)
     provenance = DEVICE / 'drivers/NioUfs/abi/PROVENANCE.json'
     require(provenance.is_file(), 'Pinned 20F66 storage header provenance missing')
     ld = switches.get('XNU_EXTRA_LD_ARCHIVES', '')
-    for archive in ('build/link-stubs/libLinkStubs.a', 'build/usbdebug/libUsbDebug.a'):
+    for archive in ('build/link-stubs/libLinkStubs.a', 'build/usbdebug/libUsbDebug.a',
+                    'build/nio-wifi/libNioWifi.a'):
         require(archive in ld, 'Archive not linked by CONFIG_XNU_EXTRA_LD_ARCHIVES: ' + archive)
     # With XNU_NATIVE_UFS=y the shared XNU build force-loads build/sheng-ufs/libShengUfs.a
     # itself. The board builder must publish the exact NioUfs archive there, and
