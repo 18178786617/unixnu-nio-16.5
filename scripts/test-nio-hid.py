@@ -103,7 +103,7 @@ struct IOHIDDevice:IOService{
  void stop(IOService*)override{++stops;}
 };
 struct IOTimerEventSource:OSObject{using Action=void(*)(OSObject*,IOTimerEventSource*);OSObject*owner;Action action;void setTimeoutMS(unsigned){}void cancelTimeout(){}static IOTimerEventSource*timerEventSource(OSObject*o,Action a){auto*p=new IOTimerEventSource;p->owner=o;p->action=a;return p;}};
-struct IOWorkLoop:OSObject{IOTimerEventSource*timer=nullptr;static IOWorkLoop*workLoop(){return new IOWorkLoop;}int addEventSource(IOTimerEventSource*t){timer=t;return 0;}void removeEventSource(IOTimerEventSource*){}void fire(){timer->action(timer->owner,timer);}};
+struct IOWorkLoop:OSObject{using Action=IOReturn(*)(OSObject*,void*,void*,void*,void*);IOTimerEventSource*timer=nullptr;static IOWorkLoop*workLoop(){return new IOWorkLoop;}int addEventSource(IOTimerEventSource*t){timer=t;return 0;}void removeEventSource(IOTimerEventSource*){}void fire(){timer->action(timer->owner,timer);}IOReturn runAction(Action a,OSObject*target,void*a0=nullptr,void*a1=nullptr,void*a2=nullptr,void*a3=nullptr){return a(target,a0,a1,a2,a3);}};
 struct NioTouchSnapshot{uint32_t sequence,count,max_x,max_y;struct Contact{uint32_t id,x,y;}contacts[10];};
 static NioTouchSnapshot sample;static int snapshotStatus;
 extern "C" int nio_nvt_copy_touch(NioTouchSnapshot*out){*out=sample;return snapshotStatus;}
@@ -117,6 +117,9 @@ SUFFIX=r'''
 extern "C" volatile uint32_t armcpu_smp_running=7;
 extern "C" void sheng_cpufreq_probe(void){}
 extern "C" void nio_hid20_static_init(void){}
+// ButtonProbe sink double: the actual HID source registers this in start().
+static void (*testButtonSink)(void*,uint32_t);static void*testButtonCtx;
+extern "C" void native_buttons_set_sink(void(*s)(void*,uint32_t),void*c){testButtonSink=s;testButtonCtx=c;}
 static unsigned xy(unsigned at){return lastBytes[at]|(unsigned(lastBytes[at+1])<<8);}
 static void fire(NioHidInput20F66&d){d.getWorkLoop()->fire();}
 static int controls(){
@@ -139,10 +142,18 @@ static int controls(){
  childReady=false;fire(physical);if(sent!=4)return 15;childReady=true;fire(physical);if(sent!=5 || downs!=2)return 16;
  physical.stop(&r);
  NioHidInput20F66 home;if(!home.init() || !home.start(&r))return 17;
+ // The explicit Home HID is also the physical button Consumer Control sink:
+ // report 2 bits 1..3 are power/volume, bit 0 stays the explicit Home press.
+ if(!testButtonSink || testButtonCtx!=&home)return 31;
+ unsigned bsent=sent;
+ testButtonSink(testButtonCtx,2u); // power down
+ if(sent!=bsent+1 || lastSize!=2 || lastBytes[0]!=2 || lastBytes[1]!=2 || buttonsMask!=2u)return 32;
+ testButtonSink(testButtonCtx,0u); // all released
+ if(sent!=bsent+2 || lastBytes[1]!=0 || buttonsMask!=0u)return 33;
  unsigned before=sent;fire(home);if(sent!=before)return 18;
  homePending=1;fire(home);if(sent!=before+1 || lastBytes[0]!=2 || lastBytes[1]!=1 || homeDowns!=1)return 19;
  sendStatus=-5;fire(home);if(homeUps)return 20;sendStatus=0;fire(home);if(homeUps!=1 || lastBytes[1])return 21;
- home.stop(&r);if(starts!=2 || stops!=2)return 22;
+ home.stop(&r);if(testButtonSink || testButtonCtx)return 34;if(starts!=2 || stops!=2)return 22;
  catalogCalls=matchKinds=0;matchedPhysical=matchedHome=false;
  if(!publishInputMatch(true) || !publishInputMatch(false) || catalogCalls!=2 || matchKinds!=3 || homeMatchStatus)return 23;
  if(!publishInputMatch(true) || !publishInputMatch(false) || catalogCalls!=2)return 24;

@@ -117,6 +117,7 @@ extern void nio_service_user_report(char *, size_t) __attribute__((weak_import))
 extern void nio_service_user_refresh_report(char *, size_t) __attribute__((weak_import));
 extern void nio_service_user_pid_report(char *, size_t, unsigned) __attribute__((weak_import));
 extern void nio_virtual_home_report(char *, size_t, bool) __attribute__((weak_import));
+extern void nio_buttons_hid_report(char *, size_t) __attribute__((weak_import));
 extern void nio_nvt_report(char *, size_t, bool) __attribute__((weak_import));
 extern void nio_nvt_select_read_profile(unsigned) __attribute__((weak_import));
 extern void nio_nvt_matrix_report(char *, size_t, bool) __attribute__((weak_import));
@@ -2189,6 +2190,18 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                 s.reply.writeStr(buf);
             }
         }
+    } else if (strEq(raw, "buttons.hid.start") || strEq(raw, "buttons.hid.status")) {
+        // Power/volume are carried by report 2 of the explicit Home HID, the
+        // same service that already has a registered IOHIDEventDriver.
+        if (strEq(raw, "buttons.hid.start") && nio_virtual_home_report) {
+            char report[512]={};
+            nio_virtual_home_report(report,sizeof(report),true);
+        }
+        if (nio_buttons_hid_report) {
+            char report[256]={};
+            nio_buttons_hid_report(report,sizeof(report));
+            s.reply.writeStr(report);
+        } else s.reply.writeStr("BUTTONSHID unavailable\r\n");
     } else if (strEq(raw, "input.status") || strEq(raw, "input.home") || strEq(raw, "input.virtual.status")) {
         s.reply.writeStr("GIULIA INPUT: physical_touch=separate-status physical_buttons=0 virtual_home=explicit\r\n");
         if(nio_virtual_home_report) {
@@ -2196,6 +2209,11 @@ static void handleCommand(TerminalSession &s, const char *raw) {
             nio_virtual_home_report(report,sizeof(report),strEq(raw,"input.home"));
             s.reply.writeStr(report);
         } else s.reply.writeStr("VIRTUALHOME unavailable\r\n");
+        if (nio_buttons_hid_report) {
+            char report[256]={};
+            nio_buttons_hid_report(report,sizeof(report));
+            s.reply.writeStr(report);
+        }
     } else if (strEq(raw, "replay")) {
         replayRamoops(s, false);
     } else if (strEq(raw, "screen.snapshot")) {
@@ -2570,6 +2588,7 @@ static void usbDebugThread(void *arg, int waitResult) {
     uint64_t hudTick  = 0;
     uint64_t vsyncKickTick = 0;
     uint64_t batteryTick = 0;
+    unsigned hidAutoAttempts = 0;
     unsigned replugs  = 0;
 
     for (;;) {
@@ -2581,6 +2600,17 @@ static void usbDebugThread(void *arg, int waitResult) {
         if (&nio_battery_observe && now >= batteryTick) {
             batteryTick = now + 3000ULL;
             nio_battery_observe();
+        }
+        // Publish the explicit Home HID automatically once the IOHID family
+        // is ready. Its report 2 is the physical power/volume Consumer Control
+        // channel, so the system sees real buttons without a USB command.
+        // Bounded to eight attempts; no retry storm on a failed family load.
+        if (hidAutoAttempts < 8 && nio_virtual_home_report && &nio_hid_stage &&
+            nio_hid_stage == 3 && &nio_hid_family_status && nio_hid_family_status == 0 &&
+            &nio_hid_event_status && nio_hid_event_status == 0) {
+            char report[512]={};
+            ++hidAutoAttempts;
+            nio_virtual_home_report(report,sizeof(report),true);
         }
         // J716F Phase4b watchdog: re-arm the display's refresh tick if it
         // stopped while a client waits (no swap -> no family kick). Cheap while

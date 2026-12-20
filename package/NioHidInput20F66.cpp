@@ -21,13 +21,22 @@ extern "C" void nio_hid20_static_init(void) __asm__("__GLOBAL__sub_I_NioHidInput
 extern "C" {extern volatile uint32_t nio_hid_stage;extern volatile int nio_hid_family_status,nio_hid_event_status;}
 extern "C" volatile uint32_t armcpu_smp_running __attribute__((weak_import));
 extern "C" void sheng_cpufreq_probe(void) __attribute__((weak_import));
+// The board ButtonProbe (PON + SPMI GPIO) publishes physical power/volume
+// levels as report-2 bits. The validated explicit Home HID below is the sink:
+// it already has a registered IOHIDEventDriver, so no new HID service, no new
+// matching personality and no change to the measured 207-slot vtable.
+extern "C" void native_buttons_set_sink(void (*)(void *, uint32_t), void *) __attribute__((weak_import));
 namespace {
 static const uint8_t homeDescriptor[]={
  0x05,0x01,0x09,0x06,0xa1,0x01,0x85,0x01,
  0x05,0x07,0x19,0xe0,0x29,0xe7,0x15,0x00,0x25,0x01,0x75,0x01,0x95,0x08,0x81,0x02,
  0x75,0x08,0x95,0x01,0x81,0x03,0x19,0x00,0x29,0x65,0x15,0x00,0x25,0x65,
- 0x75,0x08,0x95,0x06,0x81,0x00,0x85,0x02,0x05,0x0c,0x09,0x40,
- 0x15,0x00,0x25,0x01,0x75,0x01,0x95,0x01,0x81,0x02,0x75,0x07,0x95,0x01,0x81,0x03,0xc0};
+ 0x75,0x08,0x95,0x06,0x81,0x00,
+ // Report 2: Menu/Home (bit0), Power (bit1), Volume Up (bit2),
+ // Volume Down (bit3) -- exactly the J716F Consumer Control layout that
+ // ButtonProbe's BT_REPORT_* mask already encodes. One byte, four bits used.
+ 0x85,0x02,0x05,0x0c,0x09,0x40,0x09,0x30,0x09,0xe9,0x09,0xea,
+ 0x15,0x00,0x25,0x01,0x75,0x01,0x95,0x04,0x81,0x02,0x75,0x04,0x95,0x01,0x81,0x03,0xc0};
 #define NIO_FINGER \
  0x09,0x22,0xa1,0x02,0x09,0x42,0x15,0x00,0x25,0x01,0x75,0x01,0x95,0x01,0x81,0x02, \
  0x09,0x47,0x81,0x02,0x75,0x06,0x95,0x01,0x81,0x03, \
@@ -46,6 +55,8 @@ static bool metaReady,matchedPhysical,matchedHome;
 static uint64_t physicalDriver,homeDriver;
 static unsigned physicalDriverState,physicalQualified,homeDriverState,homeTicks;
 static int homeMatchStatus=-1;
+// Physical button sink state, reported through `buttons.hid.status`.
+static volatile uint32_t buttonsSink,buttonsMask,buttonsReports,buttonsStatus=0xffffffffu;
 
 // Unattended synthetic touch gestures (owner-controlled, USB console only).
 // A gesture is a scripted down -> move* -> up sequence injected through the
@@ -207,6 +218,7 @@ class NioHidInput20F66 : public IOHIDDevice {
  OSDeclareDefaultStructors(NioHidInput20F66)
  IOWorkLoop*loop=nullptr;IOTimerEventSource*timer=nullptr;
  bool physical=false,homeDown=false,baseStarted=false;
+ uint8_t buttons=0; // report 2 bits 1..3 from ButtonProbe (power/volume)
  uint32_t sequence=0;bool previous[11]={};uint16_t px[11]={},py[11]={};
  IOReturn send(const uint8_t*bytes,unsigned n){
   IOBufferMemoryDescriptor*b=IOBufferMemoryDescriptor::withBytes(bytes,n,kIODirectionNone);
@@ -280,6 +292,25 @@ class NioHidInput20F66 : public IOHIDDevice {
   for(unsigned id=1;id<=10;++id){previous[id]=held[id];if(held[id]){px[id]=x[id];py[id]=y[id];physDown=1;}}
   __atomic_store_n(&gesturePhysDown,physDown,__ATOMIC_RELEASE);
  }
+ // ButtonProbe's IRQ thread calls this on every change of the pressed set.
+ // Single-thread it through the same work loop that owns handleReport(), as
+ // the validated J716F NativeHidInput does, so report 2 is serialised with
+ // the explicit Home press/release reports.
+ static void buttonsNotify(void *context,uint32_t mask) {
+  NioHidInput20F66 *self=static_cast<NioHidInput20F66 *>(context);
+  if(self && self->loop)self->loop->runAction(&NioHidInput20F66::buttonsAction,self,
+   reinterpret_cast<void *>(uintptr_t(mask)),nullptr,nullptr,nullptr);
+ }
+ static IOReturn buttonsAction(OSObject *owner,void *arg0,void *,void *,void *) {
+  NioHidInput20F66 *self=OSDynamicCast(NioHidInput20F66,owner);if(!self)return kIOReturnSuccess;
+  self->buttons=uint8_t(uintptr_t(arg0)&0xeu);
+  __atomic_store_n(&buttonsMask,uint32_t(self->buttons),__ATOMIC_RELEASE);
+  const uint8_t report[]={2,uint8_t((self->homeDown?1u:0u)|self->buttons)};
+  const IOReturn rc=self->send(report,sizeof(report));
+  __atomic_store_n(&buttonsStatus,uint32_t(rc),__ATOMIC_RELEASE);
+  __atomic_fetch_add(&buttonsReports,1u,__ATOMIC_RELAXED);
+  return kIOReturnSuccess;
+ }
  static void tick(OSObject*owner,IOTimerEventSource*source){
   auto*self=OSDynamicCast(NioHidInput20F66,owner);if(!self)return;
   if(self->physical){
@@ -299,7 +330,7 @@ class NioHidInput20F66 : public IOHIDDevice {
   ++homeTicks;
   IOService*d=registeredDriver(self,4);homeDriver=d?d->getRegistryEntryID():0;homeDriverState=d?d->getState():0;if(d)d->release();
   if(self->homeDown || (homeDriver && __atomic_exchange_n(&homePending,0u,__ATOMIC_ACQ_REL))){
-   const uint8_t report[]={2,uint8_t(self->homeDown?0:1)};IOReturn rc=self->send(report,sizeof(report));
+   const uint8_t report[]={2,uint8_t((self->homeDown?0:1)|self->buttons)};IOReturn rc=self->send(report,sizeof(report));
    if(self->homeDown){upStatus=rc;if(!rc){++homeUps;self->homeDown=false;}}
    else{downStatus=rc;++homeDowns;self->homeDown=true;}
   }
@@ -323,9 +354,17 @@ public:
   if(!IOHIDDevice::start(provider))return false;baseStarted=true;
   timer=IOTimerEventSource::timerEventSource(this,&NioHidInput20F66::tick);
   if(!timer || loop->addEventSource(timer)){OSSafeReleaseNULL(timer);IOHIDDevice::stop(provider);baseStarted=false;return false;}
+  if(!physical && &native_buttons_set_sink){
+   native_buttons_set_sink(&NioHidInput20F66::buttonsNotify,this);
+   __atomic_store_n(&buttonsSink,1u,__ATOMIC_RELEASE);
+  }
   timer->setTimeoutMS(100);return true;
  }
  void stop(IOService*provider)override{
+  if(!physical && &native_buttons_set_sink){
+   native_buttons_set_sink(nullptr,nullptr);
+   __atomic_store_n(&buttonsSink,0u,__ATOMIC_RELEASE);
+  }
   if(timer){timer->cancelTimeout();loop->removeEventSource(timer);OSSafeReleaseNULL(timer);}
   if(baseStarted){IOHIDDevice::stop(provider);baseStarted=false;}
  }
@@ -360,6 +399,12 @@ extern "C" void nio_virtual_home_report(char*out,size_t capacity,bool request){
    else{++requests;__atomic_store_n(&homePending,1u,__ATOMIC_RELEASE);}}}
  snprintf(out,capacity,"VIRTUALHOME ready=%u driver=%llu status=%x pending=%u commands=%u down=%u/%x up=%u/%x physical_touch=0 source=explicit-USB-only match_rc=%x driver_state=%x ticks=%u\n",
   homeDevice?1u:0u,homeDriver,homeStatus,homePending,requests,homeDowns,downStatus,homeUps,upStatus,homeMatchStatus,homeDriverState,homeTicks);
+}
+extern "C" void nio_buttons_hid_report(char*out,size_t capacity){
+ if(!out || !capacity)return;
+ snprintf(out,capacity,"BUTTONSHID sink=%u mask=%x reports=%u status=%x report2=menu/power/volup/voldown source=ButtonProbe\n",
+  __atomic_load_n(&buttonsSink,__ATOMIC_ACQUIRE),__atomic_load_n(&buttonsMask,__ATOMIC_ACQUIRE),
+  __atomic_load_n(&buttonsReports,__ATOMIC_ACQUIRE),__atomic_load_n(&buttonsStatus,__ATOMIC_ACQUIRE));
 }
 namespace {
 static void tree(IORegistryEntry*root,unsigned depth,unsigned&nodes,char*out,size_t capacity,size_t&used){

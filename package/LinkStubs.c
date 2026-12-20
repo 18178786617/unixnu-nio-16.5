@@ -425,6 +425,7 @@ __attribute__((weak)) volatile int nio_keyevents_status;
 __attribute__((weak)) void nio_nvt_matrix_report(char *out, size_t size, bool start) { (void)start; nio_diagnostic_unavailable(out, size); }
 __attribute__((weak)) void nio_nvt_report(char *out, size_t size, bool start) { (void)start; nio_diagnostic_unavailable(out, size); }
 __attribute__((weak)) void nio_nvt_select_read_profile(unsigned profile) { (void)profile; }
+__attribute__((weak)) void nio_buttons_hid_report(char *out, size_t size) { nio_diagnostic_unavailable(out, size); }
 __attribute__((weak)) void nio_physical_hid_report(char *out, size_t size, bool start) { (void)start; nio_diagnostic_unavailable(out, size); }
 __attribute__((weak)) void nio_service_handshake_report(char *out, size_t size) { nio_diagnostic_unavailable(out, size); }
 __attribute__((weak)) void nio_service_user_pid_report(char *out, size_t size, unsigned pid) { (void)pid; nio_diagnostic_unavailable(out, size); }

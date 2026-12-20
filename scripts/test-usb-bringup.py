@@ -1635,8 +1635,10 @@ def main():
     for name, suffix in reports:
         extra = ', true' if 'bool' in suffix else (', 17u' if 'unsigned' in suffix else '')
         calls.append(f'CHECK_REPORT({name}(out, REPORT_CAP{extra}));')
-    if len(calls) != 16:
-        raise AssertionError('Expected all 16 callable diagnostic fallbacks')
+    if len(calls) != 17:
+        raise AssertionError('Expected all 17 callable diagnostic fallbacks')
+    if not any('nio_buttons_hid_report' in call for call in calls):
+        raise AssertionError('Physical button HID diagnostic fallback missing')
     harness = '''#include "LinkStubs.c"
 #if __STDC_HOSTED__
 #include <string.h>
