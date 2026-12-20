@@ -231,42 +231,43 @@ public:
             memcpy(&wait,a->structureInput,sizeof(wait));
             if(wait.timeout_ns>2000000000ULL || !wait.fence || wait.fence>UINT32_MAX || a->structureOutputSize)
                 return note(selector,kIOReturnBadArgument);
-            /* NIO fix: mirror upstream NativeAdrenoPublish int-147 exactly.
-             * Each poll is a ZERO-timeout dispatch under a fresh hw.lock; the
-             * board idle pause happens with NO lock held. The old code unlocked
-             * gate without ever locking it here, corrupting the lock and
-             * letting a close free the ring mid-wait -> WaitFence errors grew
-             * 3 -> 3303 in 14 min, GPU waits hit 521 ms, SpringBoard respung.
-             * live is always re-checked under the lock between polls. */
+            // Like upstream NativeAdrenoPublish, leave the CP time to make
+            // progress outside both locks. Only the core may retire a job.
+            // The in-flight IOKit method holds this client; close can set live
+            // false while we sleep. Never carry a job or VM across that gap.
             const NativeAdrenoRingClock *clock=hw.clock;
-            if(clock && clock->now_us) {
-                const uint64_t started=clock->now_us(clock->cookie);
-                const uint64_t budget=wait.timeout_ns/1000;
-                NativeAdrenoAbiWaitFence poll{};
-                memcpy(&poll,&wait,sizeof(poll));
-                poll.timeout_ns=0; /* zero-timeout probe per iteration */
-                uint64_t waited=0;
-                uint32_t iterations=0;
-                IOReturn result=kIOReturnSuccess;
-                for(;;) {
-                    IOLockLock(hw.lock);
-                    result=live?core->dispatch(selector,&poll,sizeof(poll),nullptr,0,clock):kIOReturnNotReady;
+            const uint64_t start=clock->now_us(clock->cookie),budget=wait.timeout_ns/1000;
+            uint64_t pauses=0;
+            IOLockLock(hw.lock);
+            if(clock->idle) {
+                wait.timeout_ns=0;
+                while(live && budget && !hw.ring->poisoned() && !hw.submit->poisoned() &&
+                      wait.fence<=hw.ring->lastSubmitted()) {
+                    uint32_t completed=0;
+                    if(hw.ring->fenceValue(&completed) || completed>=wait.fence ||
+                       clock->now_us(clock->cookie)-start>=budget)break;
                     IOLockUnlock(hw.lock);
-                    waited=clock->now_us(clock->cookie)-started;
-                    if(result!=kIOReturnTimeout || waited>=budget || ++iterations>=2000)break;
-                    if(!clock->idle || clock->idle(clock->cookie))break; /* idle with NO lock */
+                    IOLockUnlock(gate);
+                    const int interrupted=clock->idle(clock->cookie);
+                    ++pauses;
+                    IOLockLock(gate);
+                    IOLockLock(hw.lock);
+                    if(interrupted)break;
                 }
-                nio_fence_stats[0]=nio_fence_stats[0]+(budget?0u:1u);
-                nio_fence_stats[1]=nio_fence_stats[1]+(budget?1u:0u);
-                nio_fence_stats[2]=nio_fence_stats[2]+iterations;
-                if(budget) {
-                    if(result==kIOReturnTimeout)nio_fence_stats[3]=nio_fence_stats[3]+1;
-                    nio_fence_stats[4]=nio_fence_stats[4]+waited;
-                    if(waited>nio_fence_stats[5])nio_fence_stats[5]=waited;
-                }
-                if(result && result!=kIOReturnTimeout)nio_fence_stats[6]=nio_fence_stats[6]+1;
-                return note(selector,result);
             }
+            const IOReturn result=live?core->dispatch(selector,&wait,sizeof(wait),nullptr,0,clock):kIOReturnNotReady;
+            const uint64_t elapsed=clock->now_us(clock->cookie)-start;
+            const unsigned kind=budget?1u:0u;
+            nio_fence_stats[kind]=nio_fence_stats[kind]+1;
+            nio_fence_stats[2]=nio_fence_stats[2]+pauses;
+            if(budget) {
+                if(result==kIOReturnTimeout)nio_fence_stats[3]=nio_fence_stats[3]+1;
+                nio_fence_stats[4]=nio_fence_stats[4]+elapsed;
+                if(elapsed>nio_fence_stats[5])nio_fence_stats[5]=elapsed;
+            }
+            if(result && result!=kIOReturnTimeout)nio_fence_stats[6]=nio_fence_stats[6]+1;
+            IOLockUnlock(hw.lock);
+            return note(selector,result);
         }
         if(selector==NativeAdrenoMethodBoCpuUnmap && a->structureInput &&
            a->structureInputSize==sizeof(NativeAdrenoAbiBoCpuUnmap) && !a->structureOutputSize) {
