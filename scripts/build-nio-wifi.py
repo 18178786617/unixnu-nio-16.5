@@ -91,6 +91,7 @@ def emit_firmware_stub():
     src.write_text(
         '/* build-nio-wifi: no proprietary QCA6390 firmware linked; probe-only build. */\n'
         '#include <stdint.h>\n'
+        '#include <stdbool.h>\n'
         'const uint8_t j716f_wcn_bt_tlv_fw[16] __attribute__((aligned(16))) = {0};\n'
         'const uint32_t j716f_wcn_bt_tlv_fw_size = 0u;\n'
         'const uint8_t j716f_wcn_bt_nvm_fw[16] __attribute__((aligned(16))) = {0};\n'
@@ -100,7 +101,20 @@ def emit_firmware_stub():
         'const uint8_t j716f_wcn_wifi_m3_fw[16] __attribute__((aligned(16))) = {0};\n'
         'const uint32_t j716f_wcn_wifi_m3_fw_size = 0u;\n'
         'const uint8_t j716f_wcn_wifi_bdf_fw[16] __attribute__((aligned(16))) = {0};\n'
-        'const uint32_t j716f_wcn_wifi_bdf_fw_size = 0u;\n',
+        'const uint32_t j716f_wcn_wifi_bdf_fw_size = 0u;\n'
+        '/* Probe-only stubs: no BT service, DMA arena or ath11k network stack. */\n'
+        'volatile uint32_t qbt_transport_activity[4] = {0};\n'
+        'volatile uint64_t qbt_transport_kicks[2] = {0};\n'
+        'int qbt_transport_init(const void *ops) { (void)ops; return -1; }\n'
+        'void qbt_transport_boot_result(int e, const char *f, uint32_t b) {(void)e;(void)f;(void)b;}\n'
+        'void qbt_transport_power_result(bool on, int e, const char *f, uint32_t b) {(void)on;(void)e;(void)f;(void)b;}\n'
+        'uint32_t qbt_transport_receive(const uint8_t *d, uint32_t n) {(void)d;(void)n; return 0;}\n'
+        'uint32_t qbt_transport_tx_pending(void) { return 0; }\n'
+        'uint32_t qbt_transport_tx_take(uint8_t *d, uint32_t n) {(void)d;(void)n; return 0;}\n'
+        'bool qbt_transport_active(void) { return false; }\n'
+        'bool j716f_wcn_dma_arena(uint64_t *pa, uint64_t *bytes) {(void)pa;(void)bytes; return false;}\n'
+        'void j716f_wifi_stack_start_async(void) {}\n'
+        'int j716f_wifi_stack_start(void) { return -1; }\n',
         encoding='utf-8', newline='\n')
     return src
 
