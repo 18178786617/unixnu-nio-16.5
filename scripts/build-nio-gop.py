@@ -788,6 +788,11 @@ def main():
         '\n'.join(','.join('0x%02x'%v for v in firmware_bytes[i:i+32])+','for i in range(0,len(firmware_bytes),32))+'\n};\n')
     touchprobe=tree/'kits/nio/NioNovatekTouch.cpp'
     compile_one(touchprobe,out/'NioNovatekTouch.o')
+    buttonsprobe=device/'package/ButtonProbe.cpp'
+    need(buttonsprobe.is_file(),'board button probe source missing')
+    need((device/'package/ButtonsCore.h').is_file(),'board button core header missing')
+    (out/'ButtonsCore.h').write_bytes((device/'package/ButtonsCore.h').read_bytes())
+    compile_one(buttonsprobe,out/'ButtonProbe.o')
     need(not any(s['name']=='__mod_init_func'for seg in np.macho((out/'NioNovatekTouch.o').read_bytes())['segments']for s in seg['sections']),
          'NIO sensor must not start from a module constructor')
     ufs.VTABLE='__ZTV11IOHIDDevice';ufs.SLOTS=207
@@ -848,7 +853,7 @@ def main():
     asm=out/'original-bindings.S';bound=out/'original-bindings.o'
     asm.write_text(''.join('.globl %s\n.set %s, %#x\n'%(name,name,address)for name,address in sorted(bindings.items())))
     subprocess.run(['xcrun','clang','-target',TRIPLE,'-Werror','-Wno-incompatible-sysroot','-c',str(asm),'-o',str(bound)],check=True)
-    objects=[out/'LegacyDisplayProbe.o',out/'NioKeyStoreNotifyProbe.o',out/'NioNovatekTouch.o',out/'hid-bindings.o',bound]
+    objects=[out/'LegacyDisplayProbe.o',out/'NioKeyStoreNotifyProbe.o',out/'NioNovatekTouch.o',out/'ButtonProbe.o',out/'hid-bindings.o',bound]
     for name in ('NativeLegacyDisplay','NativeGOPPresenter','NativeKeyStoreEvents','NioHidInput20F66'):
         original=out/(name+'.o');late=out/(name+'.late.o')
         subprocess.run(['llvm-objcopy','--remove-section=__DATA,__mod_init_func',str(original),str(late)],check=True)
@@ -861,7 +866,7 @@ def main():
     subprocess.run(['xcrun','ar','rcs',str(archive),*map(str,objects)],check=True)
     aes=load('actual_gop_archive_verifier',device/'scripts/build-nio-aes.py')
     aes.verify_archive(archive.read_bytes(),{p.name:p.read_bytes()for p in objects})
-    source_files=[Path(__file__),probe,keyprobe,hidprobe,touchprobe,out/'NioTouchFirmware.h',out/'NioHidDeviceABI20F66.h',out/'NioTouchEdgeABI20F66.h',out/'NativeKeyStoreEvents.cpp',*[out/name for name in HASHES],out/'OriginalLegacyFramebufferABI.h']
+    source_files=[Path(__file__),probe,keyprobe,hidprobe,touchprobe,buttonsprobe,out/'NioTouchFirmware.h',out/'NioHidDeviceABI20F66.h',out/'NioTouchEdgeABI20F66.h',out/'NativeKeyStoreEvents.cpp',*[out/name for name in HASHES],out/'OriginalLegacyFramebufferABI.h']
     report={'source':SOURCE,'keyevents_source':KEYEVENTS_SOURCE,'keyevents_mode':'genuine-IOKit-notifications-and-verified-blank-volatile-readonly-state',
             'donor':DONOR,'original_family_text_sha256':FAMILY_SHA,'virtual_entries':SLOTS,
             'instance_bytes':SIZE,'pure_slots':list(PURE),'owned_entries':own,'bindings':{k:hex(v)for k,v in bindings.items()},
