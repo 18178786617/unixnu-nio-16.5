@@ -264,7 +264,10 @@ providers = (stubs, ROOT / 'build/armcpu/libArmCpu.a',
              ROOT / 'build/armdt-platform/libArmDTPlatform.a', ufs_provider,
              ROOT / 'build/software-aes/libSoftwareAES.a', ROOT / 'build/ram-block/libRamBlock.a',
              ROOT / 'build/native-legacy-display/libNativeLegacyDisplay.late.a',
-             ROOT / 'build/adreno740/libAdreno740.a')
+             ROOT / 'build/adreno740/libAdreno740.a',
+             # QCA6390 wireless probe supplies the j716f_wcn_* CDC symbols;
+             # built before this archive (see board.toml archive order).
+             ROOT / 'build/nio-wifi/libNioWifi.a')
 resolved = set(defined) | kernel_symbols
 for provider in providers:
     if not provider.is_file():

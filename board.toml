@@ -47,11 +47,13 @@ archives = [
   "build-link-stubs.py",
   # Fixed A650 hardware backend, explicit USB request; original CPU GOP remains.
   "build-nio-gpu.py",
-  "build-usb-debug.py",
   # QCA6390 wireless hardware probe (phase 1, CDC wcn.wifi only). Built from
   # the hardware-verified UniXNU-j716f wireless subset; no firmware/network
   # stack, no bootarg. Linked by CONFIG_XNU_EXTRA_LD_ARCHIVES in nio_defconfig.
+  # Ordered before build-usb-debug.py so its USB link-closure check can see the
+  # j716f_wcn_* symbols referenced by the CDC console.
   "build-nio-wifi.py",
+  "build-usb-debug.py",
 ]
 
 [kernel.prelink]

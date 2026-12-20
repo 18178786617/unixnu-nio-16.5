@@ -59,7 +59,7 @@ def inspect_config(config, switches):
     # by CONFIG_XNU_EXTRA_LD_ARCHIVES. They add no storage/display/HID ABI.
     require(config['kernel']['archives'] == ['build-corecrypto-14.py', 'build-corecrypto-14.py --namespace',
             'component:ArmDTPlatform', 'component:ArmCpu', 'component:SoftwareAES', 'build-libpthread-kernel.py',
-            'build-nio-ufs.py', 'component:RamBlock', 'component:AppleKeyStoreState', 'build-link-stubs.py', 'build-nio-gpu.py', 'build-usb-debug.py', 'build-nio-wifi.py'], 'Unexpected archive plan')
+            'build-nio-ufs.py', 'component:RamBlock', 'component:AppleKeyStoreState', 'build-link-stubs.py', 'build-nio-gpu.py', 'build-nio-wifi.py', 'build-usb-debug.py'], 'Unexpected archive plan')
     require(bool(os.environ.get('NIO_RAM_SOURCE')) and switches.get('XNU_NATIVE_RAM_BLOCK') is True,
             'RAM source/driver must be explicit')
     require('component:RamBlock' in config['kernel']['archives'], 'RAM archive must have an actual build step')
