@@ -1,0 +1,37 @@
+--- nio/ios-16.5-20F66/nio/logs/archive-13-build-usb-debug.log ---
+1: USB debug compile failures:
+2: === NioBatteryObserve.cpp ===
+3: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/NioBatteryObserve.cpp:22:10: fatal error: 'stdio.h' file not found
+
+--- ci/build-console.log ---
+108:   "_nio_volatile_open_result", referenced from:
+109:       _is_io_service_open_extended in IOUserClient.cpo
+110: ld: symbol(s) not found for architecture arm64
+111: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+112: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+113: make[2]: *** [build_all] Error 2
+114: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+145: USB debug compile failures:
+146: === NioBatteryObserve.cpp ===
+147: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/NioBatteryObserve.cpp:22:10: fatal error: 'stdio.h' file not found
+148: unixnu: python3 failed (1); full log: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/logs/archive-13-build-usb-debug.log
+
+--- nio/ios-16.5-20F66/nio/tree/build/usbdebug/compile-errors.log ---
+1: USB debug compile failures:
+2: === NioBatteryObserve.cpp ===
+3: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/NioBatteryObserve.cpp:22:10: fatal error: 'stdio.h' file not found
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871583: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871584: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871585: Undefined symbols for architecture arm64:
+871586:   "_j716f_skip_setup_plist", referenced from:
+871587:       _native_iconstate_prepare in kern_exec.o
+871588:   "_native_legacy_display_late_probe", referenced from:
+871612:   "_nio_volatile_open_result", referenced from:
+871613:       _is_io_service_open_extended in IOUserClient.cpo
+871614: ld: symbol(s) not found for architecture arm64
+871615: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871616: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871617: make[2]: *** [build_all] Error 2
+871618: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
