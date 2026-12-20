@@ -31,6 +31,8 @@ GPU_OFFER_ARG = 'sheng-fb-gpu=1'
 GPU_ADDON_KINDS = {
     '926693daf5b096cff7116bc2d692c5d8d59f9621702a9508377f3929300093c3':
         'R144-local-ios16-gpu-cached-scanout',
+    '936597663ae1d36fcf0af4280ece6b316c22e058dcd50ed6c67f95c1f88bcc90':
+        'R145-local-ios16-gpu-cached-scanout-shader-primed',
     'd2aec4854c192865c5cb1429f516bc8168e0fdcd04964847cb0f69afa6840885':
         'R142-local-ios16-gpu-scanout-plus-j716f-metal-publish',
     '85257dcb2a66d8d3fe6543341796a845d253ce4f9b719ed5320907b347faa395':
@@ -93,7 +95,7 @@ def validate_bootargs(command, *, expected=None, allow_local_gpu_addon=False):
                 'offline-legacy-gop=1', 'offline-legacy-unit-scale=2',
                 'offline-legacy-pm=1', 'offline-legacy-validate=1',
                 'offline-legacy-transfer=1', 'offline-legacy-cpu-present=1',
-                'sheng-vsync=90', 'sheng-vsync-fixed=1', 'sheng-cpufreq=1', 'nio-fb-bgra=1', 'nio-zh-cn=1')
+                'alioth-bt=1', 'sheng-vsync=90', 'sheng-vsync-fixed=1', 'sheng-cpufreq=1', 'nio-fb-bgra=1', 'nio-zh-cn=1')
     require(all(token in tokens for token in required), 'required real consumer missing')
     require(not any('data-reset' in t or 'persist=2' in t for t in tokens),
             'persistent Data action is not a RAM control')
@@ -258,6 +260,7 @@ def verify_local_handoff(directory, kernel_path, expected_source, *, allow_local
             segment = provider.get('managed_segment') or {}
             require(hashlib.sha256(addon).hexdigest() in (
                     '926693daf5b096cff7116bc2d692c5d8d59f9621702a9508377f3929300093c3',
+                    '936597663ae1d36fcf0af4280ece6b316c22e058dcd50ed6c67f95c1f88bcc90',  # R145 shader-primed addon
                     'd2aec4854c192865c5cb1429f516bc8168e0fdcd04964847cb0f69afa6840885',
                     '85257dcb2a66d8d3fe6543341796a845d253ce4f9b719ed5320907b347faa395',
                     '4a85a8af5b1ac32c1e9199c57cc9164971c64784dc97ee62d9d9a489c4d118fb',

@@ -51,9 +51,13 @@ RUNTIME_WALLPAPER_4K_SHA = '85257dcb2a66d8d3fe6543341796a845d253ce4f9b719ed53209
 # (the J716F-verified 60fps trigger that lets backboardd claim the Metal device). Metal bytes unchanged.
 RUNTIME_PUBLISH_4K_SHA = 'd2aec4854c192865c5cb1429f516bc8168e0fdcd04964847cb0f69afa6840885'
 RUNTIME_PRESENT_144_SHA = '926693daf5b096cff7116bc2d692c5d8d59f9621702a9508377f3929300093c3'
+# R145: present144b + iOS16.5 shader primelist (133 metallibs, official J716F pre-warming)
+RUNTIME_PRESENT_144_PRIMED_SHA = '936597663ae1d36fcf0af4280ece6b316c22e058dcd50ed6c67f95c1f88bcc90'
 RUNTIME_ADDON_PACKS = {
     RUNTIME_PRESENT_144_SHA: (75440, 'f4490fddded62dc09e549662b13ff8f8041ad1243db5a63a91eb6614e55548db',
                               'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
+    RUNTIME_PRESENT_144_PRIMED_SHA: (75440, 'f4490fddded62dc09e549662b13ff8f8041ad1243db5a63a91eb6614e55548db',
+                                    'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
     RUNTIME_PUBLISH_4K_SHA: (74496, 'da9546685241178920c590799c3febf1434c5b61e0e088a3483115e9ceee0207',
                             '02ac3cb4f420994365ac7ee547c080d2ed2d76e5'),
     RUNTIME_WALLPAPER_4K_SHA: (74496, 'da9546685241178920c590799c3febf1434c5b61e0e088a3483115e9ceee0207',
@@ -87,6 +91,7 @@ RUNTIME_ADDON_PACKS = {
 }
 GPU_ADDON_KINDS = {
     RUNTIME_PRESENT_144_SHA: 'R144-local-ios16-gpu-cached-scanout',
+    RUNTIME_PRESENT_144_PRIMED_SHA: 'R145-local-ios16-gpu-cached-scanout-shader-primed',
     RUNTIME_PUBLISH_4K_SHA: 'R142-local-ios16-gpu-scanout-plus-j716f-metal-publish',
     RUNTIME_WALLPAPER_4K_SHA: 'R133-local-ios16-gpu-scanout-plus-iOS16-wallpaper-png',
     RUNTIME_SCANOUT_4K_SHA: 'R128-local-ios16-gpu-scanout-compute-RGhA-to-BGRX',
@@ -155,7 +160,10 @@ def runtime_addon_cdhashes(addon):
         # J716F-style Metal publish/clients markers are plain config text beside the bundle, not
         # part of the signed Metal identity; skip their content hash like the wallpaper overlay.
         is_wallpaper = name.startswith('wallpaper/') or name in (
-            'addons/NativeAdrenoMetal.publish', 'addons/NativeAdrenoMetal.clients')
+            'addons/NativeAdrenoMetal.publish', 'addons/NativeAdrenoMetal.clients',
+            # iOS16.5 shader primelist (133 metallibs) is config consumed by the
+            # runtime dylib, not part of the signed Metal executable identity.
+            'addons/NativeAdrenoMetal.primelist')
         if not is_wallpaper and (name not in pinned or name in entries or (mode, size) != pinned[name][:2]):
             raise ValueError('Unexpected runtime file or metadata')
         inflate = zlib.decompressobj()
@@ -415,7 +423,7 @@ def validate_local_bootargs(command, original_kernel):
                 'offline-mobile-graphics-load=1', 'offline-legacy-register=1',
                 'offline-legacy-phase=4', 'offline-legacy-gop=1', 'offline-legacy-unit-scale=2',
                 'offline-legacy-pm=1', 'offline-legacy-validate=1', 'offline-legacy-transfer=1',
-                'offline-legacy-cpu-present=1', 'sheng-vsync=90', 'sheng-vsync-fixed=1', 'sheng-cpufreq=1', 'nio-fb-bgra=1', 'nio-zh-cn=1')
+                'offline-legacy-cpu-present=1', 'alioth-bt=1', 'sheng-vsync=90', 'sheng-vsync-fixed=1', 'sheng-cpufreq=1', 'nio-fb-bgra=1', 'nio-zh-cn=1')
     tokens = command.split()
     if any(tokens.count(token) != 1 for token in required):
         raise ValueError('Local command line lost or duplicated an actual required consumer')
@@ -1239,7 +1247,7 @@ title = "XNU8796 UFS kernel run %s"
 type = "xnu"
 path = "Payloads/kernel.macho"
 initrd = "Payloads/scratch-data.img"
-args = "keepsyms=1 -v vm_compressor=2 native-ufs-root=1 j716f-usb=1 sheng-data-persist=0 sheng-smp=1 armcpu-self-ipi=1 armcpu-spi-ipi=1 nio-root-lba=58840832 offline-apfs-load=1 -apfs_shared_datavolume amfi_get_out_of_my_way=1 amfi_allow_any_signature=1 wdt=-1 offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-phase=4 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-cpu-present=1 aks=1 sheng-vsync=90 sheng-vsync-fixed=1 sheng-cpufreq=1 nio-fb-bgra=1 nio-zh-cn=1"
+args = "keepsyms=1 vm_compressor=2 native-ufs-root=1 j716f-usb=1 sheng-data-persist=0 sheng-smp=1 armcpu-self-ipi=1 armcpu-spi-ipi=1 nio-root-lba=58840832 offline-apfs-load=1 -apfs_shared_datavolume amfi_get_out_of_my_way=1 wdt=-1 offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-phase=4 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-cpu-present=1 aks=1 alioth-bt=1 sheng-staged-apps=1 sheng-vsync=90 sheng-vsync-fixed=1 sheng-cpufreq=1 nio-fb-bgra=1 nio-zh-cn=1"
 ''' % meta['run_number']
     if gpu_addon:
         # Local-only GPU control, never part of the reviewed board arguments:
