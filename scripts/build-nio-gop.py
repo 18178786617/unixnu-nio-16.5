@@ -788,10 +788,12 @@ def main():
         '\n'.join(','.join('0x%02x'%v for v in firmware_bytes[i:i+32])+','for i in range(0,len(firmware_bytes),32))+'\n};\n')
     touchprobe=tree/'kits/nio/NioNovatekTouch.cpp'
     compile_one(touchprobe,out/'NioNovatekTouch.o')
-    buttonsprobe=device/'package/ButtonProbe.cpp'
-    need(buttonsprobe.is_file(),'board button probe source missing')
+    buttons_source=device/'package/ButtonProbe.cpp'
+    need(buttons_source.is_file(),'board button probe source missing')
     need((device/'package/ButtonsCore.h').is_file(),'board button core header missing')
     (out/'ButtonsCore.h').write_bytes((device/'package/ButtonsCore.h').read_bytes())
+    buttonsprobe=out/'ButtonProbe.cpp'
+    buttonsprobe.write_bytes(buttons_source.read_bytes())
     compile_one(buttonsprobe,out/'ButtonProbe.o')
     need(not any(s['name']=='__mod_init_func'for seg in np.macho((out/'NioNovatekTouch.o').read_bytes())['segments']for s in seg['sections']),
          'NIO sensor must not start from a module constructor')
