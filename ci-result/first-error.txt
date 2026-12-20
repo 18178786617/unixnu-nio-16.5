@@ -1,0 +1,35 @@
+--- ci/aes-preflight.log (raw tail) ---
+126:     {
+127:       "control": "unsupported-width-refused",
+128:       "real_backend_calls": 0
+129:     }
+130:   ],
+131:   "real_sha256_KDF_and_real_CBC": true,
+132:   "raw_Apple_hardware_keys_substituted": false,
+133:   "derived_key_scrub_all_exits_checked": true,
+134:   "darwin26_abi_enabled": false,
+135:   "kernel_abi_qualified": false,
+136:   "runtime_verified": false
+137: }
+
+--- ci/artifacts-preflight.log (raw tail) ---
+1: CI kernel-only PASS: no dmg/full-image packaging step
+2: CI artifact split PASS: nio-kernel (kernel.macho + SHA256SUMS)
+3: CI artifact split PASS: nio-kernel-logs (4 small text files only)
+4: SSH immutable full diagnostics PASS (single-file raw fetch)
+
+--- ci/gop-preflight.log (raw tail) ---
+48:   "actual_R90_low32_vptr_corruption_reproduced": true,
+49:   "source_and_donor_refusals": [
+50:     "changed source anchor     // Direct scanout state, u",
+51:     "changed source anchor     bool vsyncWanted() const {",
+52:     "changed source anchor         startVsync();startDire",
+53:     "changed source anchor         native_legacy_vsync_no"
+54:   ],
+55:   "foreign_DPU_execution_removed": true,
+56:   "original_start_completion_preserved": true,
+57:   "production338compile": "required in full macOS CI",
+58:   "runtime_verified": false
+59: }
+
+--- ci/gpu-preflight.log (raw tail) ---
