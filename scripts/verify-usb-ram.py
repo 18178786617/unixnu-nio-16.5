@@ -33,6 +33,8 @@ GPU_ADDON_KINDS = {
         'R144-local-ios16-gpu-cached-scanout',
     '936597663ae1d36fcf0af4280ece6b316c22e058dcd50ed6c67f95c1f88bcc90':
         'R145-local-ios16-gpu-cached-scanout-shader-primed',
+    '29957dad0bf73257e09e023186a6f2663c3c965af4f391500552cc61c07f0d55':
+        'R146-local-ios16-primed-plus-3layer-wallpaper-png',
     'd2aec4854c192865c5cb1429f516bc8168e0fdcd04964847cb0f69afa6840885':
         'R142-local-ios16-gpu-scanout-plus-j716f-metal-publish',
     '85257dcb2a66d8d3fe6543341796a845d253ce4f9b719ed5320907b347faa395':

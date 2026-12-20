@@ -1,0 +1,31 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1,2 +1,27 @@ native_gpu_addon_prepare
+ 	    "7400.WWDC_2022_Background-375w-812h@3x~iphone.ca/Head.png", &native_gpu_addon3_stage, &native_gpu_addon3_status);
++	/* iOS 16.5 WWDC2022 wallpaper is a 3-layer LayeredAnimation. The other two
++	 * layers images (Body.HEIC foreground, Arm.HEIC floating) also need PNG
++	 * overlays: A650 has no HEVC decoder, so a single undecodable layer makes
++	 * SpringBoard drop the whole wallpaper (black home screen). Upstream
++	 * make-wallpaper-overlay.py does the same HEIC->PNG replacement per layer. */
++	volatile int native_wallpaper_fg_stage = 0, native_wallpaper_fg_status = -1;
++	volatile int native_wallpaper_fl_stage = 0, native_wallpaper_fl_status = -1;
++	static const char fg_source[] = "/private/var/ngpu/wallpaper-fg",
++	    fg_point[] = "/Library/Wallpaper/Collections/iOS_16~iphone.wallpaperCollection/Wallpapers/"
++	    "7400.WWDC_2022-375w-812h@3x~iphone.wallpaper/7400.WWDC_2022_Foreground-375w-812h@3x~iphone.ca";
++	native_gpu_addon_mount(p, scratch, 0x800, fg_source, sizeof(fg_source), fg_point, sizeof(fg_point),
++	    "/Library/Wallpaper/Collections/iOS_16~iphone.wallpaperCollection/Wallpapers/7400.WWDC_2022-375w-812h@3x~iphone.wallpaper/"
++	    "7400.WWDC_2022_Foreground-375w-812h@3x~iphone.ca/assets/Body.HEIC",
++	    "/Library/Wallpaper/Collections/iOS_16~iphone.wallpaperCollection/Wallpapers/7400.WWDC_2022-375w-812h@3x~iphone.wallpaper/"
++	    "7400.WWDC_2022_Foreground-375w-812h@3x~iphone.ca/Body.png",
++	    &native_wallpaper_fg_stage, &native_wallpaper_fg_status);
++	static const char fl_source[] = "/private/var/ngpu/wallpaper-fl",
++	    fl_point[] = "/Library/Wallpaper/Collections/iOS_16~iphone.wallpaperCollection/Wallpapers/"
++	    "7400.WWDC_2022-375w-812h@3x~iphone.wallpaper/7400.WWDC_2022_Floating-375w-812h@3x~iphone.ca";
++	native_gpu_addon_mount(p, scratch, 0x800, fl_source, sizeof(fl_source), fl_point, sizeof(fl_point),
++	    "/Library/Wallpaper/Collections/iOS_16~iphone.wallpaperCollection/Wallpapers/7400.WWDC_2022-375w-812h@3x~iphone.wallpaper/"
++	    "7400.WWDC_2022_Floating-375w-812h@3x~iphone.ca/assets/Arm.HEIC",
++	    "/Library/Wallpaper/Collections/iOS_16~iphone.wallpaperCollection/Wallpapers/7400.WWDC_2022-375w-812h@3x~iphone.wallpaper/"
++	    "7400.WWDC_2022_Floating-375w-812h@3x~iphone.ca/Arm.png",
++	    &native_wallpaper_fl_stage, &native_wallpaper_fl_status);
+ }

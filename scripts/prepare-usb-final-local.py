@@ -53,11 +53,16 @@ RUNTIME_PUBLISH_4K_SHA = 'd2aec4854c192865c5cb1429f516bc8168e0fdcd04964847cb0f69
 RUNTIME_PRESENT_144_SHA = '926693daf5b096cff7116bc2d692c5d8d59f9621702a9508377f3929300093c3'
 # R145: present144b + iOS16.5 shader primelist (133 metallibs, official J716F pre-warming)
 RUNTIME_PRESENT_144_PRIMED_SHA = '936597663ae1d36fcf0af4280ece6b316c22e058dcd50ed6c67f95c1f88bcc90'
+# R146: primed addon + all three iOS16.5 WWDC2022 wallpaper layers as PNG (the
+# Foreground Body.HEIC and Floating Arm.HEIC overlays the A650 cannot decode).
+RUNTIME_PRESENT_144_WALLFULL_SHA = '29957dad0bf73257e09e023186a6f2663c3c965af4f391500552cc61c07f0d55'
 RUNTIME_ADDON_PACKS = {
     RUNTIME_PRESENT_144_SHA: (75440, 'f4490fddded62dc09e549662b13ff8f8041ad1243db5a63a91eb6614e55548db',
                               'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
     RUNTIME_PRESENT_144_PRIMED_SHA: (75440, 'f4490fddded62dc09e549662b13ff8f8041ad1243db5a63a91eb6614e55548db',
                                     'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
+    RUNTIME_PRESENT_144_WALLFULL_SHA: (75440, 'f4490fddded62dc09e549662b13ff8f8041ad1243db5a63a91eb6614e55548db',
+                                      'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
     RUNTIME_PUBLISH_4K_SHA: (74496, 'da9546685241178920c590799c3febf1434c5b61e0e088a3483115e9ceee0207',
                             '02ac3cb4f420994365ac7ee547c080d2ed2d76e5'),
     RUNTIME_WALLPAPER_4K_SHA: (74496, 'da9546685241178920c590799c3febf1434c5b61e0e088a3483115e9ceee0207',
@@ -92,6 +97,7 @@ RUNTIME_ADDON_PACKS = {
 GPU_ADDON_KINDS = {
     RUNTIME_PRESENT_144_SHA: 'R144-local-ios16-gpu-cached-scanout',
     RUNTIME_PRESENT_144_PRIMED_SHA: 'R145-local-ios16-gpu-cached-scanout-shader-primed',
+    RUNTIME_PRESENT_144_WALLFULL_SHA: 'R146-local-ios16-primed-plus-3layer-wallpaper-png',
     RUNTIME_PUBLISH_4K_SHA: 'R142-local-ios16-gpu-scanout-plus-j716f-metal-publish',
     RUNTIME_WALLPAPER_4K_SHA: 'R133-local-ios16-gpu-scanout-plus-iOS16-wallpaper-png',
     RUNTIME_SCANOUT_4K_SHA: 'R128-local-ios16-gpu-scanout-compute-RGhA-to-BGRX',
@@ -1247,7 +1253,7 @@ title = "XNU8796 UFS kernel run %s"
 type = "xnu"
 path = "Payloads/kernel.macho"
 initrd = "Payloads/scratch-data.img"
-args = "keepsyms=1 vm_compressor=2 native-ufs-root=1 j716f-usb=1 sheng-data-persist=0 sheng-smp=1 armcpu-self-ipi=1 armcpu-spi-ipi=1 nio-root-lba=58840832 offline-apfs-load=1 -apfs_shared_datavolume amfi_get_out_of_my_way=1 wdt=-1 offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-phase=4 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-cpu-present=1 aks=1 alioth-bt=1 sheng-staged-apps=1 owner-staged-apps=1 sheng-vsync=90 sheng-vsync-fixed=1 sheng-cpufreq=1 nio-fb-bgra=1 nio-zh-cn=1"
+args = "keepsyms=1 vm_compressor=2 native-ufs-root=1 j716f-usb=1 sheng-data-persist=0 sheng-smp=1 armcpu-self-ipi=1 armcpu-spi-ipi=1 nio-root-lba=58840832 offline-apfs-load=1 -apfs_shared_datavolume amfi_get_out_of_my_way=1 wdt=-1 offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-phase=4 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-cpu-present=1 aks=1 alioth-bt=1 owner-staged-apps=1 sheng-vsync=90 sheng-vsync-fixed=1 sheng-cpufreq=1 nio-fb-bgra=1 nio-zh-cn=1"
 ''' % meta['run_number']
     if gpu_addon:
         # Local-only GPU control, never part of the reviewed board arguments:
