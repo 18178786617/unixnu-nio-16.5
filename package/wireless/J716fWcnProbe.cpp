@@ -269,6 +269,8 @@ struct WcnState {
     int wifiSmmuSlot;
     int wifiSmmuBank;
     uint32_t wifiSmmuGfsr;
+    uint32_t wifiSmmuStep;
+    uint32_t wifiSmmuIdr[3];
     uint64_t wifiSeg0Pa;
     uint32_t wifiNumSegs;
     uint32_t wifiDmaDiag;
@@ -1749,24 +1751,55 @@ bool initWifiDmaArena(uint32_t numSegs) {
  * and QcomUsbDmaDomain's register offsets on this exact apps SMMU. */
 static int setupWifiSmmuTranslation(void) {
     if (!gSmmu.va || gWifiDma.arenaBytes < 0x800000ULL) return -1;
+    gState.wifiSmmuStep = 1u;
     const uint32_t id0 = smmuIoRead(nullptr, 0x20u);
     const uint32_t id1 = smmuIoRead(nullptr, 0x24u);
     const uint32_t id2 = smmuIoRead(nullptr, 0x28u);
+    gState.wifiSmmuIdr[0] = id0;
+    gState.wifiSmmuIdr[1] = id1;
+    gState.wifiSmmuIdr[2] = id2;
     const unsigned count = id0 & 255u;
     const unsigned banks = id1 & 255u;
     const unsigned pages = 1u << (((id1 >> 28) & 7u) + 1u);
-    if (!(id0 & (1u << 30)) || !(id2 & (1u << 12)) || count < 2u ||
-        count > 128u || banks < 2u || banks > 128u || pages > 128u) return -2;
-    const unsigned bank = banks - 2u; /* 73 is the existing bypass bank */
-    const unsigned cb = (pages + bank) * 4096u;
-    for (unsigned i = 0; i < count; ++i) {
-        if ((smmuIoRead(nullptr, 0xc00u + 4u * i) & 0xFFu) == bank) return -3;
+    const unsigned oas = smmu_bits(id2 & 15u);
+    const unsigned ias = smmu_bits((id2 >> 8) & 15u);
+    /* This board's apps SMMU uses the 4 KiB register layout (J716fSmmuBypass.h
+     * already rejects the 64 KiB layout); do not program a guessed 64 KiB CB. */
+    if (!(id0 & (1u << 30)) || !(id2 & (1u << 12)) || (id1 >> 31) ||
+        count < 2u || count > 128u || banks < 3u || banks > 128u ||
+        pages > 128u || !oas || !ias || ias < 32u) {
+        gState.wifiSmmuStep = 2u;
+        return -2;
     }
-    if (smmuIoRead(nullptr, cb) & 1u) return -4; /* bank already enabled */
 
+    gState.wifiSmmuStep = 3u;
+    const unsigned bank = banks - 2u; /* banks-1 is the existing bypass bank */
+    const unsigned cb = (pages + bank) * 4096u;
+    unsigned slot = 0xFFFFFFFFu;
+    for (unsigned i = 0; i < count; ++i) {
+        if ((smmuIoRead(nullptr, 0xc00u + 4u * i) & 0xFFu) == bank) {
+            gState.wifiSmmuStep = 3u;
+            return -3;
+        }
+        if ((smmuIoRead(nullptr, 0x800u + 4u * i) & 0xFFFFu) == kPcie0EpSid) slot = i;
+    }
+    if (slot == 0xFFFFFFFFu) { gState.wifiSmmuStep = 4u; return -6; }
+    if (smmuIoRead(nullptr, cb) & 1u) { gState.wifiSmmuStep = 5u; return -4; }
+
+    auto restoreBypass = [&]() {
+        smmuIoWrite(nullptr, cb, 0u);
+        smmuIoWrite(nullptr, 0xc00u + 4u * slot, banks - 1u);
+        smmuIoWrite(nullptr, 0x800u + 4u * slot, 0x80000000u | kPcie0EpSid);
+    };
+
+    gState.wifiSmmuStep = 6u;
     const uint64_t tableOff = (gWifiDma.arenaBytes - 0x20000ULL) & ~0xFFFull;
     const uint64_t tablePa = gWifiDma.arenaPa + tableOff;
     uint8_t *tableVa = gWifiDma.arenaVa + tableOff;
+    if (tablePa + 0x20000ULL >= (UINT64_C(1) << oas)) {
+        gState.wifiSmmuStep = 6u;
+        return -2;
+    }
     memset(tableVa, 0, 0x20000u);
     uint64_t *t = reinterpret_cast<uint64_t *>(tableVa);
     constexpr unsigned kMapPages = 16u; /* 32 MiB = 16 x 2 MiB */
@@ -1776,7 +1809,7 @@ static int setupWifiSmmuTranslation(void) {
         const uint64_t va = kWifiIovaBase + static_cast<uint64_t>(j) * 0x200000u;
         t[512u + ((va >> 21) & 511u)] = (tablePa + 0x2000u + static_cast<uint64_t>(j) * 0x1000u) | 3u;
     }
-    /* UXN/PXN, inner shareable, MAIR index1 (normal WBWA), AP=00 RW, valid page. */
+    /* UXN/PXN, nG, AF, inner shareable, MAIR index1 (normal WBWA), AP=00 RW. */
     constexpr uint64_t kLeaf = UINT64_C(0x60000000000f07);
     for (unsigned j = 0; j < kMapPages; ++j) {
         uint64_t *l3 = t + 1024u + static_cast<uint64_t>(j) * 512u;
@@ -1787,9 +1820,12 @@ static int setupWifiSmmuTranslation(void) {
     }
     cleanInv(tableVa, 0x20000u);
 
-    smmuIoWrite(nullptr, 0x1000u + 4u * bank, 0x1f300u); /* CBAR S1_TRANS/S2_BYPASS */
+    gState.wifiSmmuStep = 7u;
+    smmuIoWrite(nullptr, cb, 0u); /* context must be off while registers change */
     smmuIoWrite(nullptr, 0x1800u + 4u * bank, 1u);        /* CBA2R VA64 */
+    smmuIoWrite(nullptr, 0x1000u + 4u * bank, 0x1f300u); /* CBAR S1_TRANS/S2_BYPASS */
     smmuIoWrite(nullptr, cb + 0x38u, 0xff44u);            /* MAIR0 */
+    smmuIoWrite(nullptr, cb + 0x3Cu, 0u);                 /* MAIR1 */
     const uint32_t tcr2 = smmuIoRead(nullptr, cb + 0x10u);
     smmuIoWrite(nullptr, cb + 0x10u, (tcr2 & ~0x3801Fu) | 0x38010u | (id2 & 15u));
     smmuIoWrite(nullptr, cb + 0x30u, 0x803520u);          /* TCR: TG0/1 4K, T0SZ32, coherent */
@@ -1798,28 +1834,64 @@ static int setupWifiSmmuTranslation(void) {
                 static_cast<uint32_t>(tablePa >> 32) | (kWifiIovaAsid << 16));
     smmuIoWrite(nullptr, cb + 0x28u, 0u);
     smmuIoWrite(nullptr, cb + 0x2Cu, kWifiIovaAsid << 16);
+    smmuIoWrite(nullptr, cb + 0x58u, 0xFFFFFFFFu); /* W1C stale faults */
     if (smmuIoRead(nullptr, cb + 0x20u) != static_cast<uint32_t>(tablePa) ||
-        smmuIoRead(nullptr, 0x1000u + 4u * bank) != 0x1f300u) return -5;
-
-    unsigned slot = 0xFFFFFFFFu;
-    for (unsigned i = 0; i < count; ++i) {
-        if ((smmuIoRead(nullptr, 0x800u + 4u * i) & 0xFFFFu) == kPcie0EpSid) { slot = i; break; }
+        smmuIoRead(nullptr, cb + 0x30u) != 0x803520u ||
+        smmuIoRead(nullptr, 0x1000u + 4u * bank) != 0x1f300u ||
+        smmuIoRead(nullptr, 0x1800u + 4u * bank) != 1u) {
+        restoreBypass();
+        gState.wifiSmmuStep = 7u;
+        return -5;
     }
-    if (slot == 0xFFFFFFFFu) return -6;
+
+    gState.wifiSmmuStep = 8u;
     smmuIoWrite(nullptr, 0xc00u + 4u * slot, bank);
     smmuIoWrite(nullptr, 0x800u + 4u * slot, 0x80000000u | kPcie0EpSid);
+    if (smmuIoRead(nullptr, 0xc00u + 4u * slot) != bank ||
+        smmuIoRead(nullptr, 0x800u + 4u * slot) != (0x80000000u | kPcie0EpSid)) {
+        restoreBypass();
+        gState.wifiSmmuStep = 8u;
+        return -6;
+    }
+
+    gState.wifiSmmuStep = 9u;
     smmuIoWrite(nullptr, cb + 0x610u, kWifiIovaAsid); /* TLBIASID */
     smmuIoWrite(nullptr, cb + 0x7f0u, 0xFFFFFFFFu);   /* TLBSYNC */
-    smmuIoWrite(nullptr, cb, 0x1067u);                /* SCTLR: enable S1 */
-    if (smmuIoRead(nullptr, cb) != 0x1067u ||
-        smmuIoRead(nullptr, 0xc00u + 4u * slot) != bank) return -7;
+    bool synced = false;
+    for (unsigned i = 0; i < 1000u; ++i) {
+        if (!(smmuIoRead(nullptr, cb + 0x7f4u) & 1u)) { synced = true; break; }
+        IOSleep(1);
+    }
+    if (!synced) {
+        restoreBypass();
+        gState.wifiSmmuStep = 9u;
+        return -7;
+    }
+
+    gState.wifiSmmuStep = 10u;
+    smmuIoWrite(nullptr, cb, 0x1067u); /* SCTLR: enable S1 */
+    const uint32_t sctlr = smmuIoRead(nullptr, cb);
+    /* int-009: ASIDPNE bit12 may read back clear on this SMMU. */
+    if (!(sctlr & 1u) || (sctlr != 0x1067u && sctlr != 0x67u)) {
+        restoreBypass();
+        gState.wifiSmmuStep = 10u;
+        return -8;
+    }
+    const uint32_t fsr = smmuIoRead(nullptr, cb + 0x58u);
+    if (fsr & 0xC00001FEu) {
+        restoreBypass();
+        gState.wifiSmmuStep = 11u;
+        return -9;
+    }
 
     gWifiDma.arenaIova = kWifiIovaBase;
     gWifiDma.iovaTableOff = tableOff;
     gState.wifiSmmuSlot = static_cast<int>(slot);
     gState.wifiSmmuBank = static_cast<int>(bank);
-    IOLog("[J716F wcn] wifi S1 translation IOVA 0x%llx -> PA 0x%llx bank=%u slot=%u\n",
-          kWifiIovaBase, gWifiDma.arenaPa, bank, slot);
+    gState.wifiSmmuStep = 100u;
+    gState.wifiDmaDiag = 0u;
+    IOLog("[J716F wcn] wifi S1 translation IOVA 0x%llx -> PA 0x%llx bank=%u slot=%u id=%08x/%08x/%08x\n",
+          kWifiIovaBase, gWifiDma.arenaPa, bank, slot, id0, id1, id2);
     return 0;
 }
 
@@ -2033,6 +2105,59 @@ void mhiBarWrite(void *ctx, uint32_t reg, uint32_t val) {
 
 }  // namespace
 
+/* Staged WIFI validation: only PCIe link + SMMU S1 arena, no QCA6390 MHI
+ * firmware download. This isolates the change that hung run206. */
+extern "C" int j716f_wcn_wifi_smmu_now(void) {
+    ensureMapped();
+    gState.wifiFwAttempted = true;
+    gState.wifiFwStage = 3;
+    gState.wifiFwErr = 0;
+    gState.wifiSmmuSlot = -1;
+    gState.wifiSmmuBank = -1;
+    gState.wifiSmmuGfsr = 0u;
+    gState.wifiSmmuStep = 0u;
+    gState.wifiSmmuIdr[0] = gState.wifiSmmuIdr[1] = gState.wifiSmmuIdr[2] = 0u;
+    gState.wifiSeg0Pa = 0ULL;
+    gState.wifiNumSegs = 0u;
+    gState.wifiDmaDiag = sWcnDmaDiag;
+
+    if (gState.wifiStage < 12 || (gState.epId & 0xFFFFu) != 0x17CBu) {
+        const int prc = j716f_wcn_wifi_probe_now();
+        if (prc != 0 || gState.wifiStage < 12) {
+            gState.wifiFwErr = prc ? prc : -19;
+            return gState.wifiFwErr;
+        }
+    }
+    if (!gSmmu.va) {
+        gState.wifiFwErr = -12;
+        return -12;
+    }
+    const struct smmu_io sio = {nullptr, smmuIoRead, smmuIoWrite};
+    const struct smmu_plan plan = smmu_plan_bypass(&sio, kPcie0EpSid, 0x80000000ULL, 0x7FFFFFFFULL);
+    gState.wifiSmmuSlot = static_cast<int>(plan.slot);
+    gState.wifiSmmuBank = static_cast<int>(plan.bank);
+    if (const char *serr = smmu_configure_bypass(&sio, &plan, kPcie0EpSid)) {
+        IOLog("[J716F wcn] wifi.smmu bypass prep failed: %s\n", serr);
+        gState.wifiFwErr = -5;
+        return -5;
+    }
+    const uint32_t amssSize = j716f_wcn_wifi_amss_fw_size;
+    const uint32_t numSegs = (amssSize + kWifiSegSize - 1u) / kWifiSegSize;
+    if (numSegs == 0u || numSegs > kWifiMaxSegs) {
+        gState.wifiFwErr = -27;
+        return -27;
+    }
+    if (!initWifiDmaArena(numSegs)) {
+        gState.wifiFwErr = -12;
+        return -12;
+    }
+    gState.wifiSeg0Pa = gWifiDma.seg[0].iova;
+    gState.wifiNumSegs = numSegs;
+    gState.wifiFwStage = 4;
+    gState.wifiFwErr = 0;
+    return 0;
+}
+
 extern "C" int j716f_wcn_wifi_fw_now(void) {
     ensureMapped();
     gState.wifiFwAttempted = true;
@@ -2041,6 +2166,8 @@ extern "C" int j716f_wcn_wifi_fw_now(void) {
     gState.wifiSmmuSlot = -1;
     gState.wifiSmmuBank = -1;
     gState.wifiSmmuGfsr = 0u;
+    gState.wifiSmmuStep = 0u;
+    gState.wifiSmmuIdr[0] = gState.wifiSmmuIdr[1] = gState.wifiSmmuIdr[2] = 0u;
     gState.wifiSeg0Pa = 0ULL;
     gState.wifiNumSegs = 0u;
     gState.wifiDmaDiag = sWcnDmaDiag;
@@ -3449,10 +3576,11 @@ extern "C" void j716f_wcn_snapshot(char *out, size_t cap) {
         }
         if (gState.wifiFwAttempted) {
             appendf(out, cap, pos,
-                    "[usb] WCN_WIFI_FW: stg=%d err=%d amss=%uB(%useg) seg0=0x%llx smmu=%d/%d(gfsr=0x%x) dma=%u probe=0x%llx/m%u msi=0x%08x sink=0x%x | ph=%u merr=%u@%u ee=0x%x st=0x%x bhi=0x%08x/%08x bhie=0x%08x mhist=0x%08x ev=%u ms=%u\r\n",
+                    "[usb] WCN_WIFI_FW: stg=%d err=%d amss=%uB(%useg) seg0=0x%llx smmu=%d/%d(gfsr=0x%x step=%u id=%08x/%08x/%08x) dma=%u probe=0x%llx/m%u msi=0x%08x sink=0x%x | ph=%u merr=%u@%u ee=0x%x st=0x%x bhi=0x%08x/%08x bhie=0x%08x mhist=0x%08x ev=%u ms=%u\r\n",
                     gState.wifiFwStage, gState.wifiFwErr, j716f_wcn_wifi_amss_fw_size,
                     gState.wifiNumSegs, static_cast<unsigned long long>(gState.wifiSeg0Pa),
                     gState.wifiSmmuSlot, gState.wifiSmmuBank, gState.wifiSmmuGfsr,
+                    gState.wifiSmmuStep, gState.wifiSmmuIdr[0], gState.wifiSmmuIdr[1], gState.wifiSmmuIdr[2],
                     gState.wifiDmaDiag, static_cast<unsigned long long>(sWcnDmaProbePa),
                     sWcnDmaProbeMode,
                     gState.wifiMsiCapAfter, gState.wifiSinkWord0,

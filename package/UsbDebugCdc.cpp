@@ -137,6 +137,7 @@ extern volatile int native_staged_union_status __attribute__((weak_import));
 extern volatile int native_ls_store_status __attribute__((weak_import));
 extern int j716f_wcn_wifi_probe_now(void) __attribute__((weak_import));
 extern void j716f_wcn_snapshot(char *, size_t) __attribute__((weak_import));
+extern int j716f_wcn_wifi_smmu_now(void) __attribute__((weak_import));
 extern int j716f_wcn_wifi_fw_now(void) __attribute__((weak_import));
 extern int j716f_wcn_wifi_qmi_now(void) __attribute__((weak_import));
 extern void nio_touch_test_report(char *, size_t, bool) __attribute__((weak_import));
@@ -1319,6 +1320,15 @@ static void handleCommand(TerminalSession &s, const char *raw) {
             j716f_wcn_snapshot(wbuf, sizeof(wbuf));
             s.reply.writeStr(wbuf);
         } else s.reply.writeStr("[usb] WCN.WIFI: unavailable\r\n");
+    } else if (strEq(raw, "wcn.wifi.smmu")) {
+        if (&j716f_wcn_wifi_smmu_now && &j716f_wcn_snapshot) {
+            const int rc = j716f_wcn_wifi_smmu_now();
+            snprintf(buf, sizeof(buf), "[usb] WCN.WIFI.SMMU: rc=%d\r\n", rc);
+            s.reply.writeStr(buf);
+            static char wbuf[8192];
+            j716f_wcn_snapshot(wbuf, sizeof(wbuf));
+            s.reply.writeStr(wbuf);
+        } else s.reply.writeStr("[usb] WCN.WIFI.SMMU: unavailable\r\n");
     } else if (strEq(raw, "wcn.wifi.fw")) {
         if (&j716f_wcn_wifi_fw_now && &j716f_wcn_snapshot) {
             const int rc = j716f_wcn_wifi_fw_now();
