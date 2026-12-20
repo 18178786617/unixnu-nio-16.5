@@ -139,7 +139,6 @@ def emit_firmware_stub():
         'uint32_t qbt_transport_tx_pending(void) { return 0; }\n'
         'uint32_t qbt_transport_tx_take(uint8_t *d, uint32_t n) {(void)d;(void)n; return 0;}\n'
         'bool qbt_transport_active(void) { return false; }\n'
-        'bool j716f_wcn_dma_arena(uint64_t *pa, uint64_t *bytes) {(void)pa;(void)bytes; return false;}\n'
         'void j716f_wifi_stack_start_async(void) {}\n'
         'int j716f_wifi_stack_start(void) { return -1; }\n',
         encoding='utf-8', newline='\n')

@@ -48,7 +48,31 @@ extern const uint8_t j716f_wcn_wifi_m3_fw[];
 extern const uint32_t j716f_wcn_wifi_m3_fw_size;
 extern const uint8_t j716f_wcn_wifi_bdf_fw[];
 extern const uint32_t j716f_wcn_wifi_bdf_fw_size;
-extern bool j716f_wcn_dma_arena(uint64_t *outPa, uint64_t *outBytes) __attribute__((weak_import));
+/* NIO: allocate a physically contiguous, <4 GiB, 8 MiB-aligned DMA arena for
+ * QCA6390 BHIe/MHI firmware download. The upstream J716F carves this out of
+ * DarwinBoot outside-memory; NIO boots a plain 6 GiB RAM map, so allocate it
+ * here with the same IOBufferMemoryDescriptor::inTaskWithPhysicalMask path
+ * already proven by GpuProbe.cpp. Persist across probe calls. */
+static IOBufferMemoryDescriptor *sWcnDmaArena = nullptr;
+static uint64_t sWcnDmaArenaPa = 0ULL, sWcnDmaArenaBytes = 0ULL;
+bool j716f_wcn_dma_arena(uint64_t *outPa, uint64_t *outBytes) {
+    if (!sWcnDmaArena) {
+        constexpr size_t kArena = 8u * 1024u * 1024u; /* >= 0x800000, 9 segs + meta */
+        sWcnDmaArena = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
+            kernel_task,
+            static_cast<IOOptionBits>(kIODirectionInOut) |
+                static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous),
+            kArena, 0x000000FFFFE00000ULL); /* <4 GiB and 8 MiB aligned */
+        if (sWcnDmaArena && sWcnDmaArena->prepare() == kIOReturnSuccess) {
+            sWcnDmaArenaPa = sWcnDmaArena->getPhysicalSegment(0, nullptr);
+            sWcnDmaArenaBytes = (sWcnDmaArenaPa & 0x7FFFFFULL) ? 0ULL : kArena;
+        }
+    }
+    if (!sWcnDmaArenaPa || !sWcnDmaArenaBytes) return false;
+    if (outPa) *outPa = sWcnDmaArenaPa;
+    if (outBytes) *outBytes = sWcnDmaArenaBytes;
+    return true;
+}
 extern void proc_iterate(unsigned, int (*)(struct proc *, void *), void *,
                          int (*)(struct proc *, void *), void *) __attribute__((weak_import));
 extern int proc_pid(struct proc *) __attribute__((weak_import));
