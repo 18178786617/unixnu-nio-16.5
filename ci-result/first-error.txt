@@ -1,0 +1,51 @@
+--- nio/ios-16.5-20F66/nio/logs/kernel.log ---
+4206:              LD mach.development.bcm2837.unstripped
+4207: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+4208: Undefined symbols for architecture arm64:
+4209:   "_j716f_wcn_dma_arena", referenced from:
+4210:       _j716f_wcn_wifi_fw_now in libNioWifi.a(J716fWcnProbe.o)
+4211:   "_j716f_wifi_stack_start", referenced from:
+4228:   "_qbt_transport_tx_take", referenced from:
+4229:       (anonymous namespace)::btSvcWorker(void*, int) in libNioWifi.a(J716fWcnProbe.o)
+4230: ld: symbol(s) not found for architecture arm64
+4231: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+4232: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+4233: make[2]: *** [build_all] Error 2
+4234: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- ci/build-console.log ---
+106:   "_nio_volatile_open_result", referenced from:
+107:       _is_io_service_open_extended in IOUserClient.cpo
+108: ld: symbol(s) not found for architecture arm64
+109: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+110: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+111: make[2]: *** [build_all] Error 2
+112: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+143: + bash /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-xnu-4k-baseline.sh
+144: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+145: Undefined symbols for architecture arm64:
+146:   "_j716f_wcn_dma_arena", referenced from:
+147:       _j716f_wcn_wifi_fw_now in libNioWifi.a(J716fWcnProbe.o)
+148:   "_j716f_wifi_stack_start", referenced from:
+165:   "_qbt_transport_tx_take", referenced from:
+166:       (anonymous namespace)::btSvcWorker(void*, int) in libNioWifi.a(J716fWcnProbe.o)
+167: ld: symbol(s) not found for architecture arm64
+168: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+169: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+170: make[2]: *** [build_all] Error 2
+171: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871380: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871381: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871382: Undefined symbols for architecture arm64:
+871383:   "_j716f_skip_setup_plist", referenced from:
+871384:       _native_iconstate_prepare in kern_exec.o
+871385:   "_native_legacy_display_late_probe", referenced from:
+871409:   "_nio_volatile_open_result", referenced from:
+871410:       _is_io_service_open_extended in IOUserClient.cpo
+871411: ld: symbol(s) not found for architecture arm64
+871412: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871413: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871414: make[2]: *** [build_all] Error 2
+871415: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
