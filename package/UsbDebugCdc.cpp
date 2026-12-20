@@ -1257,14 +1257,12 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         s.reply.writeStr(buf);
     } else if (strEq(raw, "buttons") || strEq(raw, "buttons.status")) {
         if(&native_buttons_stats){
-            snprintf(buf,sizeof(buf),"[usb] BUTTONS: state=%d loops=%d sinks=%d mask=%d pon=%d gpio=%d apids=%d err=%d pdc=%d extra=%d
-",
+            snprintf(buf,sizeof(buf),"[usb] BUTTONS: state=%d loops=%d sinks=%d mask=%d pon=%d gpio=%d apids=%d err=%d pdc=%d extra=%d\r\n",
                 native_buttons_stats[0],native_buttons_stats[1],native_buttons_stats[2],native_buttons_stats[3],
                 native_buttons_stats[4],native_buttons_stats[5],native_buttons_stats[9],native_buttons_stats[8],
                 native_buttons_stats[7],native_buttons_stats[6]);
             s.reply.writeStr(buf);
-        } else s.reply.writeStr("[usb] BUTTONS: unavailable
-");
+        } else s.reply.writeStr("[usb] BUTTONS: unavailable\r\n");
     } else if (strEq(raw, "keyevents.state")) {
         snprintf(buf,sizeof(buf),"[usb] KEYEVENTS: provider=official42ff83e-notify-volatile-state stage=%u status=%d subscriptions=%u general=%u last_interest_status=%d refused_opens=%u keys=unavailable state_queries=blank-volatile-only SEP=unavailable\r\n",
                  &nio_keyevents_stage?nio_keyevents_stage:0u,&nio_keyevents_status?nio_keyevents_status:-1,
