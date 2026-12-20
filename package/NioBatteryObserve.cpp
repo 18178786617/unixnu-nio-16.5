@@ -19,7 +19,7 @@
 #include <libkern/c++/OSSharedPtr.h>
 #include <stdint.h>
 #include <stddef.h>
-#include <stdio.h>
+// No <stdio.h> in the XNU kernel SDK: snprintf comes from <IOKit/IOLib.h>.
 #include <string.h>
 
 // ---- Strong symbols consumed by UsbDebugCdc's `battery` command -------------
