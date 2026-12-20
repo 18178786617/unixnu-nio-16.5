@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Build the QCA6390 wireless *hardware probe* for TB-J716F on iOS 16.5.
 
+Diagnostic note: on-device wcn.wifi.fw reaches Stage 4; the in-kernel DMA
+arena fallback (32/16/8 MiB) is required because NIO cannot source an external
+outside-memory carveout like upstream J716F.
+
 Phase 1 (this script): compile the official J716F wireless probe subset
 (J716fWcnProbe.cpp + MHI/QRTR + firmware stubs) into a standalone archive.
 Real QCA6390 firmware (amss20/m3/bdwlan) is embedded via .incbin from
