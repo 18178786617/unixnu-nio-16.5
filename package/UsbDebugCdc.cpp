@@ -127,6 +127,9 @@ extern volatile int native_staged_apps_files __attribute__((weak_import));
 extern volatile int native_staged_apps_failed __attribute__((weak_import));
 extern volatile int native_staged_apps_error __attribute__((weak_import));
 extern volatile int native_iconstate_status __attribute__((weak_import));
+extern volatile int native_staged_union_stage __attribute__((weak_import));
+extern volatile int native_staged_union_status __attribute__((weak_import));
+extern volatile int native_ls_store_status __attribute__((weak_import));
 extern int j716f_wcn_wifi_probe_now(void) __attribute__((weak_import));
 extern void j716f_wcn_snapshot(char *, size_t) __attribute__((weak_import));
 extern int j716f_wcn_wifi_fw_now(void) __attribute__((weak_import));
@@ -1277,6 +1280,15 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         snprintf(buf,sizeof(buf),"[usb] ICONSTATE: status=%d (bytes written or -errno; -2=writer unlinked)\r\n",
             &native_iconstate_status?native_iconstate_status:-1);
         s.reply.writeStr(buf);
+    } else if (strEq(raw, "apps")) {
+        snprintf(buf,sizeof(buf),
+            "[usb] APPS: union=%d/%d staged=%d/%d ls=%d\r\n",
+            &native_staged_union_stage?native_staged_union_stage:0,
+            &native_staged_union_status?native_staged_union_status:-1,
+            &native_staged_apps_stage?native_staged_apps_stage:0,
+            &native_staged_apps_files?native_staged_apps_files:0,
+            &native_ls_store_status?native_ls_store_status:-1);
+        s.reply.writeStr(buf);
     } else if (strEq(raw, "wcn") || strEq(raw, "wcn.status")) {
         if (&j716f_wcn_snapshot) {
             static char wbuf[4096];
@@ -1731,7 +1743,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if (strEq(raw, "ping")) {
         s.reply.writeStr("[usb] PONG TB-J716F\r\n");
     } else if (strEq(raw, "features")) {
-        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag ioclient.state vsync addon.status addon.inspect gpu.clients panel.probe ping status info smp metal metal.abi uptime bootargs display usb touch gpu.status gpu.start data.status iconstate wcn wcn.wifi wcn.wifi.fw wcn.wifi.qmi replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag ioclient.state vsync addon.status addon.inspect gpu.clients panel.probe ping status info smp metal metal.abi uptime bootargs display usb touch gpu.status gpu.start data.status iconstate apps wcn wcn.wifi wcn.wifi.fw wcn.wifi.qmi replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "help")) {
         s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status panel.probe replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "info") || strEq(raw, "uptime") || strEq(raw, "status")) {

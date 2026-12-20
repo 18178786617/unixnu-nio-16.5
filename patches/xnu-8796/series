@@ -78,3 +78,4 @@ nio-kext-data-const-stays-writable.patch
 nio-kernel-data-const-stays-writable.patch
 nio-skip-incompatible-security-kexts.patch
 nio-boot-state-observer.patch
+zzyc-official-apps-union.patch
