@@ -205,10 +205,14 @@ static void observe(Maps &m) {
         return;
     }
     native_battery_error = 0;
+    // SMB5 CHG_STAGE uses only bits 2:0 (1 trickle .. 5 terminate, 7 disabled);
+    // the upper bits are independent status flags (J716fBattery.cpp: s->stage=stage&7).
+    const unsigned stg = stage & 7u;
+    const unsigned external = (vbus & 0x10u) ? 1u : 0u;  // USB VBUS present
     snprintf(native_battery_row, sizeof(native_battery_row),
-             "pct=%u% mv=%d ma=%d chg=%u stg=%u vbus=%u design=%umAh",
+             "pct=%u%% mv=%d ma=%d chg=%u stg=%u vbus=%u design=%umAh",
              percent(msoc), voltage_mv(vbat), current_ma(ibat),
-             charging(stage) ? 1u : 0u, stage, (vbus & 0x10u) ? 1u : 0u, kDesignMah);
+             (charging(stg) && external) ? 1u : 0u, stg, external, kDesignMah);
     native_battery_published = 1u;
 }
 
