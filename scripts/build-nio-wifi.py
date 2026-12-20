@@ -130,6 +130,8 @@ def main():
         'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
         'objects': [str(o.relative_to(TREE)) for o in objs],
         'symbols': ['j716f_wcn_wifi_probe_now', 'j716f_wcn_snapshot'],
+        'firmware_stubs': True,  # zero-size; PCIe/link probe works without firmware
+        'probe_only': True,      # no ath11k stack, no en0, no bootarg
     }
     (OUT / 'build-report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(report, indent=2))
