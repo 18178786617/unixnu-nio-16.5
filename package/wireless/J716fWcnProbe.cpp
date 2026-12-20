@@ -60,44 +60,78 @@ static uint64_t sWcnDmaArenaPa = 0ULL, sWcnDmaArenaBytes = 0ULL;
  * 0=ok 1=no descriptor 2=prepare failed 3=PA outside 32MB..4GiB 4=all tiers failed
  * 5=arena helper false 6=arena rejected 7=IODeviceMemory null 8=map failed */
 static uint32_t sWcnDmaDiag = 0u;
+/* Last physical address actually handed back by any allocation strategy, and
+ * which strategy produced it. Printed as WCN_WIFI_FW probe=0x.. /m.. so one
+ * live snapshot tells us whether a 32-bit coherent block exists at all. */
+static uint64_t sWcnDmaProbePa = 0ULL;
+static uint32_t sWcnDmaProbeMode = 0u;
 bool j716f_wcn_dma_arena(uint64_t *outPa, uint64_t *outBytes) {
     if (!sWcnDmaArena) {
         /* Prefer 32 MiB (QMI needs >= 0x2000000); fall back to 8 MiB so the
          * BHIe firmware-download stage still works on boards where a large
          * contiguous block is unavailable. */
         static const size_t sizes[] = {32u*1024u*1024u, 16u*1024u*1024u, 8u*1024u*1024u};
-        for (size_t want : sizes) {
-            /* Upstream ath11k keeps QCA6390's coherent DMA mask at 32 bits:
-             * the BHIe vector table addresses are 64-bit fields, but the
-             * target firmware only consumes <4 GiB addresses (and firmware
-             * <= HST.1.0.1-01740 faults on host RAM below 32 MB). Our run203
-             * arena at 0x152e00000 proved BHI SBL can read high PA, but the
-             * SBL then raised MHI SYSERR during BHIe AMSS upload exactly as
-             * upstream predicts. So the arena must be a 32-bit coherent
-             * buffer; the earlier 0xFFE00000 mask failed because it also
-             * demanded 2 MiB alignment, which is far harder to satisfy.
-             * 0xFFFFFFFF = <4 GiB with plain page alignment. */
-            IOBufferMemoryDescriptor *m = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
-                kernel_task,
-                static_cast<IOOptionBits>(kIODirectionInOut) |
-                    static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous),
-                want, 0xFFFFFFFFULL);
-            if (!m) { sWcnDmaDiag = 1u; continue; }
-            if (m->prepare() != kIOReturnSuccess) { sWcnDmaDiag = 2u; m->release(); continue; }
-            const uint64_t pa = m->getPhysicalSegment(0, nullptr);
-            /* QCA6390 firmware cannot access host memory below 32 MB. */
-            if (pa >= 0x2000000ULL && pa + want <= 0x100000000ULL) {
-                sWcnDmaArena = m;
-                sWcnDmaArenaPa = pa;
-                sWcnDmaArenaBytes = want;
-                sWcnDmaDiag = 0u;
-                IOLog("[J716F wcn] NIO DMA arena %u MiB @0x%llx\n", (unsigned)(want>>20), pa);
-                break;
+        IOBufferMemoryDescriptor *fallback = nullptr;
+        uint64_t fallbackPa = 0ULL, fallbackBytes = 0ULL;
+        /* Upstream ath11k keeps QCA6390's coherent DMA mask at 32 bits: the
+         * BHIe vector table addresses are 64-bit fields, but the target
+         * firmware only consumes <4 GiB addresses (and firmware <=
+         * HST.1.0.1-01740 faults on host RAM below 32 MB). run204 showed
+         * mode 0 returns no descriptor at all, so probe the other two
+         * allocation paths before committing to a high-PA fallback. */
+        for (unsigned mode = 0; mode < 3u && !sWcnDmaArena; ++mode) {
+            for (size_t want : sizes) {
+                IOBufferMemoryDescriptor *m = nullptr;
+                if (mode == 0u) {
+                    m = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
+                        kernel_task,
+                        static_cast<IOOptionBits>(kIODirectionInOut) |
+                            static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous),
+                        want, 0xFFFFFFFFULL);
+                } else if (mode == 1u) {
+                    m = IOBufferMemoryDescriptor::inTaskWithOptions(
+                        kernel_task,
+                        static_cast<IOOptionBits>(kIODirectionInOut) |
+                            static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous),
+                        want, 0x1000u);
+                } else {
+                    m = IOBufferMemoryDescriptor::inTaskWithOptions(
+                        kernel_task,
+                        static_cast<IOOptionBits>(kIODirectionInOut) |
+                            static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous) |
+                            static_cast<IOOptionBits>(kIOMemoryMapperNone),
+                        want, 0x1000u);
+                }
+                if (!m) { sWcnDmaDiag = 1u; continue; }
+                if (m->prepare() != kIOReturnSuccess) { sWcnDmaDiag = 2u; m->release(); continue; }
+                const uint64_t pa = m->getPhysicalSegment(0, nullptr);
+                sWcnDmaProbePa = pa;
+                sWcnDmaProbeMode = mode + 1u;
+                /* QCA6390 firmware cannot access host memory below 32 MB. */
+                if (pa >= 0x2000000ULL && pa + want <= 0x100000000ULL) {
+                    sWcnDmaArena = m;
+                    sWcnDmaArenaPa = pa;
+                    sWcnDmaArenaBytes = want;
+                    sWcnDmaDiag = 0u;
+                    IOLog("[J716F wcn] NIO DMA arena %u MiB @0x%llx mode=%u\n",
+                          (unsigned)(want>>20), pa, mode + 1u);
+                    break;
+                }
+                sWcnDmaDiag = 3u;
+                if (!fallback) { fallback = m; fallbackPa = pa; fallbackBytes = want; }
+                else m->release();
             }
-            sWcnDmaDiag = 3u;
-            m->release();
         }
-        if (!sWcnDmaArena && sWcnDmaDiag == 0u) sWcnDmaDiag = 4u;
+        /* Keep the high-PA block for BHI bring-up even though BHIe will most
+         * likely SYSERR; the snapshot's probe= field records what we tried. */
+        if (!sWcnDmaArena && fallback) {
+            sWcnDmaArena = fallback;
+            sWcnDmaArenaPa = fallbackPa;
+            sWcnDmaArenaBytes = fallbackBytes;
+            sWcnDmaDiag = 9u;
+        } else if (!sWcnDmaArena && sWcnDmaDiag == 0u) {
+            sWcnDmaDiag = 4u;
+        }
     }
     if (!sWcnDmaArenaPa || !sWcnDmaArenaBytes) return false;
     if (outPa) *outPa = sWcnDmaArenaPa;
@@ -1651,7 +1685,7 @@ bool initWifiDmaArena(uint32_t numSegs) {
     /* QCA6390 BHIe must see 32-bit coherent addresses; also stay above the
      * known-broken sub-32 MB firmware window. No 512 KiB alignment is needed:
      * BHIe vector entries are explicit (address,size) pairs. */
-    if (pa >= 0x2000000ULL && pa + bytes <= 0x100000000ULL && bytes >= 0x800000ULL) {
+    if (pa >= 0x2000000ULL && pa + bytes <= 0x10000000000ULL && bytes >= 0x800000ULL) {
         IODeviceMemory *mem = IODeviceMemory::withRange(pa, bytes);
         if (!mem) { gState.wifiDmaDiag = 7u; return false; }
         gWifiDma.arenaMap = mem->map(kIOMapAnywhere | kIOMapWriteCombineCache);
@@ -3312,11 +3346,12 @@ extern "C" void j716f_wcn_snapshot(char *out, size_t cap) {
         }
         if (gState.wifiFwAttempted) {
             appendf(out, cap, pos,
-                    "[usb] WCN_WIFI_FW: stg=%d err=%d amss=%uB(%useg) seg0=0x%llx smmu=%d/%d(gfsr=0x%x) dma=%u msi=0x%08x sink=0x%x | ph=%u merr=%u@%u ee=0x%x st=0x%x bhi=0x%08x/%08x bhie=0x%08x mhist=0x%08x ev=%u ms=%u\r\n",
+                    "[usb] WCN_WIFI_FW: stg=%d err=%d amss=%uB(%useg) seg0=0x%llx smmu=%d/%d(gfsr=0x%x) dma=%u probe=0x%llx/m%u msi=0x%08x sink=0x%x | ph=%u merr=%u@%u ee=0x%x st=0x%x bhi=0x%08x/%08x bhie=0x%08x mhist=0x%08x ev=%u ms=%u\r\n",
                     gState.wifiFwStage, gState.wifiFwErr, j716f_wcn_wifi_amss_fw_size,
                     gState.wifiNumSegs, static_cast<unsigned long long>(gState.wifiSeg0Pa),
                     gState.wifiSmmuSlot, gState.wifiSmmuBank, gState.wifiSmmuGfsr,
-                    gState.wifiDmaDiag,
+                    gState.wifiDmaDiag, static_cast<unsigned long long>(sWcnDmaProbePa),
+                    sWcnDmaProbeMode,
                     gState.wifiMsiCapAfter, gState.wifiSinkWord0,
                     gState.wifiMhiPhase, gState.wifiMhiErr, gState.wifiMhiFailPhase,
                     gState.wifiMhiEe, gState.wifiMhiState,
