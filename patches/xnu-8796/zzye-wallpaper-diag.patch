@@ -1,0 +1,34 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 036acec..07d585a 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -6903,7 +6903,28 @@ native_owner_cache_prepare(proc_t p, user_addr_t scratch, user_addr_t *envp)
+ #endif
+ 	*envp = scratch + 0x500;
+ #else
+-	*envp = USER_ADDR_NULL;
++	/* Upstream j716f wallpaper diagnostics (bootarg-gated, default off): the
++	 * owner Metal runtime already reads NATIVE_METAL_FREEZE_WALLPAPER and
++	 * NATIVE_METAL_DUMP_CB, but the trimmed plugin has no bootarg bridge. Inject
++	 * them into launchd's environment so every Poster/Widget child inherits
++	 * them. nio-wp-diag=1 freezes the first wallpaper frame; =2 dumps the first
++	 * command buffers' textures into the runtime cache log for black-frame
++	 * isolation. No effect unless the bootarg is present. */
++	{
++		uint32_t wp_diag = 0;
++		PE_parse_boot_argn("nio-wp-diag", &wp_diag, sizeof wp_diag);
++		if (wp_diag == 1) {
++			static const char we[] = "NATIVE_METAL_FREEZE_WALLPAPER=1";
++			user64_addr_t wv[2] = {scratch + 0x400, USER_ADDR_NULL};
++			if (!copyout(we, wv[0], sizeof we) &&
++			    !copyout(wv, scratch + 0x600, sizeof wv)) *envp = scratch + 0x600;
++		} else if (wp_diag == 2) {
++			static const char we[] = "NATIVE_METAL_DUMP_CB=1:6";
++			user64_addr_t wv[2] = {scratch + 0x400, USER_ADDR_NULL};
++			if (!copyout(we, wv[0], sizeof we) &&
++			    !copyout(wv, scratch + 0x600, sizeof wv)) *envp = scratch + 0x600;
++		} else *envp = USER_ADDR_NULL;
++	}
+ #endif
+ 	native_owner_cache_stage = 6;
+ done:
