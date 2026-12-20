@@ -57,7 +57,7 @@ static IOBufferMemoryDescriptor *sWcnDmaArena = nullptr;
 static uint64_t sWcnDmaArenaPa = 0ULL, sWcnDmaArenaBytes = 0ULL;
 /* Exposed through WCN_WIFI_FW dma= so a failed arena can be diagnosed from the
  * live COM4 snapshot instead of a blind -12 at wifi firmware stage 4.
- * 0=ok 1=no descriptor 2=prepare failed 3=bad alignment 4=all tiers failed
+ * 0=ok 1=no descriptor 2=prepare failed 3=PA outside 32MB..4GiB 4=all tiers failed
  * 5=arena helper false 6=arena rejected 7=IODeviceMemory null 8=map failed */
 static uint32_t sWcnDmaDiag = 0u;
 bool j716f_wcn_dma_arena(uint64_t *outPa, uint64_t *outBytes) {
@@ -67,29 +67,26 @@ bool j716f_wcn_dma_arena(uint64_t *outPa, uint64_t *outBytes) {
          * contiguous block is unavailable. */
         static const size_t sizes[] = {32u*1024u*1024u, 16u*1024u*1024u, 8u*1024u*1024u};
         for (size_t want : sizes) {
-            /* pipa/nio has almost no physically contiguous RAM below 4 GiB:
-             * GpuProbe.cpp hit the same wall and moved its coherent metadata
-             * to a 2^40 mask; the BT GENI DMA path on this very board already
-             * uses inTaskWithOptions + kIOMemoryMapperNone + 64-bit PA and
-             * works. The QCA6390 path is safe to do the same: the apps SMMU
-             * is configured in a real stage-2 bypass bank (full physical
-             * width, see J716fSmmuBypass.h), BHIe table entries and MHI
-             * context base registers are all 64-bit. The old 0xFFE00000
-             * (<4 GiB) mask made every tier fail with no arena at all.
-             * Request 2 MiB physical alignment directly (also satisfies the
-             * 512 KiB segment alignment initWifiDmaArena() requires) and
-             * avoid the IOMapper's 32-bit address-bit restriction. */
-            IOBufferMemoryDescriptor *m = IOBufferMemoryDescriptor::inTaskWithOptions(
+            /* Upstream ath11k keeps QCA6390's coherent DMA mask at 32 bits:
+             * the BHIe vector table addresses are 64-bit fields, but the
+             * target firmware only consumes <4 GiB addresses (and firmware
+             * <= HST.1.0.1-01740 faults on host RAM below 32 MB). Our run203
+             * arena at 0x152e00000 proved BHI SBL can read high PA, but the
+             * SBL then raised MHI SYSERR during BHIe AMSS upload exactly as
+             * upstream predicts. So the arena must be a 32-bit coherent
+             * buffer; the earlier 0xFFE00000 mask failed because it also
+             * demanded 2 MiB alignment, which is far harder to satisfy.
+             * 0xFFFFFFFF = <4 GiB with plain page alignment. */
+            IOBufferMemoryDescriptor *m = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
                 kernel_task,
                 static_cast<IOOptionBits>(kIODirectionInOut) |
-                    static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous) |
-                    static_cast<IOOptionBits>(kIOMemoryMapperNone),
-                want, 0x200000u); /* 2 MiB */
+                    static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous),
+                want, 0xFFFFFFFFULL);
             if (!m) { sWcnDmaDiag = 1u; continue; }
             if (m->prepare() != kIOReturnSuccess) { sWcnDmaDiag = 2u; m->release(); continue; }
-            const uint64_t pa = m->getPhysicalSegment(0, nullptr, kIOMemoryMapperNone);
-            const uint64_t align_mask = 0x1FFFFFULL;
-            if (pa && (pa & align_mask) == 0ULL) {
+            const uint64_t pa = m->getPhysicalSegment(0, nullptr);
+            /* QCA6390 firmware cannot access host memory below 32 MB. */
+            if (pa >= 0x2000000ULL && pa + want <= 0x100000000ULL) {
                 sWcnDmaArena = m;
                 sWcnDmaArenaPa = pa;
                 sWcnDmaArenaBytes = want;
@@ -1651,11 +1648,10 @@ bool initWifiDmaArena(uint32_t numSegs) {
         gState.wifiDmaDiag = 5u;
         return false;
     }
-    /* The SMMU bypass bank is stage-2 pass-through with full physical width,
-     * so the arena is no longer forced under 4 GiB (there is none on this
-     * board). Keep the 2^40 roof and the 512 KiB segment alignment. */
-    if (pa > 0ULL && pa + bytes <= 0x10000000000ULL && bytes >= 0x800000ULL &&
-        (pa & 0x7FFFFULL) == 0ULL) {
+    /* QCA6390 BHIe must see 32-bit coherent addresses; also stay above the
+     * known-broken sub-32 MB firmware window. No 512 KiB alignment is needed:
+     * BHIe vector entries are explicit (address,size) pairs. */
+    if (pa >= 0x2000000ULL && pa + bytes <= 0x100000000ULL && bytes >= 0x800000ULL) {
         IODeviceMemory *mem = IODeviceMemory::withRange(pa, bytes);
         if (!mem) { gState.wifiDmaDiag = 7u; return false; }
         gWifiDma.arenaMap = mem->map(kIOMapAnywhere | kIOMapWriteCombineCache);
