@@ -129,6 +129,8 @@ extern volatile int native_staged_apps_error __attribute__((weak_import));
 extern volatile int native_iconstate_status __attribute__((weak_import));
 extern int j716f_wcn_wifi_probe_now(void) __attribute__((weak_import));
 extern void j716f_wcn_snapshot(char *, size_t) __attribute__((weak_import));
+extern int j716f_wcn_wifi_fw_now(void) __attribute__((weak_import));
+extern int j716f_wcn_wifi_qmi_now(void) __attribute__((weak_import));
 extern void nio_touch_test_report(char *, size_t, bool) __attribute__((weak_import));
 extern void nio_touch_tree_report(char *, size_t) __attribute__((weak_import));
 extern void nio_touch_edge_report(char *, size_t) __attribute__((weak_import));
@@ -1286,10 +1288,28 @@ static void handleCommand(TerminalSession &s, const char *raw) {
             const int rc = j716f_wcn_wifi_probe_now();
             snprintf(buf, sizeof(buf), "[usb] WCN.WIFI: rc=%d\r\n", rc);
             s.reply.writeStr(buf);
-            static char wbuf[4096];
+            static char wbuf[8192];
             j716f_wcn_snapshot(wbuf, sizeof(wbuf));
             s.reply.writeStr(wbuf);
         } else s.reply.writeStr("[usb] WCN.WIFI: unavailable\r\n");
+    } else if (strEq(raw, "wcn.wifi.fw")) {
+        if (&j716f_wcn_wifi_fw_now && &j716f_wcn_snapshot) {
+            const int rc = j716f_wcn_wifi_fw_now();
+            snprintf(buf, sizeof(buf), "[usb] WCN.WIFI.FW: rc=%d\r\n", rc);
+            s.reply.writeStr(buf);
+            static char wbuf[8192];
+            j716f_wcn_snapshot(wbuf, sizeof(wbuf));
+            s.reply.writeStr(wbuf);
+        } else s.reply.writeStr("[usb] WCN.WIFI.FW: unavailable\r\n");
+    } else if (strEq(raw, "wcn.wifi.qmi")) {
+        if (&j716f_wcn_wifi_qmi_now && &j716f_wcn_snapshot) {
+            const int rc = j716f_wcn_wifi_qmi_now();
+            snprintf(buf, sizeof(buf), "[usb] WCN.WIFI.QMI: rc=%d\r\n", rc);
+            s.reply.writeStr(buf);
+            static char wbuf[8192];
+            j716f_wcn_snapshot(wbuf, sizeof(wbuf));
+            s.reply.writeStr(wbuf);
+        } else s.reply.writeStr("[usb] WCN.WIFI.QMI: unavailable\r\n");
     } else if (strEq(raw, "buttons") || strEq(raw, "buttons.status")) {
         if(&native_buttons_stats){
             snprintf(buf,sizeof(buf),"[usb] BUTTONS: state=%d loops=%d sinks=%d mask=%d pon=%d gpio=%d apids=%d err=%d pdc=%d extra=%d\r\n",
@@ -1711,7 +1731,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if (strEq(raw, "ping")) {
         s.reply.writeStr("[usb] PONG TB-J716F\r\n");
     } else if (strEq(raw, "features")) {
-        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag ioclient.state vsync addon.status addon.inspect gpu.clients panel.probe ping status info smp metal metal.abi uptime bootargs display usb touch gpu.status gpu.start data.status iconstate wcn wcn.wifi replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag ioclient.state vsync addon.status addon.inspect gpu.clients panel.probe ping status info smp metal metal.abi uptime bootargs display usb touch gpu.status gpu.start data.status iconstate wcn wcn.wifi wcn.wifi.fw wcn.wifi.qmi replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "help")) {
         s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status panel.probe replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "info") || strEq(raw, "uptime") || strEq(raw, "status")) {
