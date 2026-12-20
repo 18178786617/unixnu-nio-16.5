@@ -91,6 +91,19 @@ static inline bool charging(unsigned stage) {
     return stage >= 1u && stage <= 4u;
 }
 
+// Whether the battery is actually taking charge. j716f gates this on the SMB5
+// CHG_STAGE being 1..4, but on this NIO board the live sample is stg=7 while
+// the fuel gauge reports a positive charging current and a steadily rising
+// voltage (3581 -> 3686 -> 3764 mV over 40 s) with USB VBUS present. Stage 7
+// here is the constant-voltage/maintain phase, not a disconnected charger, so
+// the stage-only test wrongly leaves the status-bar charge icon off. Trust the
+// physical measurement: VBUS present plus a positive (charging) gauge current,
+// or a full battery still on external power. Conservative: any discharge or
+// unplugged state keeps charging false.
+static inline bool chargingNow(int ma, bool external, bool full) {
+    return external && (ma > 0 || full);
+}
+
 // Mappings kept across observations (created once).
 struct Maps {
     OSSharedPtr<IOMemoryMap> coreMap, cnfgMap, obsMap;
@@ -213,23 +226,29 @@ static void observe(Maps &m) {
     // the upper bits are independent status flags (J716fBattery.cpp: s->stage=stage&7).
     const unsigned stg = stage & 7u;
     const unsigned external = (vbus & 0x10u) ? 1u : 0u;  // USB VBUS present
+    const int ma = current_ma(ibat);
+    const bool full = (msoc >= 255u);
+    // Stage 1..4 is j716f's charger-active test, but on this board the live
+    // sample sits at stg=7 while the gauge shows real charging current. Use the
+    // physical measurement so the status-bar charge icon tracks actual charging.
+    const bool isCharging = chargingNow(ma, external != 0u, full);
     // Publish a structured sample for the system IOPMPowerSource provider.
     // The row below stays the CDC diagnostic mirror of these same values.
     __atomic_store_n(&native_battery_sample.valid, 0u, __ATOMIC_RELEASE);
     native_battery_sample.percent = percent(msoc);
     native_battery_sample.voltage_mv = voltage_mv(vbat);
-    native_battery_sample.current_ma = current_ma(ibat);
+    native_battery_sample.current_ma = ma;
     native_battery_sample.stage = stg;
-    native_battery_sample.charging = (charging(stg) && external) ? 1u : 0u;
+    native_battery_sample.charging = isCharging ? 1u : 0u;
     native_battery_sample.external = external;
     native_battery_sample.present = 1u;
-    native_battery_sample.full = (msoc >= 255u) ? 1u : 0u;
+    native_battery_sample.full = full ? 1u : 0u;
     native_battery_sample.design_mah = kDesignMah;
     __atomic_store_n(&native_battery_sample.valid, 1u, __ATOMIC_RELEASE);
     snprintf(native_battery_row, sizeof(native_battery_row),
              "pct=%u%% mv=%d ma=%d chg=%u stg=%u vbus=%u design=%umAh",
-             percent(msoc), voltage_mv(vbat), current_ma(ibat),
-             (charging(stg) && external) ? 1u : 0u, stg, external, kDesignMah);
+             percent(msoc), voltage_mv(vbat), ma,
+             isCharging ? 1u : 0u, stg, external, kDesignMah);
     native_battery_published = 1u;
 }
 
