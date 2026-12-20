@@ -18,7 +18,11 @@ import subprocess
 import sys
 
 TREE = Path(__file__).resolve().parents[1]
-WIRELESS = TREE / 'package' / 'wireless'
+# The kernel tree only stages a whitelist of board sources. The wireless probe
+# is read directly from the device repo (like ButtonProbe.cpp in build-nio-gop),
+# while the archive is published into the tree build dir for the kernel link.
+DEVICE = Path(os.environ.get('UNIXNU_DEVICE', str(TREE))).resolve()
+WIRELESS = DEVICE / 'package' / 'wireless'
 OUT = TREE / 'build' / 'nio-wifi'
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -107,7 +111,7 @@ def main():
     c_record = find_c_record()
     need(c_record is not None, 'no C compile record found')
 
-    inc = [WIRELESS, TREE / 'package']
+    inc = [WIRELESS, DEVICE / 'package']
 
     objs = []
     # C++ probe (needs IOKit/kern/libkern headers from the C++ record).
