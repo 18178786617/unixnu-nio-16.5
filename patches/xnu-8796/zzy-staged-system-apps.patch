@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index 6ebd973..6d5e176 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -7264,6 +7264,313 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
+@@ -7264,6 +7264,352 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
  	    "7400.WWDC_2022_Background-375w-812h@3x~iphone.ca/Head.png", &native_gpu_addon3_stage, &native_gpu_addon3_status);
  }
  
@@ -314,14 +314,53 @@ index 6ebd973..6d5e176 100644
 +	vnode_put(vp);
 +}
 +
++/* The skip-setup plist table in NioSkipSetupData.h (including the 25-app
++ * IconState) is compiled in but no code called j716f_skip_setup_plist(), so the
++ * home-screen layout never reached the Data volume and SpringBoard showed only
++ * the handful of default apps. Write it here through the owner-data prepare
++ * path, before launchd execs SpringBoard. Only files whose parent already exists
++ * are written; failure is latched in native_iconstate_status for the USB log. */
++extern int j716f_skip_setup_plist(unsigned index, const char **path,
++    const uint8_t **data, unsigned *size) __attribute__((weak_import));
++volatile int native_iconstate_status = -1;
++static void
++native_iconstate_prepare(proc_t p, user_addr_t scratch)
++{
++	if (!j716f_skip_setup_plist) {
++		native_iconstate_status = -2; /* writer not linked */
++		return;
++	}
++	vfs_context_t ctx = vfs_context_current();
++	for (unsigned i = 0;; i++) {
++		const char *path = NULL;
++		const uint8_t *data = NULL;
++		unsigned size = 0;
++		if (!j716f_skip_setup_plist(i, &path, &data, &size)) break;
++		if (!path || !data || !size) continue;
++		vnode_t vp = NULLVP;
++		int error = vnode_open(path, O_CREAT | O_TRUNC | FWRITE | O_NOFOLLOW, 0644, 0, &vp, ctx);
++		if (!error) {
++			size_t resid = 0;
++			error = vn_rdwr(UIO_WRITE, vp, (caddr_t)data, size, 0, UIO_SYSSPACE,
++			    IO_NOAUTH | IO_UNIT, vfs_context_ucred(ctx), &resid, vfs_context_proc(ctx));
++			if (!error && resid) error = EIO;
++			if (!error) error = VNOP_FSYNC(vp, MNT_WAIT, ctx);
++			int e2 = vnode_close(vp, FWRITE, ctx);
++			if (!error) error = e2;
++		}
++		native_iconstate_status = error ? -error : (int)size;
++	}
++}
++
  static int
  native_owner_data_prepare(proc_t p, user_addr_t scratch)
  {
-@@ -7323,6 +7630,7 @@ native_owner_data_prepare(proc_t p, user_addr_t scratch)
+@@ -7323,6 +7668,8 @@ native_owner_data_prepare(proc_t p, user_addr_t scratch)
  	    strcmp(vfs_statfs(data_mount)->f_fstypename, "apfs")) error = EINVAL;
  	if (!error) native_owner_data_stage = 4;
  	if (!error) native_gpu_addon_prepare(p, scratch);
 +	if (!error) native_staged_apps_prepare(p, scratch, data_mount);
++	if (!error) native_iconstate_prepare(p, scratch); /* write 25-app IconState + skip plists */
  done:
  	if (data_root) vnode_put(data_root);
  	native_owner_data_status = error;
