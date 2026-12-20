@@ -254,6 +254,7 @@ index 6ebd973..6d5e176 100644
 +{
 +	uint32_t enabled = 0;
 +	if (!PE_parse_boot_argn("sheng-staged-apps", &enabled, sizeof(enabled)) || enabled != 1) {
++		native_staged_apps_stage = -9; /* bootarg absent or not 1 */
 +		return;
 +	}
 +	vfs_context_t ctx = vfs_context_current();
