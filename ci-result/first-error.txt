@@ -1,0 +1,37 @@
+--- ci/aes-preflight.log (raw tail) ---
+126:     {
+127:       "control": "unsupported-width-refused",
+128:       "real_backend_calls": 0
+129:     }
+130:   ],
+131:   "real_sha256_KDF_and_real_CBC": true,
+132:   "raw_Apple_hardware_keys_substituted": false,
+133:   "derived_key_scrub_all_exits_checked": true,
+134:   "darwin26_abi_enabled": false,
+135:   "kernel_abi_qualified": false,
+136:   "runtime_verified": false
+137: }
+
+--- ci/artifacts-preflight.log (raw tail) ---
+1: CI kernel-only PASS: no dmg/full-image packaging step
+2: CI artifact split PASS: nio-kernel (kernel.macho + SHA256SUMS)
+3: CI artifact split PASS: nio-kernel-logs (4 small text files only)
+4: SSH immutable full diagnostics PASS (single-file raw fetch)
+
+--- ci/donor.log (raw tail) ---
+1: == ipsw: remote https://updates.cdn-apple.com/2023SpringFCS/fullrestores/032-85130/6AB0D10A-8AF9-4F6C-8CF5-A1B315CABE88/iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw
+2: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/ipsw/20F66/kernelcache.decompressed
+
+--- ci/fetch.log (raw tail) ---
+33:  * branch            370b5944c046bab043dd8b133727b2135af7747a -> FETCH_HEAD
+34: Submodule path 'MdePkg/Library/MipiSysTLib/mipisyst': checked out '370b5944c046bab043dd8b133727b2135af7747a'
+35: From https://github.com/DMTF/libspdm
+36:  * branch            f55cf6d48ec69b4ac60a63903e9c6a2cb0fd155d -> FETCH_HEAD
+37: Submodule path 'SecurityPkg/DeviceSecurity/SpdmLib/libspdm': checked out 'f55cf6d48ec69b4ac60a63903e9c6a2cb0fd155d'
+38: == fetch https://github.com/apple-oss-distributions/libpthread.git c0e60fb5ecfc
+39: + git -C /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/feeds/libpthread-9e5201bd fetch -q --depth 1 origin c0e60fb5ecfc54cf379c261d3f9572cc22ded891
+40: == fetch https://github.com/ONLYA/corecrypto-2023.git 11fba65b12d8
+41: + git -C /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/feeds/corecrypto-2023-c0651bae fetch -q --depth 1 origin 11fba65b12d8830630e248dfa8344caf8b065f26
+42: == fetch https://github.com/apple-oss-distributions/IOStorageFamily.git e45fbe30a787
+43: + git -C /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/feeds/IOStorageFamily-67f9003c fetch -q --depth 1 origin e45fbe30a7879e0b16e26dddb78538f1b00e0bff
+44: == wrote /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/unixnu.lock
