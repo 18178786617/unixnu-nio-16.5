@@ -55,6 +55,11 @@ extern const uint32_t j716f_wcn_wifi_bdf_fw_size;
  * already proven by GpuProbe.cpp. Persist across probe calls. */
 static IOBufferMemoryDescriptor *sWcnDmaArena = nullptr;
 static uint64_t sWcnDmaArenaPa = 0ULL, sWcnDmaArenaBytes = 0ULL;
+/* Exposed through WCN_WIFI_FW dma= so a failed arena can be diagnosed from the
+ * live COM4 snapshot instead of a blind -12 at wifi firmware stage 4.
+ * 0=ok 1=no descriptor 2=prepare failed 3=bad alignment 4=all tiers failed
+ * 5=arena helper false 6=arena rejected 7=IODeviceMemory null 8=map failed */
+static uint32_t sWcnDmaDiag = 0u;
 bool j716f_wcn_dma_arena(uint64_t *outPa, uint64_t *outBytes) {
     if (!sWcnDmaArena) {
         /* Prefer 32 MiB (QMI needs >= 0x2000000); fall back to 8 MiB so the
@@ -62,31 +67,40 @@ bool j716f_wcn_dma_arena(uint64_t *outPa, uint64_t *outBytes) {
          * contiguous block is unavailable. */
         static const size_t sizes[] = {32u*1024u*1024u, 16u*1024u*1024u, 8u*1024u*1024u};
         for (size_t want : sizes) {
-            IOBufferMemoryDescriptor *m = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
+            /* pipa/nio has almost no physically contiguous RAM below 4 GiB:
+             * GpuProbe.cpp hit the same wall and moved its coherent metadata
+             * to a 2^40 mask; the BT GENI DMA path on this very board already
+             * uses inTaskWithOptions + kIOMemoryMapperNone + 64-bit PA and
+             * works. The QCA6390 path is safe to do the same: the apps SMMU
+             * is configured in a real stage-2 bypass bank (full physical
+             * width, see J716fSmmuBypass.h), BHIe table entries and MHI
+             * context base registers are all 64-bit. The old 0xFFE00000
+             * (<4 GiB) mask made every tier fail with no arena at all.
+             * Request 2 MiB physical alignment directly (also satisfies the
+             * 512 KiB segment alignment initWifiDmaArena() requires) and
+             * avoid the IOMapper's 32-bit address-bit restriction. */
+            IOBufferMemoryDescriptor *m = IOBufferMemoryDescriptor::inTaskWithOptions(
                 kernel_task,
                 static_cast<IOOptionBits>(kIODirectionInOut) |
-                    static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous),
-                want, 0x00000000FFE00000ULL); /* <4 GiB, 32 MiB aligned */
-            if (!m) continue;
-            if (m->prepare() != kIOReturnSuccess) { m->release(); continue; }
-            const uint64_t pa = m->getPhysicalSegment(0, nullptr);
-            /* The physical mask 0xFFE00000 only guarantees 2 MiB alignment, so
-             * requiring `want`-sized alignment (e.g. 32 MiB) could never be
-             * satisfied inTaskWithPhysicalMask and every arena was rejected
-             * (wifi firmware stage 4 failed with -12, 0 segments). The actual
-             * consumers only need 512 KiB (initWifiDmaArena checks pa & 0x7FFFF)
-             * and 8 MiB minimum size. Accept the 2 MiB alignment the mask
-             * really guarantees; keep the size tiers so QMI still prefers 32 MiB. */
+                    static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous) |
+                    static_cast<IOOptionBits>(kIOMemoryMapperNone),
+                want, 0x200000u); /* 2 MiB */
+            if (!m) { sWcnDmaDiag = 1u; continue; }
+            if (m->prepare() != kIOReturnSuccess) { sWcnDmaDiag = 2u; m->release(); continue; }
+            const uint64_t pa = m->getPhysicalSegment(0, nullptr, kIOMemoryMapperNone);
             const uint64_t align_mask = 0x1FFFFFULL;
             if (pa && (pa & align_mask) == 0ULL) {
                 sWcnDmaArena = m;
                 sWcnDmaArenaPa = pa;
                 sWcnDmaArenaBytes = want;
+                sWcnDmaDiag = 0u;
                 IOLog("[J716F wcn] NIO DMA arena %u MiB @0x%llx\n", (unsigned)(want>>20), pa);
                 break;
             }
+            sWcnDmaDiag = 3u;
             m->release();
         }
+        if (!sWcnDmaArena && sWcnDmaDiag == 0u) sWcnDmaDiag = 4u;
     }
     if (!sWcnDmaArenaPa || !sWcnDmaArenaBytes) return false;
     if (outPa) *outPa = sWcnDmaArenaPa;
@@ -226,6 +240,7 @@ struct WcnState {
     uint32_t wifiSmmuGfsr;
     uint64_t wifiSeg0Pa;
     uint32_t wifiNumSegs;
+    uint32_t wifiDmaDiag;
     uint32_t wifiMhiPhase;
     uint32_t wifiMhiErr;
     uint32_t wifiMhiFailPhase;
@@ -1631,13 +1646,22 @@ struct WifiDmaPool {
 bool initWifiDmaArena(uint32_t numSegs) {
     if (gWifiDma.allocated) return true;
     uint64_t pa = 0ULL, bytes = 0ULL;
-    if (&j716f_wcn_dma_arena && j716f_wcn_dma_arena(&pa, &bytes) &&
-        pa > 0ULL && pa + bytes <= 0x100000000ULL && bytes >= 0x800000ULL &&
+    gState.wifiDmaDiag = sWcnDmaDiag;
+    if (!(&j716f_wcn_dma_arena) || !j716f_wcn_dma_arena(&pa, &bytes)) {
+        gState.wifiDmaDiag = 5u;
+        return false;
+    }
+    /* The SMMU bypass bank is stage-2 pass-through with full physical width,
+     * so the arena is no longer forced under 4 GiB (there is none on this
+     * board). Keep the 2^40 roof and the 512 KiB segment alignment. */
+    if (pa > 0ULL && pa + bytes <= 0x10000000000ULL && bytes >= 0x800000ULL &&
         (pa & 0x7FFFFULL) == 0ULL) {
         IODeviceMemory *mem = IODeviceMemory::withRange(pa, bytes);
-        gWifiDma.arenaMap = mem ? mem->map(kIOMapAnywhere | kIOMapWriteCombineCache) : nullptr;
-        if (mem) mem->release();
-        if (!gWifiDma.arenaMap) return false;
+        if (!mem) { gState.wifiDmaDiag = 7u; return false; }
+        gWifiDma.arenaMap = mem->map(kIOMapAnywhere | kIOMapWriteCombineCache);
+        mem->release();
+        if (!gWifiDma.arenaMap) { gState.wifiDmaDiag = 8u; return false; }
+        gState.wifiDmaDiag = 0u;
         gWifiDma.arenaVa = reinterpret_cast<uint8_t *>(gWifiDma.arenaMap->getVirtualAddress());
         gWifiDma.arenaPa = pa;
         gWifiDma.arenaBytes = bytes;
@@ -1662,6 +1686,7 @@ bool initWifiDmaArena(uint32_t numSegs) {
         gWifiDma.allocated = true;
         return true;
     }
+    gState.wifiDmaDiag = 6u;
     return false;
 }
 
@@ -1885,6 +1910,7 @@ extern "C" int j716f_wcn_wifi_fw_now(void) {
     gState.wifiSmmuGfsr = 0u;
     gState.wifiSeg0Pa = 0ULL;
     gState.wifiNumSegs = 0u;
+    gState.wifiDmaDiag = sWcnDmaDiag;
     gState.wifiMhiPhase = 0u;
     gState.wifiMhiErr = 0u;
     gState.wifiMhiFailPhase = 0u;
@@ -3290,10 +3316,11 @@ extern "C" void j716f_wcn_snapshot(char *out, size_t cap) {
         }
         if (gState.wifiFwAttempted) {
             appendf(out, cap, pos,
-                    "[usb] WCN_WIFI_FW: stg=%d err=%d amss=%uB(%useg) seg0=0x%llx smmu=%d/%d(gfsr=0x%x) msi=0x%08x sink=0x%x | ph=%u merr=%u@%u ee=0x%x st=0x%x bhi=0x%08x/%08x bhie=0x%08x mhist=0x%08x ev=%u ms=%u\r\n",
+                    "[usb] WCN_WIFI_FW: stg=%d err=%d amss=%uB(%useg) seg0=0x%llx smmu=%d/%d(gfsr=0x%x) dma=%u msi=0x%08x sink=0x%x | ph=%u merr=%u@%u ee=0x%x st=0x%x bhi=0x%08x/%08x bhie=0x%08x mhist=0x%08x ev=%u ms=%u\r\n",
                     gState.wifiFwStage, gState.wifiFwErr, j716f_wcn_wifi_amss_fw_size,
                     gState.wifiNumSegs, static_cast<unsigned long long>(gState.wifiSeg0Pa),
                     gState.wifiSmmuSlot, gState.wifiSmmuBank, gState.wifiSmmuGfsr,
+                    gState.wifiDmaDiag,
                     gState.wifiMsiCapAfter, gState.wifiSinkWord0,
                     gState.wifiMhiPhase, gState.wifiMhiErr, gState.wifiMhiFailPhase,
                     gState.wifiMhiEe, gState.wifiMhiState,
