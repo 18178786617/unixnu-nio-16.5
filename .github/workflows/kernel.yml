@@ -132,6 +132,28 @@ jobs:
               raise SystemExit('vendored A650 firmware source differs')
           print('vendored NIO firmware verified', len(raw), hashlib.sha256(raw).hexdigest())
           PY
+      - name: Materialize pinned vendored NIO QCA6390 WiFi firmware
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, hashlib
+          from pathlib import Path
+          root = Path('device/vendor/NioWifiFirmware/qca6390')
+          expect = {
+              'amss20.bin': (4368528, 'b98181936148b67cbbaa6829f11b4e097ddac9f9587e3e669fa84e122c4403ce'),
+              'm3.bin': (266684, '5b1ca8e48a5f3fbba0adf7455d813316f3f3943dc6049ff61b5a088a0e923fd2'),
+              'bdwlan.elf.nio.epa': (57908, '15ed6e1ef8341b7a0c74722f0736069b59790561d33da1122708c93088255c9c'),
+          }
+          for name, (size, sha) in expect.items():
+              encoded = root / (name + '.b64')
+              raw = base64.b64decode(encoded.read_bytes().strip(), validate=True)
+              if len(raw) != size or hashlib.sha256(raw).hexdigest() != sha:
+                  raise SystemExit('vendored QCA6390 firmware identity differs: ' + name)
+              if raw[:4] != b'\x7fELF':
+                  raise SystemExit('vendored QCA6390 firmware not ELF: ' + name)
+              (root / name).write_bytes(raw)
+              print('vendored QCA6390 firmware verified', name, len(raw), sha[:16])
+          PY
       - name: Check out the pinned A650 hardware driver
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

@@ -3,10 +3,10 @@
 
 Phase 1 (this script): compile the official J716F wireless probe subset
 (J716fWcnProbe.cpp + MHI/QRTR + firmware stubs) into a standalone archive.
-No ath11k network stack, no proprietary firmware: the probe runs PCIe0 link
-training and endpoint discovery (17cb:1101) via the CDC `wcn.wifi` command.
-Firmware symbols are emitted as zero-size stubs when no local firmware is
-supplied, so the probe compiles and reports link state without firmware.
+Real QCA6390 firmware (amss20/m3/bdwlan) is embedded via .incbin from
+vendored NIO modem firmware; the probe runs PCIe0 link training, endpoint
+discovery (17cb:1101) and firmware/MHI download via CDC `wcn.wifi`.
+The ath11k network stack (en0) is still stubbed in this phase.
 """
 from __future__ import annotations
 
@@ -23,6 +23,9 @@ TREE = Path(__file__).resolve().parents[1]
 # while the archive is published into the tree build dir for the kernel link.
 DEVICE = Path(os.environ.get('UNIXNU_DEVICE', str(TREE))).resolve()
 WIRELESS = DEVICE / 'package' / 'wireless'
+# Proprietary QCA6390 firmware is materialized from vendored base64 in CI
+# (device/vendor/NioWifiFirmware/qca6390/*.b64), never committed as binary.
+WIFIFW = DEVICE / 'vendor' / 'NioWifiFirmware' / 'qca6390'
 OUT = TREE / 'build' / 'nio-wifi'
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -85,23 +88,47 @@ def compile_from_record(record, source, obj, extra_inc, allow_warnings=True):
     return obj
 
 
+def emit_firmware_asm():
+    """Emit .incbin assembly embedding the real QCA6390 WiFi firmware blobs."""
+    sys.path.insert(0, str(TREE / 'kits' / 'XnuPrelink'))
+    from kernel_target import TRIPLE
+    src = OUT / 'NioWcnWifiFirmware.S'
+    obj = OUT / 'NioWcnWifiFirmware.o'
+    blobs = [
+        ('_j716f_wcn_wifi_amss_fw', 'amss20.bin', 524288, 0x800000),
+        ('_j716f_wcn_wifi_m3_fw', 'm3.bin', 4096, 0x100000),
+        ('_j716f_wcn_wifi_bdf_fw', 'bdwlan.elf.nio.epa', 4096, 0x40000),
+    ]
+    lines = ['/* QCA6390 WiFi firmware, embedded from vendored NIO modem firmware. */',
+             '.section __DATA_CONST,__const']
+    sizes = {}
+    for sym, name, lo, hi in blobs:
+        path = WIFIFW / name
+        need(path.is_file(), f'QCA6390 firmware missing: {path} (CI must materialize vendored .b64)')
+        raw = path.read_bytes()
+        need(lo <= len(raw) <= hi, f'QCA6390 firmware bad size: {name} {len(raw)}')
+        need(raw[:4] == b'\x7fELF', f'QCA6390 firmware not ELF: {name}')
+        sizes[sym] = len(raw)
+        lines += [f'.globl {sym}', '.p2align 4', f'{sym}:',
+                  f'.incbin "{path}"', f'.globl {sym}_size', '.p2align 2',
+                  f'{sym}_size:', f'.long {len(raw)}']
+    src.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    subprocess.run(['xcrun', 'clang', '-target', TRIPLE, '-Wno-incompatible-sysroot',
+                    '-c', str(src), '-o', str(obj)], check=True)
+    return obj, sizes
+
+
 def emit_firmware_stub():
     """Zero-size stubs for the QCA6390 WiFi/BT firmware blobs."""
     src = OUT / 'NioWcnFirmwareStub.c'
     src.write_text(
-        '/* build-nio-wifi: no proprietary QCA6390 firmware linked; probe-only build. */\n'
+        '/* build-nio-wifi: BT/DMA/network stubs. WiFi firmware comes from .incbin asm. */\n'
         '#include <stdint.h>\n'
         '#include <stdbool.h>\n'
         'const uint8_t j716f_wcn_bt_tlv_fw[16] __attribute__((aligned(16))) = {0};\n'
         'const uint32_t j716f_wcn_bt_tlv_fw_size = 0u;\n'
         'const uint8_t j716f_wcn_bt_nvm_fw[16] __attribute__((aligned(16))) = {0};\n'
         'const uint32_t j716f_wcn_bt_nvm_fw_size = 0u;\n'
-        'const uint8_t j716f_wcn_wifi_amss_fw[16] __attribute__((aligned(16))) = {0};\n'
-        'const uint32_t j716f_wcn_wifi_amss_fw_size = 0u;\n'
-        'const uint8_t j716f_wcn_wifi_m3_fw[16] __attribute__((aligned(16))) = {0};\n'
-        'const uint32_t j716f_wcn_wifi_m3_fw_size = 0u;\n'
-        'const uint8_t j716f_wcn_wifi_bdf_fw[16] __attribute__((aligned(16))) = {0};\n'
-        'const uint32_t j716f_wcn_wifi_bdf_fw_size = 0u;\n'
         '/* Probe-only stubs: no BT service, DMA arena or ath11k network stack. */\n'
         'volatile uint32_t qbt_transport_activity[4] = {0};\n'
         'volatile uint64_t qbt_transport_kicks[2] = {0};\n'
@@ -135,21 +162,23 @@ def main():
     for name in ('J716fMhiBoot.c', 'J716fMhiQrtr.c', 'Sm8250GeniUart.c'):
         objs.append(compile_from_record(c_record, WIRELESS / name,
                                         OUT / (name[:-2] + '.o'), inc))
-    # Firmware stubs (C).
+    # Real QCA6390 firmware embedded via .incbin, plus BT/DMA/stack stubs (C).
+    fw_obj, fw_sizes = emit_firmware_asm()
+    objs.append(fw_obj)
     objs.append(compile_from_record(c_record, emit_firmware_stub(),
                                     OUT / 'NioWcnFirmwareStub.o', inc))
 
     archive = OUT / 'libNioWifi.a'
     subprocess.run(['xcrun', 'ar', 'rcs', str(archive), *map(str, objs)], check=True)
     report = {
-        'purpose': 'QCA6390 PCIe0 hardware probe (phase 1), no firmware, no network stack',
+        'purpose': 'QCA6390 PCIe0 probe + real firmware; network stack still stubbed',
         'source': 'UniXNU-j716f origin/main bb3e147 (hardware-verified on TB-J716F)',
         'archive': str(archive.relative_to(TREE)),
         'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
         'objects': [str(o.relative_to(TREE)) for o in objs],
         'symbols': ['j716f_wcn_wifi_probe_now', 'j716f_wcn_snapshot'],
-        'firmware_stubs': True,  # zero-size; PCIe/link probe works without firmware
-        'probe_only': True,      # no ath11k stack, no en0, no bootarg
+        'firmware_bytes': fw_sizes,  # real blobs embedded via .incbin
+        'network_stack': 'stub',     # no ath11k stack/en0 yet
     }
     (OUT / 'build-report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(report, indent=2))
