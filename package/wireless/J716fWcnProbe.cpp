@@ -66,11 +66,15 @@ bool j716f_wcn_dma_arena(uint64_t *outPa, uint64_t *outBytes) {
                 kernel_task,
                 static_cast<IOOptionBits>(kIODirectionInOut) |
                     static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous),
-                want, 0x000000FFE0000000ULL); /* <4 GiB, 32 MiB aligned */
+                want, 0x00000000FFE00000ULL); /* <4 GiB, 32 MiB aligned */
             if (!m) continue;
             if (m->prepare() != kIOReturnSuccess) { m->release(); continue; }
             const uint64_t pa = m->getPhysicalSegment(0, nullptr);
-            if (pa && (pa & 0x1FFFFFFULL) == 0ULL) {
+            /* Alignment requirement matches the requested size: the upstream
+             * probe needs 8 MiB-aligned area; 32 MiB arena just gives extra
+             * slack for the QMI stage. */
+            const uint64_t align_mask = want - 1ULL;
+            if (pa && (pa & align_mask) == 0ULL) {
                 sWcnDmaArena = m;
                 sWcnDmaArenaPa = pa;
                 sWcnDmaArenaBytes = want;
