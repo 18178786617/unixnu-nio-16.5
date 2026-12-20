@@ -1,0 +1,71 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 2f23129b5e79e17ee407b68406f335a09269095d
+Run: 50563293907 / 160
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- nio/ios-16.5-20F66/nio/logs/archive-12-build-usb-debug.log ---
+1: USB debug compile failures:
+2: === UsbDebugCdc.cpp ===
+3: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:1260:38: error: expected expression
+4: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:1266:33: error: expected expression
+5: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2101:61: error: function definition is not allowed here
+6: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2175:47: error: function definition is not allowed here
+7: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2223:76: error: function definition is not allowed here
+8: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2245:51: error: function definition is not allowed here
+9: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2381:55: error: function definition is not allowed here
+10: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2556:50: error: use of undeclared identifier 'usbDebugThread'
+11: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2574:2: error: expected '}'
+
+--- ci/build-console.log ---
+106:   "_nio_volatile_open_result", referenced from:
+107:       _is_io_service_open_extended in IOUserClient.cpo
+108: ld: symbol(s) not found for architecture arm64
+109: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+110: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+111: make[2]: *** [build_all] Error 2
+112: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+141: USB debug compile failures:
+142: === UsbDebugCdc.cpp ===
+143: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:1260:38: error: expected expression
+144: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:1266:33: error: expected expression
+145: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2101:61: error: function definition is not allowed here
+146: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2175:47: error: function definition is not allowed here
+147: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2223:76: error: function definition is not allowed here
+148: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2245:51: error: function definition is not allowed here
+149: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2381:55: error: function definition is not allowed here
+150: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2556:50: error: use of undeclared identifier 'usbDebugThread'
+151: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2574:2: error: expected '}'
+152: unixnu: python3 failed (1); full log: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/logs/archive-12-build-usb-debug.log
+
+--- nio/ios-16.5-20F66/nio/tree/build/usbdebug/compile-errors.log ---
+1: USB debug compile failures:
+2: === UsbDebugCdc.cpp ===
+3: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:1260:38: error: expected expression
+4: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:1266:33: error: expected expression
+5: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2101:61: error: function definition is not allowed here
+6: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2175:47: error: function definition is not allowed here
+7: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2223:76: error: function definition is not allowed here
+8: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2245:51: error: function definition is not allowed here
+9: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2381:55: error: function definition is not allowed here
+10: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2556:50: error: use of undeclared identifier 'usbDebugThread'
+11: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/kits/nio/UsbDebugCdc.cpp:2574:2: error: expected '}'
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871356: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871357: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871358: Undefined symbols for architecture arm64:
+871359:   "_native_legacy_display_late_probe", referenced from:
+871360:       _bsd_init in bsd_init.o
+871361:       _bsd_autoconf in bsd_init.o
+871383:   "_nio_volatile_open_result", referenced from:
+871384:       _is_io_service_open_extended in IOUserClient.cpo
+871385: ld: symbol(s) not found for architecture arm64
+871386: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871387: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871388: make[2]: *** [build_all] Error 2
+871389: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+```
