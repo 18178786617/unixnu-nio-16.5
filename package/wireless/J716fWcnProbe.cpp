@@ -57,15 +57,27 @@ static IOBufferMemoryDescriptor *sWcnDmaArena = nullptr;
 static uint64_t sWcnDmaArenaPa = 0ULL, sWcnDmaArenaBytes = 0ULL;
 bool j716f_wcn_dma_arena(uint64_t *outPa, uint64_t *outBytes) {
     if (!sWcnDmaArena) {
-        constexpr size_t kArena = 32u * 1024u * 1024u; /* QMI needs >= 0x2000000 arena */
-        sWcnDmaArena = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
-            kernel_task,
-            static_cast<IOOptionBits>(kIODirectionInOut) |
-                static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous),
-            kArena, 0x000000FFE0000000ULL); /* <4 GiB and 32 MiB aligned */
-        if (sWcnDmaArena && sWcnDmaArena->prepare() == kIOReturnSuccess) {
-            sWcnDmaArenaPa = sWcnDmaArena->getPhysicalSegment(0, nullptr);
-            sWcnDmaArenaBytes = (sWcnDmaArenaPa & 0x1FFFFFFULL) ? 0ULL : kArena; /* 32 MiB aligned */
+        /* Prefer 32 MiB (QMI needs >= 0x2000000); fall back to 8 MiB so the
+         * BHIe firmware-download stage still works on boards where a large
+         * contiguous block is unavailable. */
+        static const size_t sizes[] = {32u*1024u*1024u, 16u*1024u*1024u, 8u*1024u*1024u};
+        for (size_t want : sizes) {
+            IOBufferMemoryDescriptor *m = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
+                kernel_task,
+                static_cast<IOOptionBits>(kIODirectionInOut) |
+                    static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous),
+                want, 0x000000FFE0000000ULL); /* <4 GiB, 32 MiB aligned */
+            if (!m) continue;
+            if (m->prepare() != kIOReturnSuccess) { m->release(); continue; }
+            const uint64_t pa = m->getPhysicalSegment(0, nullptr);
+            if (pa && (pa & 0x1FFFFFFULL) == 0ULL) {
+                sWcnDmaArena = m;
+                sWcnDmaArenaPa = pa;
+                sWcnDmaArenaBytes = want;
+                IOLog("[J716F wcn] NIO DMA arena %u MiB @0x%llx\n", (unsigned)(want>>20), pa);
+                break;
+            }
+            m->release();
         }
     }
     if (!sWcnDmaArenaPa || !sWcnDmaArenaBytes) return false;
