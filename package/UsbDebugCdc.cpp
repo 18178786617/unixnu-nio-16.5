@@ -121,6 +121,11 @@ extern int nio_touch_gesture_start(unsigned, unsigned, unsigned, unsigned, unsig
 extern void nio_touch_gesture_report(char *, size_t) __attribute__((weak_import));
 extern void sheng_cpufreq_probe(void) __attribute__((weak_import));
 extern volatile int32_t native_buttons_stats[10] __attribute__((weak_import));
+extern volatile int native_staged_apps_stage __attribute__((weak_import));
+extern volatile int native_staged_apps_dirs __attribute__((weak_import));
+extern volatile int native_staged_apps_files __attribute__((weak_import));
+extern volatile int native_staged_apps_failed __attribute__((weak_import));
+extern volatile int native_staged_apps_error __attribute__((weak_import));
 extern void nio_touch_test_report(char *, size_t, bool) __attribute__((weak_import));
 extern void nio_touch_tree_report(char *, size_t) __attribute__((weak_import));
 extern void nio_touch_edge_report(char *, size_t) __attribute__((weak_import));
@@ -1254,6 +1259,14 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                  &native_legacy_surface_found ? native_legacy_surface_found : 0u,
                  &native_legacy_meta_status ? native_legacy_meta_status : -999,
                  &native_legacy_video_base ? (unsigned long long)native_legacy_video_base : 0ULL);
+        s.reply.writeStr(buf);
+    } else if (strEq(raw, "staged") || strEq(raw, "staged.apps")) {
+        snprintf(buf,sizeof(buf),"[usb] STAGED: stage=%d dirs=%d files=%d failed=%d error=%d\r\n",
+            &native_staged_apps_stage?native_staged_apps_stage:-1,
+            &native_staged_apps_dirs?native_staged_apps_dirs:-1,
+            &native_staged_apps_files?native_staged_apps_files:-1,
+            &native_staged_apps_failed?native_staged_apps_failed:-1,
+            &native_staged_apps_error?native_staged_apps_error:-1);
         s.reply.writeStr(buf);
     } else if (strEq(raw, "buttons") || strEq(raw, "buttons.status")) {
         if(&native_buttons_stats){
