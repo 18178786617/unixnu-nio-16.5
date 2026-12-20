@@ -57,15 +57,15 @@ static IOBufferMemoryDescriptor *sWcnDmaArena = nullptr;
 static uint64_t sWcnDmaArenaPa = 0ULL, sWcnDmaArenaBytes = 0ULL;
 bool j716f_wcn_dma_arena(uint64_t *outPa, uint64_t *outBytes) {
     if (!sWcnDmaArena) {
-        constexpr size_t kArena = 8u * 1024u * 1024u; /* >= 0x800000, 9 segs + meta */
+        constexpr size_t kArena = 32u * 1024u * 1024u; /* QMI needs >= 0x2000000 arena */
         sWcnDmaArena = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
             kernel_task,
             static_cast<IOOptionBits>(kIODirectionInOut) |
                 static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous),
-            kArena, 0x000000FFFFE00000ULL); /* <4 GiB and 8 MiB aligned */
+            kArena, 0x000000FFE0000000ULL); /* <4 GiB and 32 MiB aligned */
         if (sWcnDmaArena && sWcnDmaArena->prepare() == kIOReturnSuccess) {
             sWcnDmaArenaPa = sWcnDmaArena->getPhysicalSegment(0, nullptr);
-            sWcnDmaArenaBytes = (sWcnDmaArenaPa & 0x7FFFFFULL) ? 0ULL : kArena;
+            sWcnDmaArenaBytes = (sWcnDmaArenaPa & 0x1FFFFFFULL) ? 0ULL : kArena; /* 32 MiB aligned */
         }
     }
     if (!sWcnDmaArenaPa || !sWcnDmaArenaBytes) return false;
