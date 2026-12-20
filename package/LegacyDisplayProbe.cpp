@@ -983,6 +983,11 @@ void native_legacy_display_probe(void) {
 		return;
 	}
 	native_legacy_stage = 1;
+	// Board services: run once on the live boot-thread path. The old late_probe
+	// copy of these calls is dead code on 20F66, so keep the actual invocation
+	// here where the display archive is force-loaded by the kernel link.
+	extern void alioth_buttons_probe(void) __attribute__((weak_import));
+	if (&alioth_buttons_probe) alioth_buttons_probe();
 	void *handle = OSMetaClass::preModLoad(g_kernel_kmod_info.name);
 	if (!handle) {
 		native_legacy_verdict("preModLoad");
