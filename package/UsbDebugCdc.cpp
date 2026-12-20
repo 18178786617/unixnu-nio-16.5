@@ -224,6 +224,9 @@ extern char native_flip_rows[16][120] __attribute__((weak_import));
 extern char native_battery_row[120] __attribute__((weak_import));
 extern volatile int native_battery_error __attribute__((weak_import));
 extern volatile unsigned native_battery_published __attribute__((weak_import));
+// Read-only PM8150B fuel-gauge/SMB5 observer (NioBatteryObserve.cpp). Pure SPMI
+// reads; lets `battery` show live percent/charging/VBUS during the XNU RAM run.
+extern void nio_battery_observe(void) __attribute__((weak_import));
 
 // UFS root/Data diagnostics (N_EXT in the kernel symbol table). Lets the
 // host see whether the persistent Data window is actually open/writable —
@@ -2566,12 +2569,19 @@ static void usbDebugThread(void *arg, int waitResult) {
     uint64_t bootTick = nowMs();
     uint64_t hudTick  = 0;
     uint64_t vsyncKickTick = 0;
+    uint64_t batteryTick = 0;
     unsigned replugs  = 0;
 
     for (;;) {
         pollUsbEvents(*s);
 
         const uint64_t now = nowMs();
+        // Live battery/charger observation (pure SPMI reads, no writes). Every
+        // 3 s so `battery` shows real percent/charging/VBUS while XNU runs.
+        if (&nio_battery_observe && now >= batteryTick) {
+            batteryTick = now + 3000ULL;
+            nio_battery_observe();
+        }
         // J716F Phase4b watchdog: re-arm the display's refresh tick if it
         // stopped while a client waits (no swap -> no family kick). Cheap while
         // ticks arrive; the GOP side checks last-tick/interval before acting.
