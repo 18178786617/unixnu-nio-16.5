@@ -1652,11 +1652,18 @@ namespace {
 constexpr uint16_t kPcie0EpSid = 0x1C01u;
 constexpr uint32_t kWifiSegSize = 512u * 1024u; /* QCA6390 ath11k sbl_size / seg_len = 512 KiB */
 constexpr uint32_t kWifiMaxSegs = 16u;
+/* QCA6390 firmware only consumes 32-bit coherent DMA addresses. XNU on this
+ * board cannot allocate contiguous RAM below 4 GiB (proved by run204/205),
+ * so the apps SMMU translates a 32-bit IOVA window onto the high-PA arena.
+ * 0x80000000 is above the firmware's known-broken sub-32 MB window. */
+constexpr uint64_t kWifiIovaBase = 0x80000000ULL;
+constexpr uint32_t kWifiIovaAsid = 256u;
 
 struct WifiDmaBuf {
     IOBufferMemoryDescriptor *desc = nullptr;
     uint8_t *va = nullptr;
-    uint64_t pa = 0;
+    uint64_t pa = 0;   /* physical, CPU/table-pool side */
+    uint64_t iova = 0; /* 32-bit device-visible address through SMMU S1 */
     size_t len = 0;
 };
 
@@ -1665,7 +1672,9 @@ struct WifiDmaPool {
     IOMemoryMap *arenaMap = nullptr;
     uint8_t *arenaVa = nullptr;
     uint64_t arenaPa = 0;
+    uint64_t arenaIova = 0;
     uint64_t arenaBytes = 0;
+    uint64_t iovaTableOff = 0;
     WifiDmaBuf seg[kWifiMaxSegs];
     uint32_t numSegs = 0u;
     WifiDmaBuf table;
@@ -1673,6 +1682,8 @@ struct WifiDmaPool {
     WifiDmaBuf sink;
     uint64_t evAcked[2] = {0, 0};
 } gWifiDma;
+
+static int setupWifiSmmuTranslation(void);
 
 bool initWifiDmaArena(uint32_t numSegs) {
     if (gWifiDma.allocated) return true;
@@ -1713,11 +1724,103 @@ bool initWifiDmaArena(uint32_t numSegs) {
         gWifiDma.sink.pa = gWifiDma.arenaPa + metaBase + 0x20000u;
         gWifiDma.sink.len = 4096u;
         gWifiDma.numSegs = numSegs;
+        const int smmuRc = setupWifiSmmuTranslation();
+        if (smmuRc != 0) {
+            gState.wifiDmaDiag = 10u + static_cast<uint32_t>(-smmuRc);
+            return false;
+        }
+        auto toIova = [&](WifiDmaBuf &b) {
+            b.iova = gWifiDma.arenaIova + (b.pa - gWifiDma.arenaPa);
+        };
+        for (uint32_t i = 0; i < numSegs; ++i) toIova(gWifiDma.seg[i]);
+        toIova(gWifiDma.table);
+        toIova(gWifiDma.ctx);
+        toIova(gWifiDma.sink);
         gWifiDma.allocated = true;
         return true;
     }
     gState.wifiDmaDiag = 6u;
     return false;
+}
+
+/* Map the high-PA arena into a 32-bit IOVA aperture with a genuine SMMUv2
+ * stage-1 context. Table/context encoding follows the platform-verified
+ * ArmSmmu4K kit (4K leaves, input_bits=32, S1_TRANS/S2_BYPASS, MAIR 0xff44)
+ * and QcomUsbDmaDomain's register offsets on this exact apps SMMU. */
+static int setupWifiSmmuTranslation(void) {
+    if (!gSmmu.va || gWifiDma.arenaBytes < 0x800000ULL) return -1;
+    const uint32_t id0 = smmuIoRead(nullptr, 0x20u);
+    const uint32_t id1 = smmuIoRead(nullptr, 0x24u);
+    const uint32_t id2 = smmuIoRead(nullptr, 0x28u);
+    const unsigned count = id0 & 255u;
+    const unsigned banks = id1 & 255u;
+    const unsigned pages = 1u << (((id1 >> 28) & 7u) + 1u);
+    if (!(id0 & (1u << 30)) || !(id2 & (1u << 12)) || count < 2u ||
+        count > 128u || banks < 2u || banks > 128u || pages > 128u) return -2;
+    const unsigned bank = banks - 2u; /* 73 is the existing bypass bank */
+    const unsigned cb = (pages + bank) * 4096u;
+    for (unsigned i = 0; i < count; ++i) {
+        if ((smmuIoRead(nullptr, 0xc00u + 4u * i) & 0xFFu) == bank) return -3;
+    }
+    if (smmuIoRead(nullptr, cb) & 1u) return -4; /* bank already enabled */
+
+    const uint64_t tableOff = (gWifiDma.arenaBytes - 0x20000ULL) & ~0xFFFull;
+    const uint64_t tablePa = gWifiDma.arenaPa + tableOff;
+    uint8_t *tableVa = gWifiDma.arenaVa + tableOff;
+    memset(tableVa, 0, 0x20000u);
+    uint64_t *t = reinterpret_cast<uint64_t *>(tableVa);
+    constexpr unsigned kMapPages = 16u; /* 32 MiB = 16 x 2 MiB */
+    /* levels = (32-12+8)/9 = 3, start level 1: L1 -> L2 -> L3(4K leaves). */
+    t[(kWifiIovaBase >> 30) & 511u] = (tablePa + 0x1000u) | 3u;
+    for (unsigned j = 0; j < kMapPages; ++j) {
+        const uint64_t va = kWifiIovaBase + static_cast<uint64_t>(j) * 0x200000u;
+        t[512u + ((va >> 21) & 511u)] = (tablePa + 0x2000u + static_cast<uint64_t>(j) * 0x1000u) | 3u;
+    }
+    /* UXN/PXN, inner shareable, MAIR index1 (normal WBWA), AP=00 RW, valid page. */
+    constexpr uint64_t kLeaf = UINT64_C(0x60000000000f07);
+    for (unsigned j = 0; j < kMapPages; ++j) {
+        uint64_t *l3 = t + 1024u + static_cast<uint64_t>(j) * 512u;
+        for (unsigned k = 0; k < 512u; ++k) {
+            l3[k] = gWifiDma.arenaPa + static_cast<uint64_t>(j) * 0x200000u +
+                    static_cast<uint64_t>(k) * 0x1000u + kLeaf;
+        }
+    }
+    cleanInv(tableVa, 0x20000u);
+
+    smmuIoWrite(nullptr, 0x1000u + 4u * bank, 0x1f300u); /* CBAR S1_TRANS/S2_BYPASS */
+    smmuIoWrite(nullptr, 0x1800u + 4u * bank, 1u);        /* CBA2R VA64 */
+    smmuIoWrite(nullptr, cb + 0x38u, 0xff44u);            /* MAIR0 */
+    const uint32_t tcr2 = smmuIoRead(nullptr, cb + 0x10u);
+    smmuIoWrite(nullptr, cb + 0x10u, (tcr2 & ~0x3801Fu) | 0x38010u | (id2 & 15u));
+    smmuIoWrite(nullptr, cb + 0x30u, 0x803520u);          /* TCR: TG0/1 4K, T0SZ32, coherent */
+    smmuIoWrite(nullptr, cb + 0x20u, static_cast<uint32_t>(tablePa));
+    smmuIoWrite(nullptr, cb + 0x24u,
+                static_cast<uint32_t>(tablePa >> 32) | (kWifiIovaAsid << 16));
+    smmuIoWrite(nullptr, cb + 0x28u, 0u);
+    smmuIoWrite(nullptr, cb + 0x2Cu, kWifiIovaAsid << 16);
+    if (smmuIoRead(nullptr, cb + 0x20u) != static_cast<uint32_t>(tablePa) ||
+        smmuIoRead(nullptr, 0x1000u + 4u * bank) != 0x1f300u) return -5;
+
+    unsigned slot = 0xFFFFFFFFu;
+    for (unsigned i = 0; i < count; ++i) {
+        if ((smmuIoRead(nullptr, 0x800u + 4u * i) & 0xFFFFu) == kPcie0EpSid) { slot = i; break; }
+    }
+    if (slot == 0xFFFFFFFFu) return -6;
+    smmuIoWrite(nullptr, 0xc00u + 4u * slot, bank);
+    smmuIoWrite(nullptr, 0x800u + 4u * slot, 0x80000000u | kPcie0EpSid);
+    smmuIoWrite(nullptr, cb + 0x610u, kWifiIovaAsid); /* TLBIASID */
+    smmuIoWrite(nullptr, cb + 0x7f0u, 0xFFFFFFFFu);   /* TLBSYNC */
+    smmuIoWrite(nullptr, cb, 0x1067u);                /* SCTLR: enable S1 */
+    if (smmuIoRead(nullptr, cb) != 0x1067u ||
+        smmuIoRead(nullptr, 0xc00u + 4u * slot) != bank) return -7;
+
+    gWifiDma.arenaIova = kWifiIovaBase;
+    gWifiDma.iovaTableOff = tableOff;
+    gState.wifiSmmuSlot = static_cast<int>(slot);
+    gState.wifiSmmuBank = static_cast<int>(bank);
+    IOLog("[J716F wcn] wifi S1 translation IOVA 0x%llx -> PA 0x%llx bank=%u slot=%u\n",
+          kWifiIovaBase, gWifiDma.arenaPa, bank, slot);
+    return 0;
 }
 
 uint32_t gQcaWindow = 0xFFFFFFFFu;
@@ -1852,7 +1955,7 @@ void programQca6390MhiContexts(const Region &bar, WifiDmaBuf &c, uint32_t mapped
     constexpr uint32_t kCtx = 44u, kChannels = 128u, kEvents = 2u, kCmdEl = 8u, kEl = 16u;
     const uint32_t evLen[kEvents] = {32u * kEl, 256u * kEl};
     uint8_t *va = c.va;
-    const uint64_t pa = c.pa;
+    const uint64_t pa = c.iova; /* SMMU-translated device-visible base */
     memset(va, 0, c.len);
     const uint32_t chOff = 0u;
     const uint32_t evOff = kChannels * kCtx;
@@ -1998,7 +2101,7 @@ extern "C" int j716f_wcn_wifi_fw_now(void) {
         gState.wifiFwErr = -12;
         return -12;
     }
-    gState.wifiSeg0Pa = gWifiDma.seg[0].pa;
+    gState.wifiSeg0Pa = gWifiDma.seg[0].iova; /* device-visible IOVA */
     gState.wifiNumSegs = numSegs;
 
     /* Copy amss20.bin into 512 KiB segments and build BHIe vector table. */
@@ -2010,7 +2113,7 @@ extern "C" int j716f_wcn_wifi_fw_now(void) {
         memcpy(gWifiDma.seg[i].va, j716f_wcn_wifi_amss_fw + off, take);
         if (take < kWifiSegSize) memset(gWifiDma.seg[i].va + take, 0, kWifiSegSize - take);
         cleanInv(gWifiDma.seg[i].va, kWifiSegSize);
-        segAddrs[i] = gWifiDma.seg[i].pa;
+        segAddrs[i] = gWifiDma.seg[i].iova;
     }
     const uint32_t entries = j716f_mhi_bhie_table(
         reinterpret_cast<J716fMhiBhieEntry *>(gWifiDma.table.va),
@@ -2038,7 +2141,7 @@ extern "C" int j716f_wcn_wifi_fw_now(void) {
 
     const uint64_t t0 = mach_absolute_time();
     qca6390ChipPowerUp(bar);
-    qca6390EndpointLinkSetup(cfg, gWifiDma.sink.pa);
+    qca6390EndpointLinkSetup(cfg, gWifiDma.sink.iova);
 
     /* Stage 6: Open MHI, pre-program contexts, start BHI SBL -> M0 -> BHIe AMSS boot. */
     gState.wifiFwStage = 6;
@@ -2055,8 +2158,8 @@ extern "C" int j716f_wcn_wifi_fw_now(void) {
     programQca6390MhiContexts(bar, gWifiDma.ctx, kBarMap);
 
     uint32_t phase = j716f_mhi_boot_begin(
-        &boot, 0u, gWifiDma.seg[0].pa, kWifiSegSize,
-        gWifiDma.table.pa, entries * static_cast<uint32_t>(sizeof(J716fMhiBhieEntry)),
+        &boot, 0u, gWifiDma.seg[0].iova, kWifiSegSize,
+        gWifiDma.table.iova, entries * static_cast<uint32_t>(sizeof(J716fMhiBhieEntry)),
         0x5EEDu);
     gState.wifiFwStage = 7;
 
@@ -2671,7 +2774,7 @@ void mhiInitRingsFromCtx(const Region &bar, WifiQmiRings &r) {
         memcpy(&r.erBase[i], ctx + 12u, 8u);
         memcpy(&r.erLen[i],  ctx + 20u, 8u);
         memcpy(&r.erRp[i],   ctx + 28u, 8u);
-        r.erVa[i] = gWifiDma.ctx.va + (r.erBase[i] - gWifiDma.ctx.pa);
+        r.erVa[i] = gWifiDma.ctx.va + (r.erBase[i] - gWifiDma.ctx.iova);
         /* Ensure event ring WP trails RP by one element so QCA6390 has full ring space. */
         const uint64_t wp = (r.erRp[i] == r.erBase[i]) ? (r.erBase[i] + r.erLen[i] - 16ULL) : (r.erRp[i] - 16ULL);
         memcpy(ctx + 36u, &wp, 8u);
@@ -2684,26 +2787,26 @@ void mhiInitRingsFromCtx(const Region &bar, WifiQmiRings &r) {
     memcpy(&r.cmdBase, r.cmdCtx + 12u, 8u);
     memcpy(&r.cmdLen,  r.cmdCtx + 20u, 8u);
     memcpy(&r.cmdWp,   r.cmdCtx + 36u, 8u);
-    r.cmdVa = gWifiDma.ctx.va + (r.cmdBase - gWifiDma.ctx.pa);
+    r.cmdVa = gWifiDma.ctx.va + (r.cmdBase - gWifiDma.ctx.iova);
 
     /* Layout IPCR rings & buffers starting at +6 MiB inside our 64 MiB DMA arena. */
     const uint32_t ipcrOff = 0x600000u;
     memset(gWifiDma.arenaVa + ipcrOff, 0, 0x100000u);
-    r.ulRingPa = gWifiDma.arenaPa + ipcrOff + 0x0000u;
+    r.ulRingPa = gWifiDma.arenaIova + ipcrOff + 0x0000u;
     r.ulRingVa = gWifiDma.arenaVa + ipcrOff + 0x0000u;
     r.ulWp = r.ulRingPa;
 
-    r.dlRingPa = gWifiDma.arenaPa + ipcrOff + 0x1000u;
+    r.dlRingPa = gWifiDma.arenaIova + ipcrOff + 0x1000u;
     r.dlRingVa = gWifiDma.arenaVa + ipcrOff + 0x1000u;
     r.dlWp = r.dlRingPa;
 
-    r.dlBufBasePa = gWifiDma.arenaPa + ipcrOff + 0x10000u;
+    r.dlBufBasePa = gWifiDma.arenaIova + ipcrOff + 0x10000u;
     r.dlBufBaseVa = gWifiDma.arenaVa + ipcrOff + 0x10000u;
-    r.ulBufBasePa = gWifiDma.arenaPa + ipcrOff + 0x50000u;
+    r.ulBufBasePa = gWifiDma.arenaIova + ipcrOff + 0x50000u;
     r.ulBufBaseVa = gWifiDma.arenaVa + ipcrOff + 0x50000u;
 
-    r.q6HeapCursor = gWifiDma.arenaPa + 0x800000ULL;
-    r.q6HeapEnd = gWifiDma.arenaPa + gWifiDma.arenaBytes;
+    r.q6HeapCursor = gWifiDma.arenaIova + 0x800000ULL;
+    r.q6HeapEnd = gWifiDma.arenaIova + gWifiDma.iovaTableOff;
 
     /* Program Channel 20 (IPCR UL) and Channel 21 (IPCR DL) contexts in CCABAP. */
     auto setupChan = [&](uint32_t ch, uint32_t chtype, uint64_t rbase) {
@@ -2828,7 +2931,7 @@ uint64_t mhiAllocQ6Segment(WifiQmiRings &r, uint32_t size) {
     const uint64_t align = (size >= 0x100000u) ? 0x100000ULL : 0x10000ULL;
     const uint64_t pa = (r.q6HeapCursor + align - 1ULL) & ~(align - 1ULL);
     if (pa + size > r.q6HeapEnd) return 0ULL;
-    uint8_t *va = gWifiDma.arenaVa + (pa - gWifiDma.arenaPa);
+    uint8_t *va = gWifiDma.arenaVa + (pa - gWifiDma.arenaIova);
     memset(va, 0, size);
     cleanInv(va, size);
     r.q6HeapCursor = pa + size;
@@ -3103,7 +3206,7 @@ extern "C" int j716f_wcn_wifi_qmi_now(void) {
                 sentM3 = true;
                 gState.wifiQmiStage = 8;
                 if (j716f_wcn_wifi_m3_fw_size > 0u && j716f_wcn_wifi_m3_fw_size <= 0x100000u) {
-                    const uint64_t m3Pa = gWifiDma.arenaPa + 0x700000ULL;
+                    const uint64_t m3Pa = gWifiDma.arenaIova + 0x700000ULL;
                     uint8_t *m3Va = gWifiDma.arenaVa + 0x700000ULL;
                     memcpy(m3Va, j716f_wcn_wifi_m3_fw, j716f_wcn_wifi_m3_fw_size);
                     cleanInv(m3Va, j716f_wcn_wifi_m3_fw_size);
