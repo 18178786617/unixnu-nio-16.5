@@ -24,6 +24,10 @@
 extern "C" {
 #include "QcomRpmh.h"
 #include "SmmuBypass.h"
+// Kernel-side read of the Metal runtime command-buffer.log for wallpaper
+// black-frame diagnosis (nio-wp-diag=2). Vnode API mirrors J716fWifiNet.cpp.
+#include <sys/fcntl.h>
+#include <sys/vnode.h>
 
 // 8796-only startup adapter: the IOKit startup patch exposes this function
 // pointer. The constructor at the end of this file installs the unmodified
@@ -1387,6 +1391,68 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                  &native_legacy_frame_count ? native_legacy_frame_count : 0u,
                  &native_legacy_transfer_status ? native_legacy_transfer_status : -999);
         s.reply.writeStr(buf);
+    } else if (strEq(raw, "wp.dump") || strStarts(raw, "wp.dump ")) {
+        // Wallpaper black-frame diagnosis (nio-wp-diag=2): the Metal runtime
+        // writes a texture-brightness dump (32x8 luma grids, '.'=pure black) to
+        // <gCacheRoot>/command-buffer.log. Read it from kernel via vnode I/O and
+        // stream it back in offset chunks. No writes; path list is probed in
+        // order and the first readable file wins.
+        uint32_t offset = 0;
+        bool valid = true; unsigned digits = 0;
+        const char *argp = raw + 7;             // skip "wp.dump"
+        while (*argp == ' ') ++argp;
+        for (const char *p = argp; *p; ++p) {
+            if (*p < '0' || *p > '9' || ++digits > 9) { valid = false; break; }
+            offset = offset * 10u + static_cast<uint32_t>(*p - '0');
+        }
+        if (*argp && (!valid || !digits)) {
+            s.reply.writeStr("[usb] WP.DUMP: bad offset\r\n");
+        } else {
+            static const char *const kCbPaths[] = {
+                "/private/var/mobile/Library/Caches/com.apple.backboardd/command-buffer.log",
+                "/private/var/root/Library/Caches/com.apple.backboardd/command-buffer.log",
+                "/Library/Caches/org.unixnu.metal/command-buffer.log",
+            };
+            vfs_context_t ctx = vfs_context_current();
+            bool served = false;
+            for (unsigned pi = 0; pi < sizeof(kCbPaths)/sizeof(kCbPaths[0]) && !served; ++pi) {
+                vnode_t vp = nullptr;
+                if (vnode_open(kCbPaths[pi], O_RDONLY, 0, 0, &vp, ctx) || !vp) continue;
+                struct vnode_attr va; VATTR_INIT(&va); VATTR_WANTED(&va, va_data_size);
+                const uint64_t sz = (!vnode_getattr(vp, &va, ctx) && VATTR_IS_SUPPORTED(&va, va_data_size))
+                                        ? va.va_data_size : 0ULL;
+                if (!sz) { vnode_close(vp, O_RDONLY, ctx); continue; }
+                const size_t want = (offset < sz) ? (sz - offset > 256u ? 256u : static_cast<size_t>(sz - offset)) : 0u;
+                uint8_t *bytes = want ? static_cast<uint8_t *>(IOMallocData(want)) : nullptr;
+                int resid = static_cast<int>(want);
+                int got = 0;
+                if (bytes && !vn_rdwr(UIO_READ, vp, reinterpret_cast<caddr_t>(bytes),
+                                      static_cast<int>(want), static_cast<off_t>(offset),
+                                      UIO_SYSSPACE, IO_NODELOCKED, vfs_context_ucred(ctx),
+                                      &resid, current_proc())) {
+                    got = static_cast<int>(want) - (resid > 0 ? resid : 0);
+                }
+                snprintf(buf, sizeof(buf),
+                         "[usb] WP.DUMP: path=%u off=%u size=%llu n=%d\r\n",
+                         pi, offset, static_cast<unsigned long long>(sz), got);
+                s.reply.writeStr(buf);
+                if (bytes && got > 0) {
+                    static const char hex[] = "0123456789abcdef";
+                    size_t pos = 0;
+                    for (int i = 0; i < got && pos + 2u < sizeof(buf); ++i) {
+                        buf[pos++] = hex[bytes[i] >> 4];
+                        buf[pos++] = hex[bytes[i] & 15];
+                    }
+                    buf[pos] = 0;
+                    s.reply.writeStr(buf);
+                    s.reply.writeStr("\r\n");
+                }
+                if (bytes) IOFreeData(bytes, want);
+                vnode_close(vp, O_RDONLY, ctx);
+                served = true;
+            }
+            if (!served) s.reply.writeStr("[usb] WP.DUMP: no command-buffer.log found (need nio-wp-diag=2 + DUMP_FILE)\r\n");
+        }
     } else if (raw[0]=='l' && raw[1]=='o' && raw[2]=='g' && raw[3]==' ' ) {
         uint32_t offset=0; bool valid=true; unsigned digits=0;
         for(const char *p=raw+4;*p;++p) {
@@ -1743,9 +1809,9 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if (strEq(raw, "ping")) {
         s.reply.writeStr("[usb] PONG TB-J716F\r\n");
     } else if (strEq(raw, "features")) {
-        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag ioclient.state vsync addon.status addon.inspect gpu.clients panel.probe ping status info smp metal metal.abi uptime bootargs display usb touch gpu.status gpu.start data.status iconstate apps wcn wcn.wifi wcn.wifi.fw wcn.wifi.qmi replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag wp.dump ioclient.state vsync addon.status addon.inspect gpu.clients panel.probe ping status info smp metal metal.abi uptime bootargs display usb touch gpu.status gpu.start data.status iconstate apps wcn wcn.wifi wcn.wifi.fw wcn.wifi.qmi replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "help")) {
-        s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status panel.probe replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status panel.probe wp.dump replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "info") || strEq(raw, "uptime") || strEq(raw, "status")) {
         const uint32_t cpus = &armcpu_smp_running ? armcpu_smp_running : 0u;
         const uint64_t ms = nowMs();

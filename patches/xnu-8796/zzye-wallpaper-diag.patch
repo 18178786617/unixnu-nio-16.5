@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index 036acec..07d585a 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -6903,7 +6903,28 @@ native_owner_cache_prepare(proc_t p, user_addr_t scratch, user_addr_t *envp)
+@@ -6903,7 +6903,33 @@ native_owner_cache_prepare(proc_t p, user_addr_t scratch, user_addr_t *envp)
  #endif
  	*envp = scratch + 0x500;
  #else
@@ -23,9 +23,14 @@ index 036acec..07d585a 100644
 +			if (!copyout(we, wv[0], sizeof we) &&
 +			    !copyout(wv, scratch + 0x600, sizeof wv)) *envp = scratch + 0x600;
 +		} else if (wp_diag == 2) {
-+			static const char we[] = "NATIVE_METAL_DUMP_CB=1:6";
-+			user64_addr_t wv[2] = {scratch + 0x400, USER_ADDR_NULL};
-+			if (!copyout(we, wv[0], sizeof we) &&
++			/* DUMP_CB selects the textures to read back; DUMP_FILE is what
++			 * actually makes the runtime write them to gCacheRoot/
++			 * command-buffer.log (otherwise dump text goes only to stderr). */
++			static const char we1[] = "NATIVE_METAL_DUMP_FILE=1";
++			static const char we2[] = "NATIVE_METAL_DUMP_CB=1:6";
++			user64_addr_t wv[3] = {scratch + 0x400, scratch + 0x480, USER_ADDR_NULL};
++			if (!copyout(we1, wv[0], sizeof we1) &&
++			    !copyout(we2, wv[1], sizeof we2) &&
 +			    !copyout(wv, scratch + 0x600, sizeof wv)) *envp = scratch + 0x600;
 +		} else *envp = USER_ADDR_NULL;
 +	}
