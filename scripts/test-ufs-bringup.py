@@ -303,7 +303,7 @@ def main():
     patches = DEVICE / 'patches/xnu-8796'
     names = [line.strip() for line in (patches / 'series').read_text().splitlines()
              if line.strip() and not line.startswith('#')]
-    require(len(names) == 75 and len(set(names)) == 75, 'unexpected patch series count')
+    require(len(names) == 76 and len(set(names)) == 76, 'unexpected patch series count')
     require('nio-skip-security-extensions.patch' in names,
             'security extensions must be skippable: img4 policy panics first')
     require('nio-skip-the-armcpu-probe-and-publish-the-cpu-count.patch' not in names,
