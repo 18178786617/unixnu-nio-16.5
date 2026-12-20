@@ -10,6 +10,7 @@
 #include <IOKit/pwr_mgt/IOPMPrivate.h>
 #include <IOKit/pwr_mgt/IOPMPowerSource.h>
 #include <IOKit/pwr_mgt/RootDomain.h>
+#include <kern/thread.h>
 #include <libkern/c++/OSNumber.h>
 #include <libkern/c++/OSSymbol.h>
 #include <mach/kmod.h>
@@ -32,10 +33,6 @@ class NioBatteryPowerSource : public IOPMPowerSource {
     OSDeclareDefaultStructors(NioBatteryPowerSource)
     const OSSymbol *fFullyCharged = nullptr;
     const OSSymbol *fDesignCapacity = nullptr;
-    const OSSymbol *fTransport = nullptr;
-    const OSSymbol *fType = nullptr;
-    bool fHasExternal = false;
-    bool fExternal = false;
 
     void setNumber(const OSSymbol *key, long long value) {
         OSNumber *number = OSNumber::withNumber(static_cast<unsigned long long>(value), 32);
@@ -49,16 +46,12 @@ public:
         if (!IOPMPowerSource::start(provider)) return false;
         fFullyCharged   = OSSymbol::withCString("FullyCharged");
         fDesignCapacity = OSSymbol::withCString("DesignCapacity");
-        fTransport      = OSSymbol::withCString("Internal");
-        fType           = OSSymbol::withCString("InternalBattery");
-        return fFullyCharged && fDesignCapacity && fTransport && fType;
+        return fFullyCharged && fDesignCapacity;
     }
 
     void stop(IOService *provider) override {
         OSSafeReleaseNULL(fFullyCharged);
         OSSafeReleaseNULL(fDesignCapacity);
-        OSSafeReleaseNULL(fTransport);
-        OSSafeReleaseNULL(fType);
         IOPMPowerSource::stop(provider);
     }
 
@@ -84,18 +77,16 @@ public:
         setTimeRemaining(minutes);
         setNumber(fFullyCharged, s.full ? 1 : 0);
         setNumber(fDesignCapacity, s.design_mah);
-        setPSProperty(fTransport, const_cast<OSSymbol *>(fTransport));
-        setPSProperty(fType, const_cast<OSSymbol *>(fType));
+        // Do NOT call setPSProperty(fTransport/fType) or
+        // receivePowerNotification(kIOPMSetACAdaptorConnected) here. J716F does
+        // both from a dedicated kernel_thread with a fully initialised PM root
+        // domain; this port publishes from the USB worker thread. run198 proved
+        // those two calls walk the PM root-domain power-source array from the
+        // wrong context and panic (hardware_reset). The status-bar battery icon
+        // reads the IOPMPowerSource properties set above, not the AC notification,
+        // so publishing the properties alone is sufficient and safe.
         updateStatus();
         if (!native_battery_ps_published) native_battery_ps_published = 1u;
-        if (!fHasExternal || fExternal != (s.external != 0u)) {
-            if (IOPMrootDomain *domain = IOService::getPMRootDomain()) {
-                domain->receivePowerNotification(kIOPMSetACAdaptorConnected |
-                                                 (s.external ? kIOPMSetValue : 0u));
-            }
-            fHasExternal = true;
-            fExternal = s.external != 0u;
-        }
     }
 };
 
@@ -148,19 +139,45 @@ bool attachPowerSource(struct nio_battery_sample &sample) {
 
 }  // namespace
 
-// Called from the USB worker immediately after nio_battery_observe(). Attaches
-// once, then refreshes the existing service on every later sample.
-extern "C" void nio_battery_publish_power_source(void) {
-    struct nio_battery_sample sample = {};
-    if (!__atomic_load_n(&native_battery_sample.valid, __ATOMIC_ACQUIRE)) return;
-    sample = native_battery_sample;
-    if (!__atomic_load_n(&native_battery_sample.valid, __ATOMIC_ACQUIRE)) return;
-    if (!gPowerSource && !attachPowerSource(sample)) {
-        native_battery_ps_error = -1;
-        return;
+// The publisher runs on a dedicated kernel thread, exactly like J716F's
+// batteryThread. run198 proved that attaching/publishing an IOPMPowerSource
+// directly from the USB worker thread panics the PM root-domain power-source
+// walk (hardware_reset). The observer keeps filling native_battery_sample; this
+// thread is the only place that touches the IOService.
+static void batteryPublishThread(void *, wait_result_t) {
+    bool publishFailLogged = false;
+    for (;;) {
+        struct nio_battery_sample sample = {};
+        if (__atomic_load_n(&native_battery_sample.valid, __ATOMIC_ACQUIRE)) {
+            sample = native_battery_sample;
+            if (!__atomic_load_n(&native_battery_sample.valid, __ATOMIC_ACQUIRE)) {
+                IOSleep(500);
+                continue;
+            }
+        }
+        if (!gPowerSource) {
+            if (sample.present && !attachPowerSource(sample)) {
+                native_battery_ps_error = -1;
+                if (!publishFailLogged) publishFailLogged = true;
+            }
+        } else if (sample.present) {
+            gPowerSource->update(sample);
+            native_battery_ps_error = 0;
+        }
+        IOSleep(1000);
     }
-    if (gPowerSource) {
-        gPowerSource->update(sample);
+}
+
+// Called once from the USB worker after the first battery observation. It only
+// starts the dedicated thread; all IOPMPowerSource work happens there.
+extern "C" void nio_battery_publish_power_source(void) {
+    static int started = 0;
+    if (__atomic_exchange_n(&started, 1, __ATOMIC_ACQ_REL)) return;
+    thread_t thread = nullptr;
+    if (kernel_thread_start(batteryPublishThread, nullptr, &thread) == KERN_SUCCESS && thread) {
+        thread_deallocate(thread);
         native_battery_ps_error = 0;
+    } else {
+        native_battery_ps_error = -2;
     }
 }
