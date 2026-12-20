@@ -228,6 +228,13 @@ extern volatile unsigned native_battery_published __attribute__((weak_import));
 // Read-only PM8150B fuel-gauge/SMB5 observer (NioBatteryObserve.cpp). Pure SPMI
 // reads; lets `battery` show live percent/charging/VBUS during the XNU RAM run.
 extern void nio_battery_observe(void) __attribute__((weak_import));
+// System IOPMPowerSource publisher (NioBatteryPowerSource.cpp): publishes the
+// same verified PM8150B sample so SpringBoard's status-bar battery icon has a
+// real power source to read. Diagnostics tell whether the service matched.
+extern void nio_battery_publish_power_source(void) __attribute__((weak_import));
+extern volatile uint32_t native_battery_ps_published __attribute__((weak_import));
+extern volatile uint32_t native_battery_ps_match __attribute__((weak_import));
+extern volatile int native_battery_ps_error __attribute__((weak_import));
 
 // UFS root/Data diagnostics (N_EXT in the kernel symbol table). Lets the
 // host see whether the persistent Data window is actually open/writable —
@@ -2145,6 +2152,13 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                  &native_battery_error ? native_battery_error : 0,
                  (&native_battery_row && native_battery_row[0]) ? native_battery_row : "(empty)");
         s.reply.writeStr(buf);
+        // IOPMPowerSource publication status: ps=attached, match=1 when the
+        // registered service is the one `IOService` matching returns.
+        snprintf(buf, sizeof(buf), "[usb] BATTERY.PS: attached=%u match=%u ps_err=%d\r\n",
+                 &native_battery_ps_published ? native_battery_ps_published : 0u,
+                 &native_battery_ps_match ? native_battery_ps_match : 0u,
+                 &native_battery_ps_error ? native_battery_ps_error : 0);
+        s.reply.writeStr(buf);
     } else if (strEq(raw, "usb")) {
         snprintf(buf, sizeof(buf),
                  "[usb] USB: cfg=%u mps=%u dtr=%u dsts=0x%08x gctl=0x%08x dctl=0x%08x phy2=0x%08x qhs=0x%08x qss=0x%08x events=%u resets=%u\r\n",
@@ -2600,6 +2614,10 @@ static void usbDebugThread(void *arg, int waitResult) {
         if (&nio_battery_observe && now >= batteryTick) {
             batteryTick = now + 3000ULL;
             nio_battery_observe();
+            // Publish the verified sample as a real IOPMPowerSource so the
+            // status-bar battery icon reads live charge state once SpringBoard
+            // is up. Attach-once, then refresh in place every tick.
+            if (&nio_battery_publish_power_source) nio_battery_publish_power_source();
         }
         // Publish the explicit Home HID automatically once the IOHID family
         // is ready. Its report 2 is the physical power/volume Consumer Control

@@ -21,6 +21,7 @@
 #include <stddef.h>
 // No <stdio.h> in the XNU kernel SDK: snprintf comes from <IOKit/IOLib.h>.
 #include <string.h>
+#include "NioBatteryState.h"
 
 // ---- Strong symbols consumed by UsbDebugCdc's `battery` command -------------
 // LinkStubs.c declares these weak; defining them here makes the real state
@@ -29,6 +30,7 @@ extern "C" {
 char native_battery_row[120] = {};
 volatile int native_battery_error = 0;
 volatile unsigned native_battery_published = 0;
+struct nio_battery_sample native_battery_sample = {};
 }
 
 namespace nio_battery {
@@ -177,6 +179,7 @@ static void observe(Maps &m) {
     int rc = setup(m);
     if (rc) {
         native_battery_error = rc;
+        __atomic_store_n(&native_battery_sample.valid, 0u, __ATOMIC_RELEASE);
         snprintf(native_battery_row, sizeof(native_battery_row), "spmi-map-fail rc=%d", rc);
         return;
     }
@@ -201,6 +204,7 @@ static void observe(Maps &m) {
     if (!rc) rc = read8(usbin, kUsbinRtSts, &vbus);
     if (rc) {
         native_battery_error = rc;
+        __atomic_store_n(&native_battery_sample.valid, 0u, __ATOMIC_RELEASE);
         snprintf(native_battery_row, sizeof(native_battery_row), "spmi-read-fail rc=%d", rc);
         return;
     }
@@ -209,6 +213,19 @@ static void observe(Maps &m) {
     // the upper bits are independent status flags (J716fBattery.cpp: s->stage=stage&7).
     const unsigned stg = stage & 7u;
     const unsigned external = (vbus & 0x10u) ? 1u : 0u;  // USB VBUS present
+    // Publish a structured sample for the system IOPMPowerSource provider.
+    // The row below stays the CDC diagnostic mirror of these same values.
+    __atomic_store_n(&native_battery_sample.valid, 0u, __ATOMIC_RELEASE);
+    native_battery_sample.percent = percent(msoc);
+    native_battery_sample.voltage_mv = voltage_mv(vbat);
+    native_battery_sample.current_ma = current_ma(ibat);
+    native_battery_sample.stage = stg;
+    native_battery_sample.charging = (charging(stg) && external) ? 1u : 0u;
+    native_battery_sample.external = external;
+    native_battery_sample.present = 1u;
+    native_battery_sample.full = (msoc >= 255u) ? 1u : 0u;
+    native_battery_sample.design_mah = kDesignMah;
+    __atomic_store_n(&native_battery_sample.valid, 1u, __ATOMIC_RELEASE);
     snprintf(native_battery_row, sizeof(native_battery_row),
              "pct=%u%% mv=%d ma=%d chg=%u stg=%u vbus=%u design=%umAh",
              percent(msoc), voltage_mv(vbat), current_ma(ibat),

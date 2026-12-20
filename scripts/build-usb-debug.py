@@ -180,7 +180,8 @@ out.mkdir(parents=True, exist_ok=True)
 USB = next((p.parent for p in sorted((ROOT / 'kits').glob('*/UsbDebugCdc.cpp'))), ROOT / 'package')
 KITS = Path(os.environ.get('ADRENO650_KITS', str(ROOT / 'kits')))
 
-sources = [USB / 'QcomRpmh.c', USB / 'NioBatteryObserve.cpp', USB / 'UsbDebugCdc.cpp']
+sources = [USB / 'QcomRpmh.c', USB / 'NioBatteryObserve.cpp',
+           USB / 'NioBatteryPowerSource.cpp', USB / 'UsbDebugCdc.cpp']
 
 
 # Reuse the exact pure probe from the sibling recipe without running its

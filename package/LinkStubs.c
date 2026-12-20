@@ -250,6 +250,10 @@ __attribute__((weak)) volatile unsigned native_touch_stroke_count;
 __attribute__((weak)) volatile int native_battery_error;
 __attribute__((weak)) volatile unsigned native_battery_published;
 __attribute__((weak)) char native_battery_row[120];
+// IOPMPowerSource publication diagnostics; overridden by NioBatteryPowerSource.cpp.
+__attribute__((weak)) volatile uint32_t native_battery_ps_published;
+__attribute__((weak)) volatile uint32_t native_battery_ps_match;
+__attribute__((weak)) volatile int native_battery_ps_error;
 __attribute__((weak)) char native_flip_rows[16][120];
 __attribute__((weak)) volatile uint32_t native_gop_gpu_completions;
 __attribute__((weak)) volatile uint32_t native_gop_gpu_offers;
@@ -426,6 +430,8 @@ __attribute__((weak)) void nio_nvt_matrix_report(char *out, size_t size, bool st
 __attribute__((weak)) void nio_nvt_report(char *out, size_t size, bool start) { (void)start; nio_diagnostic_unavailable(out, size); }
 __attribute__((weak)) void nio_nvt_select_read_profile(unsigned profile) { (void)profile; }
 __attribute__((weak)) void nio_buttons_hid_report(char *out, size_t size) { nio_diagnostic_unavailable(out, size); }
+// IOPMPowerSource publisher no-op; overridden by NioBatteryPowerSource.cpp.
+__attribute__((weak)) void nio_battery_publish_power_source(void) {}
 __attribute__((weak)) void nio_physical_hid_report(char *out, size_t size, bool start) { (void)start; nio_diagnostic_unavailable(out, size); }
 __attribute__((weak)) void nio_service_handshake_report(char *out, size_t size) { nio_diagnostic_unavailable(out, size); }
 __attribute__((weak)) void nio_service_user_pid_report(char *out, size_t size, unsigned pid) { (void)pid; nio_diagnostic_unavailable(out, size); }
