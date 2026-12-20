@@ -70,10 +70,14 @@ bool j716f_wcn_dma_arena(uint64_t *outPa, uint64_t *outBytes) {
             if (!m) continue;
             if (m->prepare() != kIOReturnSuccess) { m->release(); continue; }
             const uint64_t pa = m->getPhysicalSegment(0, nullptr);
-            /* Alignment requirement matches the requested size: the upstream
-             * probe needs 8 MiB-aligned area; 32 MiB arena just gives extra
-             * slack for the QMI stage. */
-            const uint64_t align_mask = want - 1ULL;
+            /* The physical mask 0xFFE00000 only guarantees 2 MiB alignment, so
+             * requiring `want`-sized alignment (e.g. 32 MiB) could never be
+             * satisfied inTaskWithPhysicalMask and every arena was rejected
+             * (wifi firmware stage 4 failed with -12, 0 segments). The actual
+             * consumers only need 512 KiB (initWifiDmaArena checks pa & 0x7FFFF)
+             * and 8 MiB minimum size. Accept the 2 MiB alignment the mask
+             * really guarantees; keep the size tiers so QMI still prefers 32 MiB. */
+            const uint64_t align_mask = 0x1FFFFFULL;
             if (pa && (pa & align_mask) == 0ULL) {
                 sWcnDmaArena = m;
                 sWcnDmaArenaPa = pa;
