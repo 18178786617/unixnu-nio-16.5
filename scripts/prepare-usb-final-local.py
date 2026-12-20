@@ -165,7 +165,10 @@ def runtime_addon_cdhashes(addon):
         # signed identity; skip their content hash, still advance the cursor.
         # J716F-style Metal publish/clients markers are plain config text beside the bundle, not
         # part of the signed Metal identity; skip their content hash like the wallpaper overlay.
-        is_wallpaper = name.startswith('wallpaper/') or name in (
+        # R146: the foreground/floating layer overlays are the same kind of
+        # non-signed wallpaper payload under their own prefixes.
+        is_wallpaper = (name.startswith('wallpaper/') or name.startswith('wallpaper-fg/')
+                        or name.startswith('wallpaper-fl/')) or name in (
             'addons/NativeAdrenoMetal.publish', 'addons/NativeAdrenoMetal.clients',
             # iOS16.5 shader primelist (133 metallibs) is config consumed by the
             # runtime dylib, not part of the signed Metal executable identity.

@@ -263,6 +263,7 @@ def verify_local_handoff(directory, kernel_path, expected_source, *, allow_local
             require(hashlib.sha256(addon).hexdigest() in (
                     '926693daf5b096cff7116bc2d692c5d8d59f9621702a9508377f3929300093c3',
                     '936597663ae1d36fcf0af4280ece6b316c22e058dcd50ed6c67f95c1f88bcc90',  # R145 shader-primed addon
+                    '29957dad0bf73257e09e023186a6f2663c3c965af4f391500552cc61c07f0d55',  # R146 primed + 3-layer wallpaper PNG
                     'd2aec4854c192865c5cb1429f516bc8168e0fdcd04964847cb0f69afa6840885',
                     '85257dcb2a66d8d3fe6543341796a845d253ce4f9b719ed5320907b347faa395',
                     '4a85a8af5b1ac32c1e9199c57cc9164971c64784dc97ee62d9d9a489c4d118fb',
