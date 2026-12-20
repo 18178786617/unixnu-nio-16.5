@@ -364,7 +364,10 @@ bool powerOnWcnRails(bool includePciePhy) {
         gPowerAttempted = true;
         for (unsigned i = 0; i < J716F_WCN_RAIL_COUNT; ++i) {
             gState.railRc[i] = voteRpmhRail(layout, kRails[i].name, kRails[i].mv, &gState.railAddr[i]);
-            if (gState.railRc[i] != 0) allOk = false;
+            /* NIO cmd-db names some rails differently (e.g. no smpf2/ldoc5/
+             * ldoa16). A rail that simply is not present must not block the
+             * PCIe link probe: only a real vote failure (non-ENOENT) does. */
+            if (gState.railRc[i] != 0 && gState.railRc[i] != -2) allOk = false;
         }
     }
     if (includePciePhy && !gPciePowerAttempted) {
@@ -372,6 +375,8 @@ bool powerOnWcnRails(bool includePciePhy) {
         for (unsigned i = 0; i < J716F_PCIE_RAIL_COUNT; ++i) {
             gState.pcieRailRc[i] = voteRpmhRail(layout, kPcieRails[i].name, kPcieRails[i].mv,
                                                 &gState.pcieRailAddr[i]);
+            /* The two PCIe PHY rails (ldoa5/ldoa9) are present on NIO and are
+             * required for link training; ENOENT still blocks here. */
             if (gState.pcieRailRc[i] != 0) allOk = false;
         }
     }
