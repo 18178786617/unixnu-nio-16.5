@@ -3094,6 +3094,33 @@ extern "C" void j716f_wcn_snapshot(char *out, size_t cap) {
     out[0] = '\0';
     size_t pos = 0;
     ensureMapped();
+    /* Diagnostic: list cmd-db resource names that look like WCN/PMIC rails. */
+    if (gCmdDb.va) {
+        const uint8_t *db = reinterpret_cast<const uint8_t *>(const_cast<const uint32_t *>(gCmdDb.va));
+        appendf(out, cap, pos, "[usb] WCN_CMDDB: ");
+        unsigned shown = 0;
+        for (unsigned s = 0; s < 8u; ++s) {
+            const uint8_t *slave = db + 8u + 16u * s;
+            const auto db16 = [](const uint8_t *q) -> uint16_t { return uint16_t(q[0] | (uint16_t(q[1]) << 8)); };
+            if (!db16(slave)) break;
+            const size_t heads = 144u + db16(slave + 2u), count = db16(slave + 6u);
+            if (heads + count * 24u > TB_CMD_DB_SIZE) break;
+            for (size_t e = 0; e < count; ++e) {
+                const uint8_t *entry = db + heads + 24u * e;
+                char nm[9] = {0};
+                for (unsigned k = 0; k < 8u; ++k) nm[k] = char(entry[k]);
+                bool interesting = false;
+                for (unsigned k = 0; k < 8u && nm[k]; ++k) {
+                    if (nm[k]=='s'||nm[k]=='l'||nm[k]=='w'||nm[k]=='b'||nm[k]=='v') { interesting = true; break; }
+                }
+                if (interesting && shown < 48u) {
+                    appendf(out, cap, pos, "%s ", nm);
+                    ++shown;
+                }
+            }
+        }
+        appendf(out, cap, pos, "\r\n");
+    }
 
     appendf(out, cap, pos, "[usb] WCN: mapped=%u pwr=%u bt=%u(stg=%d err=%d) wifi=%u(stg=%d err=%d)\r\n",
             gMapped ? 1u : 0u, gPowerAttempted ? 1u : 0u,
