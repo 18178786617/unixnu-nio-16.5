@@ -1,0 +1,160 @@
+{
+  "repository": "18178786617/unixnu-nio-16.5",
+  "run_id": "50649841890",
+  "run_number": "199",
+  "run_attempt": "1",
+  "source": "fcb6086fe360c3a999140b9cd4b8b7e085d4b617",
+  "os_profile": "ios-16.5-20F66",
+  "ipsw_build": "20F66",
+  "architecture": "arm64",
+  "source_xnu": "8796.101.5",
+  "source_xnu_commit": "aca3beaa3dfbd42498b42c5e5ce20a938e6554e5",
+  "donor_sha256": "e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5",
+  "build_result": "success",
+  "runtime_qualified": false,
+  "phone_changed": false,
+  "collected_at": "2026-12-20T16:31:43.103630+00:00",
+  "runner_execution": {
+    "RUNNER_OS": "macOS",
+    "RUNNER_ARCH": "ARM64",
+    "RUNNER_NAME": "GitHub Actions 1000001603",
+    "ImageOS": "macos15",
+    "ImageVersion": "20261215.0602.1"
+  },
+  "collector_executed": true,
+  "candidate_present": true,
+  "stage": "source-and-prelink-only-not-bootable-delivery",
+  "kernel_sha256": "dfa06727e13273410fa068eebb10638b79eb40fbaa285f1ed69872cb219d9f36",
+  "kernel_bytes": 64270336,
+  "kernel_transport": {
+    "format": "nio-bare-kernel-zip-parts-v1",
+    "archive_name": "nio-kernel.zip",
+    "archive_bytes": 11995856,
+    "archive_sha256": "97bc992e414d0bb4be0debd2e155603ab652aa203b41250a1342bae77c9294cb",
+    "kernel_bytes": 64270336,
+    "kernel_sha256": "dfa06727e13273410fa068eebb10638b79eb40fbaa285f1ed69872cb219d9f36",
+    "part_bytes": 524288,
+    "parts": [
+      {
+        "name": "kernel-zip-part-000.bin",
+        "bytes": 524288,
+        "sha256": "265bfb6ef1201cb1065a30a58ebc7da335a3286fc026d7aba5c2c8d710a4724f"
+      },
+      {
+        "name": "kernel-zip-part-001.bin",
+        "bytes": 524288,
+        "sha256": "17428350e864f712a68162f0ff42538c472a2b0516d2e00dcf2d2d111f01d824"
+      },
+      {
+        "name": "kernel-zip-part-002.bin",
+        "bytes": 524288,
+        "sha256": "290ad100e27611e136d0526aef7be843709cedfe81a69e9ea9912dc2bf6c9cac"
+      },
+      {
+        "name": "kernel-zip-part-003.bin",
+        "bytes": 524288,
+        "sha256": "528927acebac7ad7c7b920153a6e305e1068672db8bd1f0a73e90d210c189b4a"
+      },
+      {
+        "name": "kernel-zip-part-004.bin",
+        "bytes": 524288,
+        "sha256": "e9a5b75e511b807fda3e84b48e4818a99d6250ecc5ec2e15af7c7cb5e83363b9"
+      },
+      {
+        "name": "kernel-zip-part-005.bin",
+        "bytes": 524288,
+        "sha256": "62d61f505b59331d982bc27b6d375380711a29708980533999de79b07f578f51"
+      },
+      {
+        "name": "kernel-zip-part-006.bin",
+        "bytes": 524288,
+        "sha256": "f694f88b6907ab5f2cb7d9de31180dc87a541dd9dc5d1a0d8cd65ba2e4ee3606"
+      },
+      {
+        "name": "kernel-zip-part-007.bin",
+        "bytes": 524288,
+        "sha256": "076c4192efc0a0354471d2cd8571594a84eda7e1370a8e367e4100170d222990"
+      },
+      {
+        "name": "kernel-zip-part-008.bin",
+        "bytes": 524288,
+        "sha256": "4b762eca05983f464de9fa0c3f2a77e729a6fd8c1bc2f799e760750df700a361"
+      },
+      {
+        "name": "kernel-zip-part-009.bin",
+        "bytes": 524288,
+        "sha256": "41f29c398da923b94f2416195192d23e9ad26e289fd0b6476085ddd667f92a4d"
+      },
+      {
+        "name": "kernel-zip-part-010.bin",
+        "bytes": 524288,
+        "sha256": "783dad521fef576de4df85c320fb89f9c83be7fdf7b51efe2a98ae2bb08618f1"
+      },
+      {
+        "name": "kernel-zip-part-011.bin",
+        "bytes": 524288,
+        "sha256": "bc85177edaae50b1329b1941bd97c62b1c652d5600b3e39aa5698cd87ede26f0"
+      },
+      {
+        "name": "kernel-zip-part-012.bin",
+        "bytes": 524288,
+        "sha256": "d66b7de2af8afe3a7591044d3ec1b0dc61214f2e27cc6f252ff164a8c0766cb5"
+      },
+      {
+        "name": "kernel-zip-part-013.bin",
+        "bytes": 524288,
+        "sha256": "b33d650286b676d7fee107cadde6256e945d48ffc96d7353c3b90e8ca6fa3973"
+      },
+      {
+        "name": "kernel-zip-part-014.bin",
+        "bytes": 524288,
+        "sha256": "c9f7067cbaf62082f4af8ae38252f21ab823d6b16611ede639f811dc42cd4e6e"
+      },
+      {
+        "name": "kernel-zip-part-015.bin",
+        "bytes": 524288,
+        "sha256": "6046bb5256e8b85617363f356112d6d7db8cf0b94b70bee8c2e097f0f7c30e7d"
+      },
+      {
+        "name": "kernel-zip-part-016.bin",
+        "bytes": 524288,
+        "sha256": "9b5622a40fef7d30952449342996b1afd3f23a5b5e7c5492d910a5ecc61a1ab5"
+      },
+      {
+        "name": "kernel-zip-part-017.bin",
+        "bytes": 524288,
+        "sha256": "87f213dcdda31bd310596896881fa7a2ea3f9e31dbd695097a8822d9c888376d"
+      },
+      {
+        "name": "kernel-zip-part-018.bin",
+        "bytes": 524288,
+        "sha256": "e497f1821b62ab12d3f3ebc8bd996ff880463642ce6d712e8fcee60f4a028c1a"
+      },
+      {
+        "name": "kernel-zip-part-019.bin",
+        "bytes": 524288,
+        "sha256": "20ba7e1b108ea41bf951cffe62e5a74081bc9ed1b61279c7270f9261f39a45e6"
+      },
+      {
+        "name": "kernel-zip-part-020.bin",
+        "bytes": 524288,
+        "sha256": "e14fa4a5472a15cba3e5cca115dd5af9cac3d73688c82cdea02473746608115f"
+      },
+      {
+        "name": "kernel-zip-part-021.bin",
+        "bytes": 524288,
+        "sha256": "8ddd0af331f17cef74afe898d31ff065f20e1d0b1b488ac443a3638d84382192"
+      },
+      {
+        "name": "kernel-zip-part-022.bin",
+        "bytes": 461520,
+        "sha256": "19c3bb81c6a8396a6af7baa931947843f7f5575edce908db83993132d36cf98a"
+      }
+    ],
+    "contains": [
+      "kernel.macho",
+      "SHA256SUMS"
+    ],
+    "images": false
+  }
+}
