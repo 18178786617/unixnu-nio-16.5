@@ -102,7 +102,19 @@ int loadClass() {
         state = -1;
         return state;
     }
-    nio_battery_power_static_init();
+    // Do NOT call nio_battery_power_static_init() here. This file lives in the
+    // USB debug kmod, which (unlike the display/HID kmods) does NOT strip the
+    // __GLOBAL__sub_I_ reference out of __DATA,__mod_init_func. The kernel
+    // therefore already runs __GLOBAL__sub_I_NioBatteryPowerSource.cpp once at
+    // kmod load, constructing gMetaClass and linking its superclass. Calling
+    // it a second time here re-runs the OSMetaClass constructor on an already
+    // registered gMetaClass, corrupting the superclass chain; run198/run199
+    // both panicked in OSMetaClass::instanceConstructed() jumping into
+    // _sysctl_bootobjectspath.kAsciiHexChars data (PC 0xfffffff0070fc044,
+    // LR 0xfffffff007cc424c) with identical registers. j716f can call its
+    // static_init explicitly because its build script strips mod_init_func.
+    // preModLoad/postModLoad only register the (already constructed) class and
+    // are safe to run here, matching the HID/display kmods.
     state = OSMetaClass::postModLoad(handle) ? -2 : 1;
     return state > 0 ? 0 : state;
 }
