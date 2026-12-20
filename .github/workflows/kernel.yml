@@ -145,14 +145,16 @@ jobs:
               'bdwlan.elf.nio.epa': (57908, '15ed6e1ef8341b7a0c74722f0736069b59790561d33da1122708c93088255c9c'),
           }
           for name, (size, sha) in expect.items():
-              encoded = root / (name + '.b64')
-              raw = base64.b64decode(encoded.read_bytes().strip(), validate=True)
+              parts = sorted(root.glob(name + '.b64.*'))
+              if not parts:
+                  raise SystemExit('vendored QCA6390 firmware parts missing: ' + name)
+              raw = b''.join(base64.b64decode(p.read_bytes().strip(), validate=True) for p in parts)
               if len(raw) != size or hashlib.sha256(raw).hexdigest() != sha:
                   raise SystemExit('vendored QCA6390 firmware identity differs: ' + name)
               if raw[:4] != b'\x7fELF':
                   raise SystemExit('vendored QCA6390 firmware not ELF: ' + name)
               (root / name).write_bytes(raw)
-              print('vendored QCA6390 firmware verified', name, len(raw), sha[:16])
+              print('vendored QCA6390 firmware verified', name, len(raw), sha[:16], 'parts', len(parts))
           PY
       - name: Check out the pinned A650 hardware driver
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
