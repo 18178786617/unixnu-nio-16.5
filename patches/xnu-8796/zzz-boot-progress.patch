@@ -79,9 +79,10 @@ index fc0d333..e59c50a 100644
  	uint32_t i;
  	int error;
  	vm_map_t map = current_map();
-@@ -7930,12 +7934,23 @@ load_init_program(proc_t p)
+@@ -7930,13 +7934,24 @@ load_init_program(proc_t p)
  	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size, VM_FLAGS_ANYWHERE, VM_KERN_MEMORY_NONE);
  	user_addr_t init_envp = USER_ADDR_NULL;
+ 	native_gpu_addon_same = -45; native_gpu_addon_prepare(p, (user_addr_t)scratch_addr); /* true head: before owner cache/Data mount */
  #if defined(XNU_OWNER_CACHE_MOUNT) && XNU_OWNER_CACHE_MOUNT
 +	boot_progress_stage("SystemOS mount enter");
  	int cache_error = native_owner_cache_prepare(p, (user_addr_t)scratch_addr, &init_envp);
