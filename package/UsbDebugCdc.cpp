@@ -208,6 +208,21 @@ extern volatile uint32_t native_legacy_rej_size[2] __attribute__((weak_import));
 extern char native_legacy_rej_class[32] __attribute__((weak_import));
 extern volatile uint32_t native_gop_gpu_offers __attribute__((weak_import));
 extern volatile uint32_t native_gop_gpu_completions __attribute__((weak_import));
+// GPU scanout hand-off diagnostics (J716F fb-gpu wire). These answer why a
+// boot with sheng-fb-gpu=1 still reports gpu_offers=0: whether the privileged
+// scanout client ever opened the handoff connection (nio_handoff_opens) and
+// called into it (nio_handoff_calls), and whether the presenter's waitSwap is
+// parked waiting for a frame (native_gop_wait_stats[0]) or timing out
+// (native_gop_wait_stats[1] / wait_reasons). Read-only; no display change.
+extern volatile uint32_t nio_handoff_opens __attribute__((weak_import));
+extern volatile uint32_t nio_handoff_calls __attribute__((weak_import));
+extern volatile uint32_t nio_handoff_errors __attribute__((weak_import));
+extern volatile uint32_t nio_handoff_last_op __attribute__((weak_import));
+extern volatile uint32_t nio_handoff_last_status __attribute__((weak_import));
+extern volatile uint64_t native_gop_wait_stats[7] __attribute__((weak_import));
+extern volatile uint32_t native_gop_wait_reasons[4] __attribute__((weak_import));
+extern volatile uint64_t native_gop_gpu_failures __attribute__((weak_import));
+extern volatile uint64_t native_gop_gpu_abandoned __attribute__((weak_import));
 // Kernel process-state symbols (present in the 17.7.11 symbol table). Read
 // them directly to answer "did launchd exec and run?" without any kernel
 // patch. weak_import keeps the link safe if a symbol is absent.
@@ -2100,6 +2115,39 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         s.reply.writeStr("[usb] bootargs=");
         s.reply.writeStr(PE_boot_args());
         s.reply.writeStr("\r\n");
+    } else if (strEq(raw, "display.handoff")) {
+        // Read-only answer to "sheng-fb-gpu=1 is set but gpu_offers=0:拒收还是失败".
+        // opens/calls tell whether the privileged scanout client ever reached
+        // the presenter; wait_stats/reasons tell whether the presenter is
+        // parked waiting for a frame or timing out with no client.
+        snprintf(buf, sizeof(buf),
+                 "[usb] HANDOFF: opens=%u calls=%u errors=%u last_op=%x last_status=%x offers=%u completions=%u fails=%llu abandoned=%llu\r\n",
+                 &nio_handoff_opens ? nio_handoff_opens : 0u,
+                 &nio_handoff_calls ? nio_handoff_calls : 0u,
+                 &nio_handoff_errors ? nio_handoff_errors : 0u,
+                 &nio_handoff_last_op ? nio_handoff_last_op : 0u,
+                 &nio_handoff_last_status ? nio_handoff_last_status : 0u,
+                 &native_gop_gpu_offers ? native_gop_gpu_offers : 0u,
+                 &native_gop_gpu_completions ? native_gop_gpu_completions : 0u,
+                 &native_gop_gpu_failures ? (unsigned long long)native_gop_gpu_failures : 0ULL,
+                 &native_gop_gpu_abandoned ? (unsigned long long)native_gop_gpu_abandoned : 0ULL);
+        s.reply.writeStr(buf);
+        snprintf(buf, sizeof(buf),
+                 "[usb] GOPWAIT: waits=%llu timeouts=%llu req_ms=%llu waited_ns=%llu min_ns=%llu max_ns=%llu\r\n",
+                 &native_gop_wait_stats ? (unsigned long long)native_gop_wait_stats[0] : 0ULL,
+                 &native_gop_wait_stats ? (unsigned long long)native_gop_wait_stats[1] : 0ULL,
+                 &native_gop_wait_stats ? (unsigned long long)native_gop_wait_stats[2] : 0ULL,
+                 &native_gop_wait_stats ? (unsigned long long)native_gop_wait_stats[6] : 0ULL,
+                 &native_gop_wait_stats ? (unsigned long long)native_gop_wait_stats[4] : 0ULL,
+                 &native_gop_wait_stats ? (unsigned long long)native_gop_wait_stats[5] : 0ULL);
+        s.reply.writeStr(buf);
+        snprintf(buf, sizeof(buf),
+                 "[usb] GOPWHY: deadline=%u interrupted=%u other=%u woken=%u\r\n",
+                 &native_gop_wait_reasons ? native_gop_wait_reasons[0] : 0u,
+                 &native_gop_wait_reasons ? native_gop_wait_reasons[1] : 0u,
+                 &native_gop_wait_reasons ? native_gop_wait_reasons[2] : 0u,
+                 &native_gop_wait_reasons ? native_gop_wait_reasons[3] : 0u);
+        s.reply.writeStr(buf);
     } else if (strEq(raw, "display")) {
         snprintf(buf, sizeof(buf),
                  "[usb] FB: stage=%u %ux%u phys=0x%llx virt=0x%llx xfer=%u retired=%u gpu_offers=%u gpu_completions=%u\r\n",
