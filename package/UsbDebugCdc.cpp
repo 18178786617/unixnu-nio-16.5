@@ -9,7 +9,6 @@
 #include <IOKit/IOLib.h>
 #include <IOKit/IOMemoryDescriptor.h>
 #include <IOKit/IOBufferMemoryDescriptor.h>
-#include <IOKit/IODeviceMemory.h>
 #include <string.h>
 #include <libkern/c++/OSSharedPtr.h>
 #include <libkern/c++/OSSymbol.h>
@@ -227,79 +226,6 @@ extern volatile unsigned native_gpu_step __attribute__((weak_import));
 extern char native_gpu_rows[34][256] __attribute__((weak_import));
 extern int nio_gpu_request(unsigned mode);
 extern void nio_panel_probe_start(void) __attribute__((weak_import));
-
-// Read-only SM8250 DPU + apps-SMMU observation for the zero-copy scanout port.
-// Same register layout as the hardware-verified J716F (J716fDpuSmmu.h). Zero
-// MMIO writes: this only maps the two ranges and reads identity/version/stream
-// match registers so we can confirm NIO's DPU matches J716F before enabling
-// direct scanout. The MDSS base is 0xAE00000 (MDP sub-block at +0x1000) and the
-// apps SMMU is 0x15000000 on both boards (SM8250).
-static int nio_dpu_probe_readonly(char *out, size_t cap)
-{
-    size_t pos = 0;
-    auto emit = [&](const char *fmt, ...) {
-        if (pos >= cap) return;
-        va_list ap; va_start(ap, fmt);
-        int n = vsnprintf(out + pos, cap - pos, fmt, ap);
-        va_end(ap);
-        if (n > 0) pos += (pos + (size_t)n < cap) ? (size_t)n : (cap - 1 - pos);
-    };
-    static const uint64_t kMdssBase = 0x0AE00000ULL, kMdssSize = 0x85000u;
-    static const uint64_t kSmmuBase = 0x15000000ULL, kSmmuSize = 0xD0000u;
-    IOMemoryMap *mm = nullptr, *sm = nullptr;
-    do {
-        IOMemoryDescriptor *md = IODeviceMemory::withRange(kMdssBase, kMdssSize);
-        if (md) { mm = md->map(kIOMapAnywhere | kIOMapInhibitCache); md->release(); }
-        IOMemoryDescriptor *sd = IODeviceMemory::withRange(kSmmuBase, kSmmuSize);
-        if (sd) { sm = sd->map(kIOMapAnywhere | kIOMapInhibitCache); sd->release(); }
-        if (!mm || !sm) {
-            emit("[usb] DPU: MAPFAIL mdss=%p smmu=%p\r\n", mm, sm);
-            break;
-        }
-        volatile uint32_t *mdss = reinterpret_cast<volatile uint32_t *>(mm->getVirtualAddress());
-        volatile uint32_t *smmu = reinterpret_cast<volatile uint32_t *>(sm->getVirtualAddress());
-        auto rd = [](volatile uint32_t *base, uint32_t off) -> uint32_t { return base[off / 4u]; };
-        uint32_t mdssVer = rd(mdss, 0x0000);
-        uint32_t mdpVer  = rd(mdss, 0x1000 + 0x28);   // MDP_SUB_OFF + HW_VERSION
-        uint32_t scr0 = rd(smmu, 0x0000), idr0 = rd(smmu, 0x20), idr1 = rd(smmu, 0x24);
-        uint32_t idr2 = rd(smmu, 0x28), sgfsr = rd(smmu, 0x48);
-        unsigned groups = idr0 & 0xffu; if (groups > 128u) groups = 128u;
-        emit("[usb] DPU: mdss=%08x mdp=%08x smmu(scr0=%08x idr0=%08x idr1=%08x idr2=%08x gfsr=%08x groups=%u)\r\n",
-             mdssVer, mdpVer, scr0, idr0, idr1, idr2, sgfsr, groups);
-        // Display stream IDs on SM8250: 0x820/0x822 (and 0xC20/0xC22). Report
-        // the matching SMR slots and their S2CR type/bank, read-only.
-        static const uint16_t kSids[4] = {0x0820u, 0x0822u, 0x0C20u, 0x0C22u};
-        for (unsigned i = 0; i < groups; ++i) {
-            uint32_t smr = rd(smmu, 0x800u + 4u * i);
-            if (!(smr & 0x80000000u)) continue;
-            uint32_t s2cr = rd(smmu, 0xC00u + 4u * i);
-            for (unsigned k = 0; k < 4u; ++k) {
-                uint32_t mask = (smr >> 16) & 0x7fffu;
-                if ((((smr ^ (uint32_t)kSids[k]) & 0x7fffu) & ~mask) == 0u) {
-                    unsigned bank = s2cr & 0xffu, type = (s2cr >> 16) & 3u;
-                    uint32_t cbar = (bank < 128u) ? rd(smmu, 0x1000u + 4u * bank) : 0u;
-                    uint32_t cba2r = (bank < 128u) ? rd(smmu, 0x1800u + 4u * bank) : 0u;
-                    emit("[usb] DPU_CB: sid=%04x slot=%u smr=%08x s2cr=%08x type=%u bank=%u cbar=%08x cba2r=%08x\r\n",
-                         kSids[k], i, smr, s2cr, type, bank, cbar, cba2r);
-                }
-            }
-        }
-        // Active VIG pipes: any non-zero src0 address means the firmware DPU is
-        // already scanning a layer. Offsets match J716F: VIG0=0x4000, VIG1=0x6000.
-        for (unsigned p = 0; p < 2u; ++p) {
-            uint32_t base = 0x1000u + (p ? 0x6000u : 0x4000u);
-            uint32_t srcAddr = rd(mdss, base + 0x00u);   // SSPP_SRC0_ADDR
-            uint32_t srcSize = rd(mdss, base + 0x08u);   // SSPP_SRC_SIZE
-            uint32_t stride  = rd(mdss, base + 0x0Cu);   // SSPP_SRC_YSTRIDE0
-            emit("[usb] DPU_PIPE: VIG%u addr=%08x size=%08x stride=%08x\r\n", p, srcAddr, srcSize, stride);
-        }
-    } while (false);
-    if (mm) mm->release();
-    if (sm) sm->release();
-    if (pos < cap) out[pos] = '\0';
-    return (int)pos;
-}
-
 extern volatile unsigned native_mdss_step __attribute__((weak_import));
 extern char native_mdss_rows[31][120] __attribute__((weak_import));
 extern char native_flip_rows[16][120] __attribute__((weak_import));
@@ -1969,7 +1895,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if (strEq(raw, "ping")) {
         s.reply.writeStr("[usb] PONG TB-J716F\r\n");
     } else if (strEq(raw, "features")) {
-        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag wp.dump ioclient.state vsync addon.status addon.inspect gpu.clients dpu.probe panel.probe ping status info smp metal metal.abi uptime bootargs display usb touch gpu.status gpu.start data.status iconstate apps wcn wcn.wifi wcn.wifi.smmu wcn.wifi.fw wcn.wifi.qmi wcn.wifi.stack wcn.wifi.scan wcn.wifi.diag replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag wp.dump ioclient.state vsync addon.status addon.inspect gpu.clients panel.probe ping status info smp metal metal.abi uptime bootargs display usb touch gpu.status gpu.start data.status iconstate apps wcn wcn.wifi wcn.wifi.smmu wcn.wifi.fw wcn.wifi.qmi wcn.wifi.stack wcn.wifi.scan wcn.wifi.diag replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "help")) {
         s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status panel.probe wp.dump replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "info") || strEq(raw, "uptime") || strEq(raw, "status")) {
@@ -2210,17 +2136,6 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                 snprintf(buf, sizeof(buf), "[usb] FLIP[%u]: %s\r\n", i, native_flip_rows[i]);
                 s.reply.writeStr(buf);
             }
-        }
-    } else if (strEq(raw, "dpu.probe") || strEq(raw, "dpu")) {
-        // Read-only DPU + apps-SMMU observation. Zero MMIO writes; safe on any boot.
-        {
-            constexpr size_t capacity = 4096;
-            char *report = static_cast<char *>(IOMallocZero(capacity));
-            if (report) {
-                nio_dpu_probe_readonly(report, capacity);
-                s.reply.writeStr(report);
-                IOFree(report, capacity);
-            } else s.reply.writeStr("[usb] DPU: allocation-failed\r\n");
         }
     } else if (strEq(raw, "mdss") || strEq(raw, "mdss.status") || strEq(raw, "panel.probe")) {
         // Start the read-only SM8250 panel timing probe on first request (UMI/alioth phase 1).
