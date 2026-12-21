@@ -1,0 +1,4 @@
+--- ci/build-console.log ---
+70: == kernel: patch zzz-boot-progress.patch
+71: unixnu: XNU patch /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/patches/xnu-8796/zzz-boot-progress.patch: git failed (1): error: patch failed: bsd/kern/kern_exec.c:7930
+72: error: bsd/kern/kern_exec.c: patch does not apply
