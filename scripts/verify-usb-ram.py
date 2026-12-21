@@ -37,6 +37,8 @@ GPU_ADDON_KINDS = {
         'R146-local-ios16-primed-plus-3layer-wallpaper-png',
     'ad14e6d05e5992e5233c0fc426ff008a25c2f68f8bf34219f7dd375e7f0807c3':
         'R217-local-ios16-wifi-userland-launchd-supplicant-sc',
+    '198ecd3455ae6137b95f090c289be301d8246903292a28c6d32451f1da619536':
+        'R222-local-ios16-wifi-sc-only-overlay',
     'd2aec4854c192865c5cb1429f516bc8168e0fdcd04964847cb0f69afa6840885':
         'R142-local-ios16-gpu-scanout-plus-j716f-metal-publish',
     '85257dcb2a66d8d3fe6543341796a845d253ce4f9b719ed5320907b347faa395':
@@ -267,6 +269,7 @@ def verify_local_handoff(directory, kernel_path, expected_source, *, allow_local
                     '936597663ae1d36fcf0af4280ece6b316c22e058dcd50ed6c67f95c1f88bcc90',  # R145 shader-primed addon
                     '29957dad0bf73257e09e023186a6f2663c3c965af4f391500552cc61c07f0d55',  # R146 primed + 3-layer wallpaper PNG
                     'ad14e6d05e5992e5233c0fc426ff008a25c2f68f8bf34219f7dd375e7f0807c3',  # R221 Wi-Fi userland launchd/supplicant/SystemConfiguration overlay
+                    '198ecd3455ae6137b95f090c289be301d8246903292a28c6d32451f1da619536',  # R222 Wi-Fi SC-only overlay (no launchd cache/supplicant big files)
                     'd2aec4854c192865c5cb1429f516bc8168e0fdcd04964847cb0f69afa6840885',
                     '85257dcb2a66d8d3fe6543341796a845d253ce4f9b719ed5320907b347faa395',
                     '4a85a8af5b1ac32c1e9199c57cc9164971c64784dc97ee62d9d9a489c4d118fb',

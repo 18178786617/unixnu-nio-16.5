@@ -57,6 +57,10 @@ RUNTIME_PRESENT_144_PRIMED_SHA = '936597663ae1d36fcf0af4280ece6b316c22e058dcd50e
 # Foreground Body.HEIC and Floating Arm.HEIC overlays the A650 cannot decode).
 RUNTIME_PRESENT_144_WALLFULL_SHA = '29957dad0bf73257e09e023186a6f2663c3c965af4f391500552cc61c07f0d55'
 RUNTIME_WIFI_ADDON_SHA = 'ad14e6d05e5992e5233c0fc426ff008a25c2f68f8bf34219f7dd375e7f0807c3'
+# R222: SC-only overlay. Same Metal probe as wallfull, plus only the two
+# SystemConfiguration plists. No launchd cache / supplicant big files, so the
+# early addon wire stays at the desktop-verified size and Settings shows Wi-Fi.
+RUNTIME_WIFI_SC_ONLY_SHA = '198ecd3455ae6137b95f090c289be301d8246903292a28c6d32451f1da619536'
 WIFI_SUPPLICANT_CDHASH = '0e54c544d3fc36d7584454095e5e0b3364bbe76f'
 WIFI_LAUNCHD_CACHE_CDHASH = 'd4b0bdcde918ab6e6e4792ff0421eb17a63b12dd'
 RUNTIME_ADDON_PACKS = {
@@ -68,6 +72,8 @@ RUNTIME_ADDON_PACKS = {
                                       'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
     RUNTIME_WIFI_ADDON_SHA: (75440, 'f4490fddded62dc09e549662b13ff8f8041ad1243db5a63a91eb6614e55548db',
                              'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
+    RUNTIME_WIFI_SC_ONLY_SHA: (75440, 'f4490fddded62dc09e549662b13ff8f8041ad1243db5a63a91eb6614e55548db',
+                               'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
     RUNTIME_PUBLISH_4K_SHA: (74496, 'da9546685241178920c590799c3febf1434c5b61e0e088a3483115e9ceee0207',
                             '02ac3cb4f420994365ac7ee547c080d2ed2d76e5'),
     RUNTIME_WALLPAPER_4K_SHA: (74496, 'da9546685241178920c590799c3febf1434c5b61e0e088a3483115e9ceee0207',
@@ -104,6 +110,7 @@ GPU_ADDON_KINDS = {
     RUNTIME_PRESENT_144_PRIMED_SHA: 'R145-local-ios16-gpu-cached-scanout-shader-primed',
     RUNTIME_PRESENT_144_WALLFULL_SHA: 'R146-local-ios16-primed-plus-3layer-wallpaper-png',
     RUNTIME_WIFI_ADDON_SHA: 'R217-local-ios16-wifi-userland-launchd-supplicant-sc',
+    RUNTIME_WIFI_SC_ONLY_SHA: 'R222-local-ios16-wifi-sc-only-overlay',
     RUNTIME_PUBLISH_4K_SHA: 'R142-local-ios16-gpu-scanout-plus-j716f-metal-publish',
     RUNTIME_WALLPAPER_4K_SHA: 'R133-local-ios16-gpu-scanout-plus-iOS16-wallpaper-png',
     RUNTIME_SCANOUT_4K_SHA: 'R128-local-ios16-gpu-scanout-compute-RGhA-to-BGRX',
@@ -183,7 +190,7 @@ def runtime_addon_cdhashes(addon):
         # ride along in the same NGPUADD2 but are not part of the Metal probe's signed
         # identity (their own CDHash is pinned separately as WIFI_SUPPLICANT_CDHASH /
         # WIFI_LAUNCHD_CACHE_CDHASH). Skip their content hash like wallpaper.
-        if sha(addon) == RUNTIME_WIFI_ADDON_SHA and (
+        if sha(addon) in (RUNTIME_WIFI_ADDON_SHA, RUNTIME_WIFI_SC_ONLY_SHA) and (
                 name.startswith('xpc/') or name.startswith('sc/') or
                 name.startswith('wifi-bin/') or name.startswith('etc/wifi/')):
             is_wallpaper = True
