@@ -1081,12 +1081,23 @@ errno_t if_ioctl(ifnet_t, unsigned long cmd, void *data) {
  * used by wifid. The request is copied from kernel memory (req_kernel=1), so
  * the CDC command can join a scanned WPA2 network without a userspace supplicant. */
 extern "C" int j716f_wifi_net_join_kernel(const char *ssid, size_t ssidLen,
-                                          const char *pass, size_t passLen) {
+                                          const char *pass, size_t passLen,
+                                          const char *bssid) {
     if (!ssid || !ssidLen || ssidLen > 32) return EINVAL;
     assoc_request27 request{};
     request.version = 1;
     request.network.ssid_length = (uint32_t)ssidLen;
     memcpy(request.network.ssid, ssid, ssidLen);
+    if (bssid) {
+        static const char hexdigits[] = "0123456789abcdefABCDEF";
+        for (unsigned i = 0; i < 6; ++i) {
+            const char *hi = strchr(hexdigits, bssid[2 * i]);
+            const char *lo = strchr(hexdigits, bssid[2 * i + 1]);
+            if (!hi || !lo) return EINVAL;
+            request.network.bssid[i] = (uint8_t)(((hi - hexdigits) & 15u) << 4) |
+                                        ((lo - hexdigits) & 15u);
+        }
+    }
     if (pass && passLen) {
         if (passLen > sizeof(request.network.key)) return EINVAL;
         memcpy(request.network.key, pass, passLen);

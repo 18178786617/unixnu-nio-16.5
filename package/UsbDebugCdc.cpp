@@ -145,7 +145,7 @@ extern int j716f_wifi_stack_start(void) __attribute__((weak_import));
 extern int j716f_wifi_stack_scan_now(void) __attribute__((weak_import));
 extern void j716f_wifi_stack_snapshot(char *, size_t) __attribute__((weak_import));
 extern void j716f_wifi_net_diag_full(char *, size_t) __attribute__((weak_import));
-extern int j716f_wifi_net_join_kernel(const char *, size_t, const char *, size_t) __attribute__((weak_import));
+extern int j716f_wifi_net_join_kernel(const char *, size_t, const char *, size_t, const char *) __attribute__((weak_import));
 extern void nio_touch_test_report(char *, size_t, bool) __attribute__((weak_import));
 extern void nio_touch_tree_report(char *, size_t) __attribute__((weak_import));
 extern void nio_touch_edge_report(char *, size_t) __attribute__((weak_import));
@@ -1369,15 +1369,22 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         while (*pass && *pass != ' ') ++pass;
         const size_t ssidLen = (size_t)(pass - ssid);
         while (*pass == ' ') ++pass;
-        const char *end = pass;
-        while (*end) ++end;
-        const size_t passLen = (size_t)(end - pass);
+        const char *bssid = pass;
+        while (*bssid && *bssid != ' ') ++bssid;
+        const size_t passLen = (size_t)(bssid - pass);
+        while (*bssid == ' ') ++bssid;
+        const char *end = bssid;
+        while (*end && *end != ' ') ++end;
+        const size_t bssidLen = (size_t)(end - bssid);
         int rc = -1;
-        if (&j716f_wifi_net_join_kernel && ssidLen && ssidLen <= 32 && passLen <= 63) {
-            rc = j716f_wifi_net_join_kernel(ssid, ssidLen, pass, passLen);
+        if (&j716f_wifi_net_join_kernel && ssidLen && ssidLen <= 32 && passLen <= 63 &&
+            (!bssidLen || bssidLen == 12)) {
+            rc = j716f_wifi_net_join_kernel(ssid, ssidLen, pass, passLen,
+                                            bssidLen ? bssid : nullptr);
         }
-        snprintf(buf, sizeof(buf), "[usb] WCN.WIFI.JOIN: rc=%d ssid_len=%u pass_len=%u\r\n",
-                 rc, (unsigned)ssidLen, (unsigned)passLen);
+        snprintf(buf, sizeof(buf),
+                 "[usb] WCN.WIFI.JOIN: rc=%d ssid_len=%u pass_len=%u bssid_len=%u\r\n",
+                 rc, (unsigned)ssidLen, (unsigned)passLen, (unsigned)bssidLen);
         s.reply.writeStr(buf);
         static char wbuf[12288];
         if (&j716f_wifi_stack_snapshot) {

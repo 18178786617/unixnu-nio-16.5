@@ -864,7 +864,7 @@ extern "C" void j716f_wifi_stack_snapshot(char *out, size_t cap) {
     }
 
     const uint32_t totalLogs = gStk.logCount;
-    const uint32_t show = totalLogs < 24u ? totalLogs : 24u;
+    const uint32_t show = totalLogs < kLogRingSize ? totalLogs : kLogRingSize;
     const uint32_t start = totalLogs - show;
     for (uint32_t i = 0; i < show; ++i) {
         appendf(out, cap, pos, "[usb] WCN_WIFI_LOG: %s\r\n", gStk.logs[(start + i) % kLogRingSize]);
