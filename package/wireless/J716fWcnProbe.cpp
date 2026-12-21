@@ -1828,7 +1828,14 @@ static int setupWifiSmmuTranslation(void) {
     smmuIoWrite(nullptr, cb + 0x3Cu, 0u);                 /* MAIR1 */
     const uint32_t tcr2 = smmuIoRead(nullptr, cb + 0x10u);
     smmuIoWrite(nullptr, cb + 0x10u, (tcr2 & ~0x3801Fu) | 0x38010u | (id2 & 15u));
-    smmuIoWrite(nullptr, cb + 0x30u, 0x803520u);          /* TCR: TG0/1 4K, T0SZ32, coherent */
+    /* Verified ArmSmmu4KEncodeContext value for a 32-bit input range, coherent
+     * walk and no upper region: 2<<30 (TG1/TG0 4K) | 0x3500 (walk attrs) |
+     * 1<<23 (EPD1) | (64-32)=0x20 (T0SZ) = 0x80803520.  The old 0x803520
+     * omitted bit31, so the granule was mis-encoded: the S1 context looked
+     * programmed on readback (self-consistent) but QCA6390's BHI DMA caused
+     * a translation fault and SBL never completed (run208 stg=7, BHI=0xffffffff). */
+    constexpr uint32_t kTcr = 0x80803520u;
+    smmuIoWrite(nullptr, cb + 0x30u, kTcr);
     smmuIoWrite(nullptr, cb + 0x20u, static_cast<uint32_t>(tablePa));
     smmuIoWrite(nullptr, cb + 0x24u,
                 static_cast<uint32_t>(tablePa >> 32) | (kWifiIovaAsid << 16));
@@ -1836,7 +1843,7 @@ static int setupWifiSmmuTranslation(void) {
     smmuIoWrite(nullptr, cb + 0x2Cu, kWifiIovaAsid << 16);
     smmuIoWrite(nullptr, cb + 0x58u, 0xFFFFFFFFu); /* W1C stale faults */
     if (smmuIoRead(nullptr, cb + 0x20u) != static_cast<uint32_t>(tablePa) ||
-        smmuIoRead(nullptr, cb + 0x30u) != 0x803520u ||
+        smmuIoRead(nullptr, cb + 0x30u) != kTcr ||
         smmuIoRead(nullptr, 0x1000u + 4u * bank) != 0x1f300u ||
         smmuIoRead(nullptr, 0x1800u + 4u * bank) != 1u) {
         restoreBypass();
