@@ -1,0 +1,14 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 4822e078cd5669fd8fa6beca228b0d9f5e663e9a
+Run: 50744965157 / 220
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- ci/build-console.log ---
+62: == kernel: patch zzw-nio-wifi-userland-mount.patch
+63: unixnu: XNU patch /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/patches/xnu-8796/zzw-nio-wifi-userland-mount.patch: git failed (1): error: patch failed: bsd/kern/kern_exec.c:7482
+64: error: bsd/kern/kern_exec.c: patch does not apply
+```
