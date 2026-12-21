@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index a176084..d64ac48 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -7655,6 +7655,68 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
+@@ -7655,6 +7655,71 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
  	native_cryptex_os_view(p, scratch);
  	native_gestalt_cache_drop(p, scratch);
  	native_ls_store_drop(p, scratch);
@@ -58,6 +58,9 @@ index a176084..d64ac48 100644
 +				    UIO_SYSSPACE, IO_NOAUTH, vfs_context_ucred(wifi_sc_ctx),
 +				    &wifi_sc_resid, vfs_context_proc(wifi_sc_ctx));
 +				if (!wifi_sc_err && !wifi_sc_resid) {
++					/* The stripped Data seed has no SystemConfiguration directory; create
++					 * the destination parents or O_CREAT silently fails with ENOENT. */
++					(void)native_gpu_addon_parents(p, scratch, wifi_sc_dst);
 +					int wifi_sc_werr = native_gpu_addon_write(wifi_sc_dst, wifi_sc_buf,
 +					    wifi_sc_sz, 0644, wifi_sc_ctx);
 +					printf("[NIO wifi] SC write %s size=%u err=%d\n",
