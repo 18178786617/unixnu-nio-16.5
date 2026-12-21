@@ -1,0 +1,12 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: b413d5feca19cd533449cb81e01d9a9b65a1197a
+Run: 50743075610 / 217
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- ci/ufs-preflight.log ---
+1: UFS BRING-UP REFUSED: unexpected patch series count
+```
