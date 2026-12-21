@@ -1651,8 +1651,10 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                  &native_gpu_addon3_stage ? native_gpu_addon3_stage : -1,
                  &native_gpu_addon3_status ? native_gpu_addon3_status : -1);
         s.reply.writeStr(buf);
-        snprintf(buf, sizeof(buf), "[usb] ADDONFRONT: addr=%p plugin_path_status=%d gpu_request_status=%d source=actual-vnode-lookup-and-request\r\n",
+        snprintf(buf, sizeof(buf), "[usb] ADDONFRONT: addr=%p addr_written=%p addr_same=%p plugin_path_status=%d gpu_request_status=%d source=actual-vnode-lookup-and-request\r\n",
                  (void *)&native_gpu_addon_probe_status,
+                 (void *)&native_gpu_addon_written,
+                 (void *)&native_gpu_addon_same,
                  &native_gpu_addon_probe_status ? native_gpu_addon_probe_status : -1,
                  &native_gpu_addon_autostart_status ? native_gpu_addon_autostart_status : -1);
         s.reply.writeStr(buf);
