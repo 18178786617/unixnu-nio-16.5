@@ -56,6 +56,9 @@ RUNTIME_PRESENT_144_PRIMED_SHA = '936597663ae1d36fcf0af4280ece6b316c22e058dcd50e
 # R146: primed addon + all three iOS16.5 WWDC2022 wallpaper layers as PNG (the
 # Foreground Body.HEIC and Floating Arm.HEIC overlays the A650 cannot decode).
 RUNTIME_PRESENT_144_WALLFULL_SHA = '29957dad0bf73257e09e023186a6f2663c3c965af4f391500552cc61c07f0d55'
+RUNTIME_WIFI_ADDON_SHA = 'ad14e6d05e5992e5233c0fc426ff008a25c2f68f8bf34219f7dd375e7f0807c3'
+WIFI_SUPPLICANT_CDHASH = '0e54c544d3fc36d7584454095e5e0b3364bbe76f'
+WIFI_LAUNCHD_CACHE_CDHASH = 'd4b0bdcde918ab6e6e4792ff0421eb17a63b12dd'
 RUNTIME_ADDON_PACKS = {
     RUNTIME_PRESENT_144_SHA: (75440, 'f4490fddded62dc09e549662b13ff8f8041ad1243db5a63a91eb6614e55548db',
                               'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
@@ -63,6 +66,8 @@ RUNTIME_ADDON_PACKS = {
                                     'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
     RUNTIME_PRESENT_144_WALLFULL_SHA: (75440, 'f4490fddded62dc09e549662b13ff8f8041ad1243db5a63a91eb6614e55548db',
                                       'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
+    RUNTIME_WIFI_ADDON_SHA: (75440, 'f4490fddded62dc09e549662b13ff8f8041ad1243db5a63a91eb6614e55548db',
+                             'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
     RUNTIME_PUBLISH_4K_SHA: (74496, 'da9546685241178920c590799c3febf1434c5b61e0e088a3483115e9ceee0207',
                             '02ac3cb4f420994365ac7ee547c080d2ed2d76e5'),
     RUNTIME_WALLPAPER_4K_SHA: (74496, 'da9546685241178920c590799c3febf1434c5b61e0e088a3483115e9ceee0207',
@@ -98,6 +103,7 @@ GPU_ADDON_KINDS = {
     RUNTIME_PRESENT_144_SHA: 'R144-local-ios16-gpu-cached-scanout',
     RUNTIME_PRESENT_144_PRIMED_SHA: 'R145-local-ios16-gpu-cached-scanout-shader-primed',
     RUNTIME_PRESENT_144_WALLFULL_SHA: 'R146-local-ios16-primed-plus-3layer-wallpaper-png',
+    RUNTIME_WIFI_ADDON_SHA: 'R217-local-ios16-wifi-userland-launchd-supplicant-sc',
     RUNTIME_PUBLISH_4K_SHA: 'R142-local-ios16-gpu-scanout-plus-j716f-metal-publish',
     RUNTIME_WALLPAPER_4K_SHA: 'R133-local-ios16-gpu-scanout-plus-iOS16-wallpaper-png',
     RUNTIME_SCANOUT_4K_SHA: 'R128-local-ios16-gpu-scanout-compute-RGhA-to-BGRX',
@@ -173,6 +179,14 @@ def runtime_addon_cdhashes(addon):
             # iOS16.5 shader primelist (133 metallibs) is config consumed by the
             # runtime dylib, not part of the signed Metal executable identity.
             'addons/NativeAdrenoMetal.primelist')
+        # R221 Wi-Fi userland overlay: launchd cache / supplicant / SystemConfiguration
+        # ride along in the same NGPUADD2 but are not part of the Metal probe's signed
+        # identity (their own CDHash is pinned separately as WIFI_SUPPLICANT_CDHASH /
+        # WIFI_LAUNCHD_CACHE_CDHASH). Skip their content hash like wallpaper.
+        if sha(addon) == RUNTIME_WIFI_ADDON_SHA and (
+                name.startswith('xpc/') or name.startswith('sc/') or
+                name.startswith('wifi-bin/') or name.startswith('etc/wifi/')):
+            is_wallpaper = True
         if not is_wallpaper and (name not in pinned or name in entries or (mode, size) != pinned[name][:2]):
             raise ValueError('Unexpected runtime file or metadata')
         inflate = zlib.decompressobj()
@@ -312,6 +326,9 @@ def build_probe_owner_trust(original, addon):
             raise ValueError('Original20F66 trust module shape changed')
     runtime_test = sha(addon) in RUNTIME_ADDON_PACKS
     cdhashes = runtime_addon_cdhashes(addon) if runtime_test else [cdhash]
+    if sha(addon) == RUNTIME_WIFI_ADDON_SHA:
+        cdhashes = cdhashes + [bytes.fromhex(WIFI_SUPPLICANT_CDHASH),
+                               bytes.fromhex(WIFI_LAUNCHD_CACHE_CDHASH)]
     identifier = hashlib.sha256(b'NIO.local.20F66.MetalOpenProbe.v1:' + b''.join(cdhashes)).digest()[:16]
     owner = struct.pack('<I16sI', 2, identifier, len(cdhashes)) + b''.join(h + bytes([2, 0, 0, 0]) for h in cdhashes)
     starts, cursor = [], 16
@@ -1256,7 +1273,7 @@ title = "XNU8796 UFS kernel run %s"
 type = "xnu"
 path = "Payloads/kernel.macho"
 initrd = "Payloads/scratch-data.img"
-args = "keepsyms=1 native-ufs-root=1 j716f-usb=1 sheng-data-persist=0 sheng-smp=1 armcpu-self-ipi=1 armcpu-spi-ipi=1 nio-root-lba=58840832 offline-apfs-load=1 -apfs_shared_datavolume amfi_get_out_of_my_way=1 wdt=-1 offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-phase=4 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-cpu-present=1 aks=1 alioth-bt=1 owner-staged-apps=1 sheng-vsync=90 sheng-vsync-fixed=1 sheng-cpufreq=1 nio-fb-bgra=1 sheng-fb-half=2 nio-zh-cn=1"
+args = "keepsyms=1 native-ufs-root=1 j716f-usb=1 sheng-data-persist=0 sheng-smp=1 armcpu-self-ipi=1 armcpu-spi-ipi=1 nio-root-lba=58840832 offline-apfs-load=1 -apfs_shared_datavolume amfi_get_out_of_my_way=1 wdt=-1 offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-phase=4 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-cpu-present=1 aks=1 alioth-bt=1 jw=1 owner-staged-apps=1 sheng-vsync=90 sheng-vsync-fixed=1 sheng-cpufreq=1 nio-fb-bgra=1 sheng-fb-half=2 nio-zh-cn=1"
 ''' % meta['run_number']
     if gpu_addon:
         # Local-only GPU control, never part of the reviewed board arguments:
