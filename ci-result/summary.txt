@@ -1,0 +1,55 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: f544f8135a2b4644a175fe55369cbf0d7e9df9fe
+Run: 50731132337 / 214
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- nio/ios-16.5-20F66/nio/logs/kernel.log ---
+167949:              LD mach.development.bcm2837.unstripped
+167950: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+167951: Undefined symbols for architecture arm64:
+167952:   "_nwk___memcpy_chk", referenced from:
+167953:       _nwk_ath11k_dp_htt_htc_t2h_msg_handler in libNioWifi.a(ath11k_dp_rx.o)
+167954:       _nwk_ath11k_dp_rx_h_undecap in libNioWifi.a(ath11k_dp_rx.o)
+168085:   "_nwk_strtoul", referenced from:
+168086:       _nwk_lx_kstrtoul in libNioWifi.a(lx_rt.o)
+168087: ld: symbol(s) not found for architecture arm64
+168088: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+168089: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+168090: make[2]: *** [build_all] Error 2
+168091: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- ci/build-console.log ---
+108:   "_nio_volatile_open_result", referenced from:
+109:       _is_io_service_open_extended in IOUserClient.cpo
+110: ld: symbol(s) not found for architecture arm64
+111: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+112: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+113: make[2]: *** [build_all] Error 2
+114: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+167:   "_nwk_strtoul", referenced from:
+168:       _nwk_lx_kstrtoul in libNioWifi.a(lx_rt.o)
+169: ld: symbol(s) not found for architecture arm64
+170: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+171: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+172: make[2]: *** [build_all] Error 2
+173: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871582: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871583: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871584: Undefined symbols for architecture arm64:
+871585:   "_j716f_skip_setup_plist", referenced from:
+871586:       _native_iconstate_prepare in kern_exec.o
+871587:   "_native_legacy_display_late_probe", referenced from:
+871611:   "_nio_volatile_open_result", referenced from:
+871612:       _is_io_service_open_extended in IOUserClient.cpo
+871613: ld: symbol(s) not found for architecture arm64
+871614: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871615: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871616: make[2]: *** [build_all] Error 2
+871617: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+```
