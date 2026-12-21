@@ -1,0 +1,42 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 7c78678b0d901dce86fca534e724be8242ceac3e
+Run: 50819794336 / 231
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- nio/ios-16.5-20F66/nio/logs/component-AppleKeyStoreState.log ---
+8:   File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/pathlib/_local.py", line 385, in relative_to
+9:     raise ValueError(f"{str(self)!r} is not in the subpath of {str(other)!r}")
+10: ValueError: '/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/package/J716fDpuScanout.cpp' is not in the subpath of '/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree'
+
+--- ci/build-console.log ---
+109:   "_nio_volatile_open_result", referenced from:
+110:       _is_io_service_open_extended in IOUserClient.cpo
+111: ld: symbol(s) not found for architecture arm64
+112: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+113: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+114: make[2]: *** [build_all] Error 2
+115: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+145:   File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/pathlib/_local.py", line 385, in relative_to
+146:     raise ValueError(f"{str(self)!r} is not in the subpath of {str(other)!r}")
+147: ValueError: '/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/package/J716fDpuScanout.cpp' is not in the subpath of '/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree'
+148: unixnu: python3 failed (1); full log: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/logs/component-AppleKeyStoreState.log
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871623: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871624: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871625: Undefined symbols for architecture arm64:
+871626:   "_j716f_skip_setup_plist", referenced from:
+871627:       _native_iconstate_prepare in kern_exec.o
+871628:   "_native_legacy_display_late_probe", referenced from:
+871652:   "_nio_volatile_open_result", referenced from:
+871653:       _is_io_service_open_extended in IOUserClient.cpo
+871654: ld: symbol(s) not found for architecture arm64
+871655: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871656: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871657: make[2]: *** [build_all] Error 2
+871658: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+```
