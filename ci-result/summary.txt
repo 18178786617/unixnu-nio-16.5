@@ -1,0 +1,14 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 3401f58ab76ea5ecd90f6cc62e5ec916e2658eb3
+Run: 50917529085 / 255
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- ci/build-console.log ---
+70: == kernel: patch zzz-boot-progress.patch
+71: unixnu: XNU patch /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/patches/xnu-8796/zzz-boot-progress.patch: git failed (1): error: patch failed: bsd/kern/kern_exec.c:7930
+72: error: bsd/kern/kern_exec.c: patch does not apply
+```
