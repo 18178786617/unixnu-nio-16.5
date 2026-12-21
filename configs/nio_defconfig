@@ -82,3 +82,4 @@ CONFIG_XNU_CONSTANT_UPLOADS_PROBE=n
 # CI re-trigger 2026-12-22 03:45: run245 cancelled by GitHub (no runner assigned); re-dispatch exact source 3312aaa, run246.
 # CI re-trigger 2026-12-22 04:05: mark bsdinit_task entry (written=-46) to locate init path, run247.
 # CI re-trigger 2026-12-22 04:20: print CDC binding addresses for addon markers, run248.
+# CI re-trigger 2026-12-22 04:45: add explicit addon.start kernel trigger for USB diagnostic, run249.
