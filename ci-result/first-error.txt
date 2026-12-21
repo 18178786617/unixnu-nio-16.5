@@ -1,0 +1,97 @@
+--- nio/ios-16.5-20F66/nio/logs/archive-12-build-nio-wifi.log ---
+2: 4 |         ;DEBUG_VALUE: dumpPlistText:cap <- $x20
+3:        |          ^
+4: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10884:14: error: expected unqualified-id
+5:  10884 |         ;DEBUG_VALUE: dumpPlistText:cap <- $x20
+6:        |                     ^
+7: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10885:3: error: unknown type name 'DEBUG_VALUE'
+8:  10885 |         ;DEBUG_VALUE: dumpPlistText:pos <- $x19
+9:        |          ^
+10: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10885:14: error: expected unqualified-id
+11:  10885 |         ;DEBUG_VALUE: dumpPlistText:pos <- $x19
+12:        |                     ^
+13: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10886:41: error: unknown type name 'device'
+14:  10886 |         .loc    88 0 25                         ; device/package/wireless/J716fWifiNet.cpp:0:25
+15:        |                                                   ^
+16: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10886:47: error: expected unqualified-id
+17:  10886 |         .loc    88 0 25                         ; device/package/wireless/J716fWifiNet.cpp:0:25
+18:        |                                                         ^
+19: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10887:40: error: expected unqualified-id
+20:  10887 |         mov     x22, #0                         ; =0x0
+21:        |                                                   ^
+22: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10890:3: error: unknown type name 'DEBUG_VALUE'
+23:  10890 |         ;DEBUG_VALUE: dumpPlistText:ctx <- $x25
+24:        |          ^
+25: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10890:14: error: expected unqualified-id
+26:  10890 |         ;DEBUG_VALUE: dumpPlistText:ctx <- $x25
+27:        |                     ^
+28: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10891:3: error: unknown type name 'DEBUG_VALUE'
+29:  10891 |         ;DEBUG_VALUE: dumpPlistText:tag <- $x24
+30:        |          ^
+31: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10891:14: error: expected unqualified-id
+32:  10891 |         ;DEBUG_VALUE: dumpPlistText:tag <- $x24
+33:        |                     ^
+34: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10892:3: error: unknown type name 'DEBUG_VALUE'
+35:  10892 |         ;DEBUG_VALUE: dumpPlistText:out <- $x21
+36:        |          ^
+37: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10892:14: error: expected unqualified-id
+38:  10892 |         ;DEBUG_VALUE: dumpPlistText:out <- $x21
+39:        |                     ^
+40: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10893:3: error: unknown type name 'DEBUG_VALUE'
+
+--- ci/build-console.log ---
+108:   "_nio_volatile_open_result", referenced from:
+109:       _is_io_service_open_extended in IOUserClient.cpo
+110: ld: symbol(s) not found for architecture arm64
+111: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+112: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+113: make[2]: *** [build_all] Error 2
+114: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+141: == kernel: archive-12-build-nio-wifi
+142: + python3 /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-wifi.py
+143: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10898:40: error: expected unqualified-id
+144:  10898 |         mov     x23, #0                         ; =0x0
+145:        |                                                   ^
+146: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10899:40: error: expected unqualified-id
+147:  10899 |         mov     x28, #0                         ; =0x0
+148:        |                                                   ^
+149: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10900:41: error: unknown type name 'device'
+150:  10900 |         .loc    88 1374 9 is_stmt 1             ; device/package/wireless/J716fWifiNet.cpp:1374:9
+151:        |                                                   ^
+152: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10900:47: error: expected unqualified-id
+153:  10900 |         .loc    88 1374 9 is_stmt 1             ; device/package/wireless/J716fWifiNet.cpp:1374:9
+154:        |                                                         ^
+155: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10903:3: error: unknown type name 'DEBUG_VALUE'
+156:  10903 |         ;DEBUG_VALUE: dumpPlistText:got <- 0
+157:        |          ^
+158: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10903:14: error: expected unqualified-id
+159:  10903 |         ;DEBUG_VALUE: dumpPlistText:got <- 0
+160:        |                     ^
+161: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10905:3: error: unknown type name 'DEBUG_VALUE'
+162:  10905 |         ;DEBUG_VALUE: dumpPlistText:got <- 0
+163:        |          ^
+164: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10905:14: error: expected unqualified-id
+165:  10905 |         ;DEBUG_VALUE: dumpPlistText:got <- 0
+166:        |                     ^
+167: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/nio-wifi/J716fWifiNet.late.s:10906:3: error: unknown type name 'DEBUG_VALUE'
+168:  10906 |         ;DEBUG_VALUE: dumpPlistText:ctx <- $x25
+169:        |          ^
+170: fatal error: too many errors emitted, stopping now [-ferror-limit=]
+171: 10001 errors generated.
+172: 
+173: unixnu: python3 failed (1); full log: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/logs/archive-12-build-nio-wifi.log
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871582: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871583: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871584: Undefined symbols for architecture arm64:
+871585:   "_j716f_skip_setup_plist", referenced from:
+871586:       _native_iconstate_prepare in kern_exec.o
+871587:   "_native_legacy_display_late_probe", referenced from:
+871611:   "_nio_volatile_open_result", referenced from:
+871612:       _is_io_service_open_extended in IOUserClient.cpo
+871613: ld: symbol(s) not found for architecture arm64
+871614: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871615: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871616: make[2]: *** [build_all] Error 2
+871617: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
