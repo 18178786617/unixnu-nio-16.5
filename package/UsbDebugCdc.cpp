@@ -223,6 +223,10 @@ extern volatile uint64_t native_gop_wait_stats[7] __attribute__((weak_import));
 extern volatile uint32_t native_gop_wait_reasons[4] __attribute__((weak_import));
 extern volatile uint64_t native_gop_gpu_failures __attribute__((weak_import));
 extern volatile uint64_t native_gop_gpu_abandoned __attribute__((weak_import));
+// native_gop_ready distinguishes the two reasons gpu_offers stays 0: presenter
+// start() never succeeded (ready=0, no service registered) vs presenter up but
+// the privileged scanout client never connected (ready=1, opens=0).
+extern volatile uint32_t native_gop_ready __attribute__((weak_import));
 // Kernel process-state symbols (present in the 17.7.11 symbol table). Read
 // them directly to answer "did launchd exec and run?" without any kernel
 // patch. weak_import keeps the link safe if a symbol is absent.
@@ -2121,7 +2125,8 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         // the presenter; wait_stats/reasons tell whether the presenter is
         // parked waiting for a frame or timing out with no client.
         snprintf(buf, sizeof(buf),
-                 "[usb] HANDOFF: opens=%u calls=%u errors=%u last_op=%x last_status=%x offers=%u completions=%u fails=%llu abandoned=%llu\r\n",
+                 "[usb] HANDOFF: ready=%u opens=%u calls=%u errors=%u last_op=%x last_status=%x offers=%u completions=%u fails=%llu abandoned=%llu\r\n",
+                 &native_gop_ready ? native_gop_ready : 0u,
                  &nio_handoff_opens ? nio_handoff_opens : 0u,
                  &nio_handoff_calls ? nio_handoff_calls : 0u,
                  &nio_handoff_errors ? nio_handoff_errors : 0u,
