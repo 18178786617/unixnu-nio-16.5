@@ -1,0 +1,14 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 27c2b3e50e002226f992572cfbcc086ea86bb0c4
+Run: 50893971944 / 249
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- ci/build-console.log ---
+62: == kernel: patch zzya-gpu-addon-head-call.patch
+63: unixnu: XNU patch /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/patches/xnu-8796/zzya-gpu-addon-head-call.patch: git failed (1): error: patch failed: bsd/kern/bsd_init.c:7338
+64: error: bsd/kern/bsd_init.c: patch does not apply
+```

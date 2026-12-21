@@ -1,0 +1,4 @@
+--- ci/build-console.log ---
+62: == kernel: patch zzya-gpu-addon-head-call.patch
+63: unixnu: XNU patch /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/patches/xnu-8796/zzya-gpu-addon-head-call.patch: git failed (1): error: patch failed: bsd/kern/bsd_init.c:7338
+64: error: bsd/kern/bsd_init.c: patch does not apply
