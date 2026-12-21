@@ -872,7 +872,7 @@ def main():
         raise AssertionError('metal() must dispatch at gMode>=12')
     raw_submit = (driver/'NativeAdrenoSubmit.cpp').read_text(encoding='utf-8')
     submit = builder.adapt_driver('NativeAdrenoSubmit', raw_submit)
-    guard = '    if (vm == this->defaultVm() || sample) {'
+    guard = '    if (sample) {'
     if submit.count(guard) != 1 or submit.replace(guard, '    {', 1) != raw_submit:
         raise AssertionError('IB sampling must change only the diagnostic block guard')
     before, block = submit.split(guard)

@@ -185,8 +185,16 @@ def adapt_driver(name, text):
         # existing coherence sampling cadence for process VMs. The separate
         # stalled-fence snapshot and all publication/barrier logic stay intact.
         record = '        const uint32_t slot=native_adreno_ib_log_count&3;uint32_t head[96],view[96];'
+        # The IB peek reads back 208 words per submission (96 cached + 96
+        # uncached + 16 tail + 80 mid), with several peekWordsUncached calls
+        # that on NIO map/read/unmap each system BO word separately. On the
+        # board the render server submits through the default VM, so the old
+        # `vm == defaultVm() || sample` guard ran this diagnostic EVERY frame
+        # (SUBT tlb=127us/frame). Only the stalled-fence snapshot and the
+        # coherence sampling need a real record; keep those, but make the IB
+        # dump pure sparse sampling so a normal frame never pays for it.
         text = once(text, '    {\n' + record,
-                    '    if (vm == this->defaultVm() || sample) {\n' + record)
+                    '    if (sample) {\n' + record)
     if name == 'NativeAdrenoGmuMemory':
         text = once(text, 'return {0xffc000,0x4000,0x7000,0x4000,0x4000};',
                     'return {0x160000,0x4000,0x7000,0x4000,0x4000};')
