@@ -1,0 +1,37 @@
+--- ci/aes-preflight.log (raw tail) ---
+126:     {
+127:       "control": "unsupported-width-refused",
+128:       "real_backend_calls": 0
+129:     }
+130:   ],
+131:   "real_sha256_KDF_and_real_CBC": true,
+132:   "raw_Apple_hardware_keys_substituted": false,
+133:   "derived_key_scrub_all_exits_checked": true,
+134:   "darwin26_abi_enabled": false,
+135:   "kernel_abi_qualified": false,
+136:   "runtime_verified": false
+137: }
+
+--- ci/artifacts-preflight.log (raw tail) ---
+1: CI kernel-only PASS: no dmg/full-image packaging step
+2: CI artifact split PASS: nio-kernel (kernel.macho + SHA256SUMS)
+3: CI artifact split PASS: nio-kernel-logs (4 small text files only)
+4: SSH immutable full diagnostics PASS (single-file raw fetch)
+
+--- ci/build-console.log (raw tail) ---
+51: == kernel: patch offline-owner-z-air-init.patch
+52: == kernel: patch offline-pgz-alignment-probe.patch
+53: == kernel: patch public-entitlements-header.patch
+54: == kernel: patch source-corecrypto14-bootstrap.patch
+55: == kernel: patch source-machine-layer.patch
+56: == kernel: patch source-pthread-bootstrap.patch
+57: == kernel: patch nio-early-boot-landmarks.patch
+58: == kernel: patch zzw-native-adreno-sandbox-grant.patch
+59: == kernel: patch zzwb-native-sandbox-grant-set-properties.patch
+60: == kernel: patch zzx-pmap-sync-64bit-pa.patch
+61: == kernel: patch zzy-native-gpu-addon-mount.patch
+62: unixnu: XNU patch /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/patches/xnu-8796/zzy-native-gpu-addon-mount.patch: git failed (128): error: corrupt patch at /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/patches/xnu-8796/zzy-native-gpu-addon-mount.patch:350
+
+--- ci/donor.log (raw tail) ---
+1: == ipsw: remote https://updates.cdn-apple.com/2023SpringFCS/fullrestores/032-85130/6AB0D10A-8AF9-4F6C-8CF5-A1B315CABE88/iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw
+2: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/ipsw/20F66/kernelcache.decompressed
