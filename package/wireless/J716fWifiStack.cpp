@@ -78,7 +78,10 @@ bool mapMmio(MmioWin &w, uint64_t pa, size_t len) {
     return true;
 }
 
-constexpr unsigned kArenaBlocks = 32768u;
+/* run216 hit arena-full at 32 MiB with 1256 failures; J716F uses 64 MiB.
+ * Keep enough free-list descriptors for many 64-byte ath11k RX/scan buffers,
+ * otherwise pDmaAlloc can fail on block count even while bytes remain free. */
+constexpr unsigned kArenaBlocks = 131072u;
 struct Arena {
     IOMemoryMap *map = nullptr;
     uint8_t *va = nullptr;

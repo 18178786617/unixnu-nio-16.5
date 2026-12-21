@@ -490,7 +490,24 @@ def build_tree(hardware, *, dram_size, cpu_regs=(0,), psci_method="smc",
                                    ufs["phy"]["size"]),
                 "device_type": string("ufs-phy"),
             }),
-        ] if ufs else [])),
+        ] if ufs else []) + [
+            # QCA6390 Wi-Fi/BT ADT nodes. iPadOS launchd evaluates wifid and
+            # bluetoothd conditions against /arm-io/wlan and /arm-io/bluetooth;
+            # WifiStack writes local-mac-address into the wlan node.  Without
+            # these nodes the radio driver comes up (en0, wifid, Apple80211)
+            # but Settings has no Wi-Fi entry -- the porting.toml:138 J716F
+            # hardware-verified fix that nio was missing.
+            Node("wlan", {
+                "compatible": string("qcom,qca6390"),
+                "device_type": string("wlan"),
+                "status": string("okay"),
+            }),
+            Node("bluetooth", {
+                "device_type": string("bluetooth"),
+                "compatible": string("qcom,qca6390-bt"),
+                "status": string("okay"),
+            }),
+        ]),
     ]
     if len(cpus) > 1:
         children.append(Node("psci", {"compatible": string(hardware["psci"]["compatible"]),

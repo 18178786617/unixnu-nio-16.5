@@ -63,8 +63,10 @@ extern const uint32_t j716f_wcn_wifi_bdf_fw_size;
  * VM patch and no S1 translation are needed. Device address == physical PA.
  *
  * 0xc0000000 is 8 MiB aligned, above the firmware's sub-32 MB broken window,
- * and 32 MiB (QMI WLFW needs >= 0x2000000). It ends at 0xc2000000, well below
- * the 0xf4400000-0xffbfffff firmware reservation. */
+ * and 64 MiB, matching J716F's hardware-verified arena. QMI WLFW needs >=
+ * 0x2000000, and ath11k RX/scan buffers also carve this same arena; run216
+ * proved 32 MiB fills to 33534080/33554432 with fail=1256 and bss=0. It ends
+ * at 0xc4000000, well below the 0xf4400000-0xffbfffff firmware reservation. */
 static uint64_t sWcnDmaArenaPa = 0ULL, sWcnDmaArenaBytes = 0ULL;
 /* Exposed through WCN_WIFI_FW dma= so a failed arena can be diagnosed from the
  * live COM4 snapshot instead of a blind -12 at wifi firmware stage 4.
@@ -77,7 +79,7 @@ static uint64_t sWcnDmaProbePa = 0ULL;
 static uint32_t sWcnDmaProbeMode = 0u;
 bool j716f_wcn_dma_arena(uint64_t *outPa, uint64_t *outBytes) {
     constexpr uint64_t kArenaPa = 0xc0000000ULL;
-    constexpr uint64_t kArenaBytes = 32u * 1024u * 1024u;
+    constexpr uint64_t kArenaBytes = 64u * 1024u * 1024u;
     if (!sWcnDmaArenaPa) {
         sWcnDmaArenaPa = kArenaPa;
         sWcnDmaArenaBytes = kArenaBytes;
