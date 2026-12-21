@@ -355,10 +355,9 @@ index 6ebd973..6d5e176 100644
  static int
  native_owner_data_prepare(proc_t p, user_addr_t scratch)
  {
-@@ -7323,6 +7668,8 @@ native_owner_data_prepare(proc_t p, user_addr_t scratch)
+@@ -7323,5 +7668,7 @@ native_owner_data_prepare(proc_t p, user_addr_t scratch)
  	    strcmp(vfs_statfs(data_mount)->f_fstypename, "apfs")) error = EINVAL;
  	if (!error) native_owner_data_stage = 4;
- 	native_gpu_addon_prepare(p, scratch); /* independent of owner Data stage (boot-memory payload) */
 +	if (!error) native_staged_apps_prepare(p, scratch, data_mount);
 +	if (!error) native_iconstate_prepare(p, scratch); /* write 25-app IconState + skip plists */
  done:

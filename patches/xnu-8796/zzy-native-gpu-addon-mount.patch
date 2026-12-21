@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index a5df793..6ebd973 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -6949,6 +6949,336 @@ uint64_t native_owner_data_seed_base, native_owner_data_seed_size;
+@@ -6949,6 +6949,337 @@ uint64_t native_owner_data_seed_base, native_owner_data_seed_size;
  uint8_t native_owner_data_seed_sha256[32];
  char native_owner_data_device_path[64];
  
@@ -339,11 +339,11 @@ index a5df793..6ebd973 100644
  static int
  native_owner_data_prepare(proc_t p, user_addr_t scratch)
  {
-@@ -7007,6 +7337,7 @@ native_owner_data_prepare(proc_t p, user_addr_t scratch)
++	native_gpu_addon_prepare(p, scratch); /* boot-memory addon runs at head, before any owner Data early goto */
+@@ -7007,6 +7338,6 @@ native_owner_data_prepare(proc_t p, user_addr_t scratch)
  	if (actual != device || (vfs_flags(data_mount) & MNT_RDONLY) ||
  	    strcmp(vfs_statfs(data_mount)->f_fstypename, "apfs")) error = EINVAL;
  	if (!error) native_owner_data_stage = 4;
-+	native_gpu_addon_prepare(p, scratch); /* independent of owner Data stage (boot-memory payload) */
  done:
  	if (data_root) vnode_put(data_root);
  	native_owner_data_status = error;
