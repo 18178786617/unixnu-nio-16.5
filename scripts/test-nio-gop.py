@@ -370,15 +370,8 @@ def main():
     if 'IOService::registerInterest(kind,handler,target,ref)' not in keyevents:
         raise AssertionError('Real inherited interest registration missing')
     refused=[]
-    # J716F DPU direct scanout (same SM8250 SoC): the zero-copy VIG path must
-    # now be present with the staged SM8250 constants. It stays opt-in through
-    # dpu-scanout>=1 + sheng-dpu-scanout>=2, so the default boot keeps the CPU
-    # copy path; a missing path is a broken build, not a foreign one.
     for token in ('0xae01000','native_ufs_dpu_','startDirect(', 'gpuWrote(', 'directToBoot('):
-        if token not in adapted:raise AssertionError('J716F direct-scanout path missing: '+token)
-    for token in ('kCtlFlush=0x1018','kBootIova=0x9c000000U','kBootStride=0x2800',
-                  'withRange(0xae01000,0x84000)'):
-        if token not in adapted:raise AssertionError('SM8250 DPU constant not staged: '+token)
+        if token in adapted:raise AssertionError('Foreign direct-scanout path: '+token)
     for token in ('IOMobileFramebufferLegacy::start(provider)', 'IOMobileFramebufferLegacy::completeCurrentSwap();',
                   'native_legacy_copy_pixels(', 'native_legacy_vsync_notify(', 'kRequestSurfaces',
                   'mapping->getPhysicalAddress()==(video.v_baseAddr&~3ULL)',
@@ -409,8 +402,7 @@ def main():
     # work-loop action when the last tick is within eight intervals.
     if 'now-gVsyncLastTick<=8*interval)return 0;' not in adapted:
         raise AssertionError('vsync kick would re-arm a live tick')
-    for old in ('static constexpr uint32_t kVig[2]={0x4000,0x6000},kCtlFlush=0x15018,kBootIova=0xb8000000U,kBootStride=0x2fa0;',
-                'IODeviceMemory *memory=IODeviceMemory::withRange(0xae01000,0x8f000);',
+    for old in ('    // Direct scanout state, used on the work loop only.', '    bool vsyncWanted() const {',
                 '        startVsync();startDirect();return true;',
                 '        native_legacy_vsync_notify(this,now,mach_continuous_time(),vsyncInterval);'):
         try:b.adapt(sources['NativeLegacyDisplay.cpp'].replace(old,'changed anchor removed',1))
@@ -583,8 +575,7 @@ static int controls(){
                       'console_handoff_controls':console_report,'actual_cnputs_flow_controls':console_flow_report,'async_console_queue_controls':async_report,
                       'actual_R90_low32_vptr_corruption_reproduced':True,
                       'source_and_donor_refusals':refused,
-                      'J716F_DPU_direct_scanout_present':True,'SM8250_constants_staged':True,
-                      'DPU_opt_in_default_cpu_copy':True,'original_start_completion_preserved':True,
+                      'foreign_DPU_execution_removed':True,'original_start_completion_preserved':True,
                       'production338compile':'required in full macOS CI','runtime_verified':False},indent=2))
 
 

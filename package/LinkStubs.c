@@ -281,13 +281,7 @@ __attribute__((weak)) void alioth_buttons_probe(void) {}
 __attribute__((weak)) void alioth_pcie_init(void) {}
 __attribute__((weak)) int native_hid_input_probe(void) { return 0; }
 __attribute__((weak)) void native_keystore_probe(void) {}
-// J716F DPU direct scanout: J716fDpuScanout.cpp defines these strong when the
-// display archive is linked. Keep the weak fallbacks with the exact same
-// signature so a CPU-only link still resolves and the strong definition wins
-// cleanly (ld64 matches by symbol name, but the signature must agree).
-__attribute__((weak)) uint32_t native_ufs_dpu_map(unsigned slot, const uint64_t *pages, unsigned count) {
-    (void)slot; (void)pages; (void)count; return 0;
-}
+__attribute__((weak)) void native_ufs_dpu_map(void) {}
 __attribute__((weak)) int native_ufs_dpu_window_build(uintptr_t x) { (void)x; return 0; }
 // C++ entry point of the touch kit (mangled name); no touch kit on nio yet.
 // LegacyDisplayProbe declares this as C++ (mangled __Z15touchProbeStartv).
@@ -316,7 +310,7 @@ __attribute__((weak)) volatile int native_touch_stage_result;
 __attribute__((weak)) volatile unsigned native_touch_stage_total;
 __attribute__((weak)) volatile unsigned native_touch_stage_value;
 __attribute__((weak)) volatile unsigned native_touch_tlmm_probe;
-__attribute__((weak)) volatile uint32_t native_ufs_dpu_state;
+__attribute__((weak)) volatile unsigned native_ufs_dpu_state;
 
 // 2026-11-27: weak_import hooks in LegacyDisplayProbe.cpp that the static
 // kernel link refuses to leave undefined. nio has no UFS DPU (smmu base) and
