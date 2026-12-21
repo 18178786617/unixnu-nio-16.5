@@ -1,0 +1,9 @@
+{
+  "target": "arm64-apple-ios16.5",
+  "identifier": "org.unixnu.wifi.supplicant",
+  "cdhash": "0e54c544d3fc36d7584454095e5e0b3364bbe76f",
+  "binary_sha256": "ee85117efea9a5d890d204f5d1ff6db2b1b07cb9c50139cd6467356f8d7e722c",
+  "binary_bytes": 764368,
+  "ath12kwifi_commit": "61c3fac122ccfdc54c4adc70eae93c545918928c",
+  "wpa_supplicant_version": "2.12"
+}
