@@ -15,3 +15,14 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 +	native_gpu_addon_same = -45; native_gpu_addon_prepare(p, (user_addr_t)scratch_addr); /* true head: before owner cache/Data mount */
  #if defined(XNU_OWNER_CACHE_MOUNT) && XNU_OWNER_CACHE_MOUNT
  	int cache_error = native_owner_cache_prepare(p, (user_addr_t)scratch_addr, &init_envp);
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1276,6 +1276,7 @@ bsdinit_task(void)
+ void
+ bsdinit_task(void)
+ {
+ 	proc_t p = current_proc();
++	extern volatile int native_gpu_addon_written; native_gpu_addon_written = -46;
+ 
+ 	process_name("init", p);
