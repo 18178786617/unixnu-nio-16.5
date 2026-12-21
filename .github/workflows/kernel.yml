@@ -144,6 +144,10 @@ jobs:
               'm3.bin': (266684, '5b1ca8e48a5f3fbba0adf7455d813316f3f3943dc6049ff61b5a088a0e923fd2'),
               'bdwlan.elf.nio.epa': (57908, '15ed6e1ef8341b7a0c74722f0736069b59790561d33da1122708c93088255c9c'),
           }
+          # ath11k network stack archive (110 Mach-O objects, _nwk symbol isolation).
+          prebuilt = {
+              'libJ716fAth11kWifi.a': (2357304, '619acc2d9cebffebe644f39dfd9f6da713b4b666046f655a08feb49794e58ab4'),
+          }
           for name, (size, sha) in expect.items():
               parts = sorted(root.glob(name + '.b64.*'))
               if not parts:
@@ -155,6 +159,17 @@ jobs:
                   raise SystemExit('vendored QCA6390 firmware not ELF: ' + name)
               (root / name).write_bytes(raw)
               print('vendored QCA6390 firmware verified', name, len(raw), sha[:16], 'parts', len(parts))
+          for name, (size, sha) in prebuilt.items():
+              parts = sorted(root.glob(name + '.b64.*'))
+              if not parts:
+                  raise SystemExit('vendored ath11k archive parts missing: ' + name)
+              raw = b''.join(base64.b64decode(p.read_bytes().strip(), validate=True) for p in parts)
+              if len(raw) != size or hashlib.sha256(raw).hexdigest() != sha:
+                  raise SystemExit('vendored ath11k archive identity differs: ' + name)
+              if raw[:8] != b'!<arch>\n':
+                  raise SystemExit('vendored ath11k archive not ar: ' + name)
+              (root / name).write_bytes(raw)
+              print('vendored ath11k archive verified', name, len(raw), sha[:16], 'parts', len(parts))
           PY
       - name: Check out the pinned A650 hardware driver
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

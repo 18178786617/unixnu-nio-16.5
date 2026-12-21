@@ -92,6 +92,84 @@ def compile_from_record(record, source, obj, extra_inc, allow_warnings=True):
     return obj
 
 
+def cxx_cmd_from_record(record, source, dest, extra_inc):
+    """Build a C++ compile command from an XNU .cpo compile record, swapping
+    file/-o and forcing -S when the caller wants assembly output."""
+    args = record['arguments']
+    cmd = []
+    i = 0
+    while i < len(args):
+        value = args[i]
+        if value == record['file']:
+            cmd.append(str(source))
+        elif value == '-o':
+            cmd += ['-o', str(dest)]
+            i += 1
+        elif value in ('-MF', '-MT', '-MQ', '-MJ'):
+            i += 1
+        elif value == '-Xclang' and i + 1 < len(args) and args[i + 1].startswith('-W'):
+            i += 1
+        elif value in ('-MD', '-MMD', '-MP'):
+            pass
+        elif value.startswith('-W'):
+            pass
+        else:
+            cmd.append(value)
+        i += 1
+    for inc in extra_inc:
+        cmd += ['-I', str(inc)]
+    cmd += ['-Wno-error', '-w']
+    return cmd
+
+
+def compile_late_from_record(record, source, obj, extra_inc):
+    """Compile a C++ TU with late-init staging: remove the __mod_init_func
+    section and globalize __GLOBAL__sub_I_<file> so OSMetaClass constructors
+    run only when the code is explicitly activated, never at kmod load.
+
+    This is the exact pattern proven by J716F's build-j716f-display-keystore.py
+    for J716fWifiNet.cpp. Without it, OSDefineMetaClassAndStructors registers
+    metaclasses twice and panics the kernel (NIO run198/199 lesson)."""
+    sym = '__GLOBAL__sub_I_' + source.name
+    raw_s = OUT / (source.stem + '.late-raw.s')
+    late_s = OUT / (source.stem + '.late.s')
+    cmd = cxx_cmd_from_record(record, source, raw_s, extra_inc)
+    cmd = ['-S' if a == '-c' else a for a in cmd]
+    result = subprocess.run(cmd, cwd=record['directory'], capture_output=True, text=True)
+    need(result.returncode == 0, f'-S failed for {source.name}:\n' + (result.stdout + result.stderr)[-8000:])
+    lines = raw_s.read_text(encoding='utf-8', errors='replace').splitlines()
+    out_lines = []
+    in_mod_init = False
+    removed_refs = 0
+    globalized = 0
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith('.section') and '__mod_init_func' in stripped:
+            in_mod_init = True
+            continue
+        if in_mod_init:
+            if stripped.startswith(('.section', '.subsections_via_symbols', '.text', '.data', '.const')):
+                in_mod_init = False
+            else:
+                if sym in stripped:
+                    removed_refs += 1
+                continue
+        if stripped.startswith(f'{sym}:'):
+            out_lines.append(f'\t.globl\t{sym}')
+            globalized += 1
+        out_lines.append(line)
+    need(removed_refs >= 1 and globalized == 1,
+         f'late-init staging failed for {source.name}: removed_refs={removed_refs} globalized={globalized}')
+    late_s.write_text('\n'.join(out_lines) + '\n', encoding='utf-8')
+    # Reassemble with the original XNU compiler (clang -target from record).
+    asm_cmd = cxx_cmd_from_record(record, late_s, obj, extra_inc)
+    asm_cmd = ['-c' if a == '-S' else a for a in asm_cmd]
+    result = subprocess.run(asm_cmd, cwd=record['directory'], capture_output=True, text=True)
+    (OUT / (source.stem + '.late.log')).write_text(result.stdout + result.stderr)
+    need(result.returncode == 0, f'late assemble failed for {source.name}:\n' + (result.stdout + result.stderr)[-8000:])
+    return obj
+
+
 def emit_firmware_asm():
     """Emit .incbin assembly embedding the real QCA6390 WiFi firmware blobs."""
     sys.path.insert(0, str(TREE / 'kits' / 'XnuPrelink'))
@@ -143,8 +221,8 @@ def emit_firmware_stub():
         'uint32_t qbt_transport_tx_pending(void) { return 0; }\n'
         'uint32_t qbt_transport_tx_take(uint8_t *d, uint32_t n) {(void)d;(void)n; return 0;}\n'
         'bool qbt_transport_active(void) { return false; }\n'
-        'void j716f_wifi_stack_start_async(void) {}\n'
-        'int j716f_wifi_stack_start(void) { return -1; }\n',
+        '/* j716f_wifi_stack_* are provided by the real J716fWifiStack.cpp when\n'
+        ' * the vendored ath11k archive is available; see main(). */\n',
         encoding='utf-8', newline='\n')
     return src
 
@@ -165,23 +243,48 @@ def main():
     for name in ('J716fMhiBoot.c', 'J716fMhiQrtr.c', 'Sm8250GeniUart.c'):
         objs.append(compile_from_record(c_record, WIRELESS / name,
                                         OUT / (name[:-2] + '.o'), inc))
-    # Real QCA6390 firmware embedded via .incbin, plus BT/DMA/stack stubs (C).
+    # Real QCA6390 firmware embedded via .incbin, plus BT/DMA stubs (C).
     fw_obj, fw_sizes = emit_firmware_asm()
     objs.append(fw_obj)
     objs.append(compile_from_record(c_record, emit_firmware_stub(),
                                     OUT / 'NioWcnFirmwareStub.o', inc))
 
+    # Real ath11k network stack (en0 + IO80211Interface + Apple80211 bridge).
+    # The vendored prebuilt archive is materialized from base64 in CI and holds
+    # 110 Mach-O objects with internal symbols namespaced with _nwk.
+    ath11k = WIFIFW / 'libJ716fAth11kWifi.a'
+    need(ath11k.is_file(), f'ath11k stack archive missing: {ath11k} (CI must materialize vendored .b64)')
+    ATH_SHA = '619acc2d9cebffebe644f39dfd9f6da713b4b666046f655a08feb49794e58ab4'
+    need(hashlib.sha256(ath11k.read_bytes()).hexdigest() == ATH_SHA,
+         'ath11k stack archive identity mismatch')
+    wifi_cxx_inc = [WIRELESS, DEVICE / 'package']
+    # WifiNet defines OSMetaClass-backed services: late-init staging is mandatory.
+    objs.append(compile_late_from_record(cpp_record, WIRELESS / 'J716fWifiNet.cpp',
+                                         OUT / 'J716fWifiNet.late.o', wifi_cxx_inc))
+    objs.append(compile_from_record(cpp_record, WIRELESS / 'J716fWifiStack.cpp',
+                                    OUT / 'J716fWifiStack.o', wifi_cxx_inc))
+    ath_dir = OUT / 'ath11k_objs'
+    ath_dir.mkdir(parents=True, exist_ok=True)
+    subprocess.run(['xcrun', 'ar', 'x', str(ath11k)], cwd=ath_dir, check=True)
+    ath_objs = sorted(ath_dir.glob('*.o'))
+    need(len(ath_objs) >= 100, f'unexpected ath11k object count: {len(ath_objs)}')
+    objs += ath_objs
+
     archive = OUT / 'libNioWifi.a'
     subprocess.run(['xcrun', 'ar', 'rcs', str(archive), *map(str, objs)], check=True)
     report = {
-        'purpose': 'QCA6390 PCIe0 probe + real firmware; network stack still stubbed',
+        'purpose': 'QCA6390 PCIe0 probe + real firmware + ath11k network stack (en0)',
         'source': 'UniXNU-j716f origin/main bb3e147 (hardware-verified on TB-J716F)',
         'archive': str(archive.relative_to(TREE)),
         'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
         'objects': [str(o.relative_to(TREE)) for o in objs],
-        'symbols': ['j716f_wcn_wifi_probe_now', 'j716f_wcn_snapshot'],
+        'symbols': ['j716f_wcn_wifi_probe_now', 'j716f_wcn_snapshot',
+                    'j716f_wifi_stack_start', 'j716f_wifi_net_start'],
         'firmware_bytes': fw_sizes,  # real blobs embedded via .incbin
-        'network_stack': 'stub',     # no ath11k stack/en0 yet
+        'network_stack': 'ath11k+mac80211+cfg80211+en0',
+        'ath11k_archive_sha256': ATH_SHA,
+        'ath11k_object_count': len(ath_objs),
+        'wifi_net_late_inited': True,
     }
     (OUT / 'build-report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(report, indent=2))

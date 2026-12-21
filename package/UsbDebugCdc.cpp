@@ -141,6 +141,10 @@ extern void j716f_wcn_snapshot(char *, size_t) __attribute__((weak_import));
 extern int j716f_wcn_wifi_smmu_now(void) __attribute__((weak_import));
 extern int j716f_wcn_wifi_fw_now(void) __attribute__((weak_import));
 extern int j716f_wcn_wifi_qmi_now(void) __attribute__((weak_import));
+extern int j716f_wifi_stack_start(void) __attribute__((weak_import));
+extern int j716f_wifi_stack_scan_now(void) __attribute__((weak_import));
+extern void j716f_wifi_stack_snapshot(char *, size_t) __attribute__((weak_import));
+extern void j716f_wifi_net_diag_full(char *, size_t) __attribute__((weak_import));
 extern void nio_touch_test_report(char *, size_t, bool) __attribute__((weak_import));
 extern void nio_touch_tree_report(char *, size_t) __attribute__((weak_import));
 extern void nio_touch_edge_report(char *, size_t) __attribute__((weak_import));
@@ -1348,6 +1352,30 @@ static void handleCommand(TerminalSession &s, const char *raw) {
             j716f_wcn_snapshot(wbuf, sizeof(wbuf));
             s.reply.writeStr(wbuf);
         } else s.reply.writeStr("[usb] WCN.WIFI.QMI: unavailable\r\n");
+    } else if (strEq(raw, "wcn.wifi.stack")) {
+        if (&j716f_wifi_stack_start && &j716f_wifi_stack_snapshot) {
+            const int rc = j716f_wifi_stack_start();
+            snprintf(buf, sizeof(buf), "[usb] WCN.WIFI.STACK: rc=%d\r\n", rc);
+            s.reply.writeStr(buf);
+            static char wbuf[12288];
+            j716f_wifi_stack_snapshot(wbuf, sizeof(wbuf));
+            s.reply.writeStr(wbuf);
+        } else s.reply.writeStr("[usb] WCN.WIFI.STACK: unavailable\r\n");
+    } else if (strEq(raw, "wcn.wifi.diag")) {
+        if (&j716f_wifi_net_diag_full) {
+            static char wdbuf[16384];
+            j716f_wifi_net_diag_full(wdbuf, sizeof(wdbuf));
+            s.reply.writeStr(wdbuf);
+        } else s.reply.writeStr("[usb] WCN.WIFI.DIAG: unavailable\r\n");
+    } else if (strEq(raw, "wcn.wifi.scan")) {
+        if (&j716f_wifi_stack_scan_now && &j716f_wifi_stack_snapshot) {
+            const int rc = j716f_wifi_stack_scan_now();
+            snprintf(buf, sizeof(buf), "[usb] WCN.WIFI.SCAN: rc=%d\r\n", rc);
+            s.reply.writeStr(buf);
+            static char wbuf[12288];
+            j716f_wifi_stack_snapshot(wbuf, sizeof(wbuf));
+            s.reply.writeStr(wbuf);
+        } else s.reply.writeStr("[usb] WCN.WIFI.SCAN: unavailable\r\n");
     } else if (strEq(raw, "buttons") || strEq(raw, "buttons.status")) {
         if(&native_buttons_stats){
             snprintf(buf,sizeof(buf),"[usb] BUTTONS: state=%d loops=%d sinks=%d mask=%d pon=%d gpio=%d apids=%d err=%d pdc=%d extra=%d\r\n",
@@ -1837,7 +1865,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
     } else if (strEq(raw, "ping")) {
         s.reply.writeStr("[usb] PONG TB-J716F\r\n");
     } else if (strEq(raw, "features")) {
-        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag wp.dump ioclient.state vsync addon.status addon.inspect gpu.clients panel.probe ping status info smp metal metal.abi uptime bootargs display usb touch gpu.status gpu.start data.status iconstate apps wcn wcn.wifi wcn.wifi.fw wcn.wifi.qmi replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
+        s.reply.writeStr("FEATURES: boot.state procs process.state execution.state exit.state desktop.exit abort.state sysctl.state cache.state ramdata.state aes.state exitlog display2 diag wp.dump ioclient.state vsync addon.status addon.inspect gpu.clients panel.probe ping status info smp metal metal.abi uptime bootargs display usb touch gpu.status gpu.start data.status iconstate apps wcn wcn.wifi wcn.wifi.smmu wcn.wifi.fw wcn.wifi.qmi wcn.wifi.stack wcn.wifi.scan wcn.wifi.diag replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "help")) {
         s.reply.writeStr("Commands: ping exitlog vsync addon.status addon.inspect gpu.clients features info smp uptime bootargs status display usb gpu.status data.status input.status panel.probe wp.dump replay screen.snapshot screen.start screen.stop screen.configure reboot.fastboot\r\n");
     } else if (strEq(raw, "info") || strEq(raw, "uptime") || strEq(raw, "status")) {
