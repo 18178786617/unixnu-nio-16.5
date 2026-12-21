@@ -79,3 +79,4 @@ CONFIG_XNU_CONSTANT_UPLOADS_PROBE=n
 # CI re-trigger 2026-12-22 02:58: mark head call site itself (same=-44) to locate skipped addon prepare path, run243.
 # CI re-trigger 2026-12-22 03:15: true head call in load_init_program before owner cache/Data mount (same=-45), run244.
 # CI re-trigger 2026-12-22 03:25: sync zzya/zzz context for true-head addon call, run245.
+# CI re-trigger 2026-12-22 03:45: run245 cancelled by GitHub (no runner assigned); re-dispatch exact source 3312aaa, run246.
