@@ -48,90 +48,44 @@ extern const uint8_t j716f_wcn_wifi_m3_fw[];
 extern const uint32_t j716f_wcn_wifi_m3_fw_size;
 extern const uint8_t j716f_wcn_wifi_bdf_fw[];
 extern const uint32_t j716f_wcn_wifi_bdf_fw_size;
-/* NIO: allocate a physically contiguous, <4 GiB, 8 MiB-aligned DMA arena for
- * QCA6390 BHIe/MHI firmware download. The upstream J716F carves this out of
- * DarwinBoot outside-memory; NIO boots a plain 6 GiB RAM map, so allocate it
- * here with the same IOBufferMemoryDescriptor::inTaskWithPhysicalMask path
- * already proven by GpuProbe.cpp. Persist across probe calls. */
-static IOBufferMemoryDescriptor *sWcnDmaArena = nullptr;
+/* NIO: QCA6390 BHIe/MHI firmware DMA arena.
+ *
+ * Upstream J716F (verified on this exact QCA6390/ath11k stack) carves a 16 MiB,
+ * 8 MiB-aligned <4 GiB arena out of DarwinBoot outside-memory and lets the
+ * apps SMMU run stream 0x1C01 in BYPASS, so the device address IS the physical
+ * address. NIO's XNU owns no pages below 4 GiB (inTaskWithPhysicalMask with a
+ * 0xFFFFFFFF mask returns no descriptor at all -- run204/205) and its heap
+ * starts at 0xffc20000, but the board still has real System RAM below 4 GiB:
+ * REC/TWRP /proc/iomem shows 0xc0000000-0xf43fffff as System RAM, below the
+ * framebuffer (0x9c000000) and below XNU's heap. That region is outside XNU's
+ * managed pool, so it is safe to map with IODeviceMemory::withRange() -- the
+ * exact call GpuProbe.cpp already uses for the 0x8681a000 zap region. No XNU
+ * VM patch and no S1 translation are needed. Device address == physical PA.
+ *
+ * 0xc0000000 is 8 MiB aligned, above the firmware's sub-32 MB broken window,
+ * and 32 MiB (QMI WLFW needs >= 0x2000000). It ends at 0xc2000000, well below
+ * the 0xf4400000-0xffbfffff firmware reservation. */
 static uint64_t sWcnDmaArenaPa = 0ULL, sWcnDmaArenaBytes = 0ULL;
 /* Exposed through WCN_WIFI_FW dma= so a failed arena can be diagnosed from the
  * live COM4 snapshot instead of a blind -12 at wifi firmware stage 4.
- * 0=ok 1=no descriptor 2=prepare failed 3=PA outside 32MB..4GiB 4=all tiers failed
- * 5=arena helper false 6=arena rejected 7=IODeviceMemory null 8=map failed */
+ * 0=ok 3=PA outside 32MB..4GiB 5=arena helper false 6=arena rejected
+ * 7=IODeviceMemory null 8=map failed */
 static uint32_t sWcnDmaDiag = 0u;
-/* Last physical address actually handed back by any allocation strategy, and
- * which strategy produced it. Printed as WCN_WIFI_FW probe=0x.. /m.. so one
- * live snapshot tells us whether a 32-bit coherent block exists at all. */
+/* Arena physical address and strategy tag, printed as WCN_WIFI_FW probe=0x../m..
+ * mode 4 = fixed low-PA outside-XNU region (port of J716F outside-memory carve). */
 static uint64_t sWcnDmaProbePa = 0ULL;
 static uint32_t sWcnDmaProbeMode = 0u;
 bool j716f_wcn_dma_arena(uint64_t *outPa, uint64_t *outBytes) {
-    if (!sWcnDmaArena) {
-        /* Prefer 32 MiB (QMI needs >= 0x2000000); fall back to 8 MiB so the
-         * BHIe firmware-download stage still works on boards where a large
-         * contiguous block is unavailable. */
-        static const size_t sizes[] = {32u*1024u*1024u, 16u*1024u*1024u, 8u*1024u*1024u};
-        IOBufferMemoryDescriptor *fallback = nullptr;
-        uint64_t fallbackPa = 0ULL, fallbackBytes = 0ULL;
-        /* Upstream ath11k keeps QCA6390's coherent DMA mask at 32 bits: the
-         * BHIe vector table addresses are 64-bit fields, but the target
-         * firmware only consumes <4 GiB addresses (and firmware <=
-         * HST.1.0.1-01740 faults on host RAM below 32 MB). run204 showed
-         * mode 0 returns no descriptor at all, so probe the other two
-         * allocation paths before committing to a high-PA fallback. */
-        for (unsigned mode = 0; mode < 3u && !sWcnDmaArena; ++mode) {
-            for (size_t want : sizes) {
-                IOBufferMemoryDescriptor *m = nullptr;
-                if (mode == 0u) {
-                    m = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
-                        kernel_task,
-                        static_cast<IOOptionBits>(kIODirectionInOut) |
-                            static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous),
-                        want, 0xFFFFFFFFULL);
-                } else if (mode == 1u) {
-                    m = IOBufferMemoryDescriptor::inTaskWithOptions(
-                        kernel_task,
-                        static_cast<IOOptionBits>(kIODirectionInOut) |
-                            static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous),
-                        want, 0x1000u);
-                } else {
-                    m = IOBufferMemoryDescriptor::inTaskWithOptions(
-                        kernel_task,
-                        static_cast<IOOptionBits>(kIODirectionInOut) |
-                            static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous) |
-                            static_cast<IOOptionBits>(kIOMemoryMapperNone),
-                        want, 0x1000u);
-                }
-                if (!m) { sWcnDmaDiag = 1u; continue; }
-                if (m->prepare() != kIOReturnSuccess) { sWcnDmaDiag = 2u; m->release(); continue; }
-                const uint64_t pa = m->getPhysicalSegment(0, nullptr);
-                sWcnDmaProbePa = pa;
-                sWcnDmaProbeMode = mode + 1u;
-                /* QCA6390 firmware cannot access host memory below 32 MB. */
-                if (pa >= 0x2000000ULL && pa + want <= 0x100000000ULL) {
-                    sWcnDmaArena = m;
-                    sWcnDmaArenaPa = pa;
-                    sWcnDmaArenaBytes = want;
-                    sWcnDmaDiag = 0u;
-                    IOLog("[J716F wcn] NIO DMA arena %u MiB @0x%llx mode=%u\n",
-                          (unsigned)(want>>20), pa, mode + 1u);
-                    break;
-                }
-                sWcnDmaDiag = 3u;
-                if (!fallback) { fallback = m; fallbackPa = pa; fallbackBytes = want; }
-                else m->release();
-            }
-        }
-        /* Keep the high-PA block for BHI bring-up even though BHIe will most
-         * likely SYSERR; the snapshot's probe= field records what we tried. */
-        if (!sWcnDmaArena && fallback) {
-            sWcnDmaArena = fallback;
-            sWcnDmaArenaPa = fallbackPa;
-            sWcnDmaArenaBytes = fallbackBytes;
-            sWcnDmaDiag = 9u;
-        } else if (!sWcnDmaArena && sWcnDmaDiag == 0u) {
-            sWcnDmaDiag = 4u;
-        }
+    constexpr uint64_t kArenaPa = 0xc0000000ULL;
+    constexpr uint64_t kArenaBytes = 32u * 1024u * 1024u;
+    if (!sWcnDmaArenaPa) {
+        sWcnDmaArenaPa = kArenaPa;
+        sWcnDmaArenaBytes = kArenaBytes;
+        sWcnDmaProbePa = kArenaPa;
+        sWcnDmaProbeMode = 4u;
+        sWcnDmaDiag = 0u;
+        IOLog("[J716F wcn] NIO low-PA DMA arena %u MiB @0x%llx (outside XNU, SMMU bypass)\n",
+              (unsigned)(kArenaBytes >> 20), kArenaPa);
     }
     if (!sWcnDmaArenaPa || !sWcnDmaArenaBytes) return false;
     if (outPa) *outPa = sWcnDmaArenaPa;
@@ -1654,18 +1608,17 @@ namespace {
 constexpr uint16_t kPcie0EpSid = 0x1C01u;
 constexpr uint32_t kWifiSegSize = 512u * 1024u; /* QCA6390 ath11k sbl_size / seg_len = 512 KiB */
 constexpr uint32_t kWifiMaxSegs = 16u;
-/* QCA6390 firmware only consumes 32-bit coherent DMA addresses. XNU on this
- * board cannot allocate contiguous RAM below 4 GiB (proved by run204/205),
- * so the apps SMMU translates a 32-bit IOVA window onto the high-PA arena.
- * 0x80000000 is above the firmware's known-broken sub-32 MB window. */
-constexpr uint64_t kWifiIovaBase = 0x80000000ULL;
-constexpr uint32_t kWifiIovaAsid = 256u;
+/* QCA6390 firmware only consumes 32-bit coherent DMA addresses. The arena is
+ * a fixed <4 GiB physical region outside XNU's managed pool (see
+ * j716f_wcn_dma_arena), and the apps SMMU runs stream 0x1C01 in BYPASS. With
+ * bypass the device-visible address IS the physical address, so iova == pa.
+ * This is the same arrangement J716F has verified end-to-end. */
 
 struct WifiDmaBuf {
     IOBufferMemoryDescriptor *desc = nullptr;
     uint8_t *va = nullptr;
-    uint64_t pa = 0;   /* physical, CPU/table-pool side */
-    uint64_t iova = 0; /* 32-bit device-visible address through SMMU S1 */
+    uint64_t pa = 0;   /* physical (device-visible under SMMU bypass) */
+    uint64_t iova = 0; /* identity: iova == pa; kept for snapshot compatibility */
     size_t len = 0;
 };
 
@@ -1685,7 +1638,7 @@ struct WifiDmaPool {
     uint64_t evAcked[2] = {0, 0};
 } gWifiDma;
 
-static int setupWifiSmmuTranslation(void);
+static int setupWifiDmaIdentity(void);
 
 bool initWifiDmaArena(uint32_t numSegs) {
     if (gWifiDma.allocated) return true;
@@ -1695,10 +1648,9 @@ bool initWifiDmaArena(uint32_t numSegs) {
         gState.wifiDmaDiag = 5u;
         return false;
     }
-    /* QCA6390 BHIe must see 32-bit coherent addresses; also stay above the
-     * known-broken sub-32 MB firmware window. No 512 KiB alignment is needed:
-     * BHIe vector entries are explicit (address,size) pairs. */
-    if (pa >= 0x2000000ULL && pa + bytes <= 0x10000000000ULL && bytes >= 0x800000ULL) {
+    /* QCA6390 BHIe needs a real <4 GiB coherent physical address (J716F
+     * constraint), above the known-broken sub-32 MB firmware window. */
+    if (pa >= 0x2000000ULL && pa + bytes <= 0x100000000ULL && bytes >= 0x800000ULL) {
         IODeviceMemory *mem = IODeviceMemory::withRange(pa, bytes);
         if (!mem) { gState.wifiDmaDiag = 7u; return false; }
         gWifiDma.arenaMap = mem->map(kIOMapAnywhere | kIOMapWriteCombineCache);
@@ -1726,13 +1678,9 @@ bool initWifiDmaArena(uint32_t numSegs) {
         gWifiDma.sink.pa = gWifiDma.arenaPa + metaBase + 0x20000u;
         gWifiDma.sink.len = 4096u;
         gWifiDma.numSegs = numSegs;
-        const int smmuRc = setupWifiSmmuTranslation();
-        if (smmuRc != 0) {
-            gState.wifiDmaDiag = 10u + static_cast<uint32_t>(-smmuRc);
-            return false;
-        }
+        setupWifiDmaIdentity(); /* SMMU bypass: device address == physical address */
         auto toIova = [&](WifiDmaBuf &b) {
-            b.iova = gWifiDma.arenaIova + (b.pa - gWifiDma.arenaPa);
+            b.iova = b.pa; /* identity under bypass */
         };
         for (uint32_t i = 0; i < numSegs; ++i) toIova(gWifiDma.seg[i]);
         toIova(gWifiDma.table);
@@ -1745,160 +1693,17 @@ bool initWifiDmaArena(uint32_t numSegs) {
     return false;
 }
 
-/* Map the high-PA arena into a 32-bit IOVA aperture with a genuine SMMUv2
- * stage-1 context. Table/context encoding follows the platform-verified
- * ArmSmmu4K kit (4K leaves, input_bits=32, S1_TRANS/S2_BYPASS, MAIR 0xff44)
- * and QcomUsbDmaDomain's register offsets on this exact apps SMMU. */
-static int setupWifiSmmuTranslation(void) {
-    if (!gSmmu.va || gWifiDma.arenaBytes < 0x800000ULL) return -1;
-    gState.wifiSmmuStep = 1u;
-    const uint32_t id0 = smmuIoRead(nullptr, 0x20u);
-    const uint32_t id1 = smmuIoRead(nullptr, 0x24u);
-    const uint32_t id2 = smmuIoRead(nullptr, 0x28u);
-    gState.wifiSmmuIdr[0] = id0;
-    gState.wifiSmmuIdr[1] = id1;
-    gState.wifiSmmuIdr[2] = id2;
-    const unsigned count = id0 & 255u;
-    const unsigned banks = id1 & 255u;
-    const unsigned pages = 1u << (((id1 >> 28) & 7u) + 1u);
-    const unsigned oas = smmu_bits(id2 & 15u);
-    const unsigned ias = smmu_bits((id2 >> 8) & 15u);
-    /* This board's apps SMMU uses the 4 KiB register layout (J716fSmmuBypass.h
-     * already rejects the 64 KiB layout); do not program a guessed 64 KiB CB. */
-    if (!(id0 & (1u << 30)) || !(id2 & (1u << 12)) || (id1 >> 31) ||
-        count < 2u || count > 128u || banks < 3u || banks > 128u ||
-        pages > 128u || !oas || !ias || ias < 32u) {
-        gState.wifiSmmuStep = 2u;
-        return -2;
-    }
-
-    gState.wifiSmmuStep = 3u;
-    const unsigned bank = banks - 2u; /* banks-1 is the existing bypass bank */
-    const unsigned cb = (pages + bank) * 4096u;
-    unsigned slot = 0xFFFFFFFFu;
-    for (unsigned i = 0; i < count; ++i) {
-        if ((smmuIoRead(nullptr, 0xc00u + 4u * i) & 0xFFu) == bank) {
-            gState.wifiSmmuStep = 3u;
-            return -3;
-        }
-        if ((smmuIoRead(nullptr, 0x800u + 4u * i) & 0xFFFFu) == kPcie0EpSid) slot = i;
-    }
-    if (slot == 0xFFFFFFFFu) { gState.wifiSmmuStep = 4u; return -6; }
-    if (smmuIoRead(nullptr, cb) & 1u) { gState.wifiSmmuStep = 5u; return -4; }
-
-    auto restoreBypass = [&]() {
-        smmuIoWrite(nullptr, cb, 0u);
-        smmuIoWrite(nullptr, 0xc00u + 4u * slot, banks - 1u);
-        smmuIoWrite(nullptr, 0x800u + 4u * slot, 0x80000000u | kPcie0EpSid);
-    };
-
-    gState.wifiSmmuStep = 6u;
-    const uint64_t tableOff = (gWifiDma.arenaBytes - 0x20000ULL) & ~0xFFFull;
-    const uint64_t tablePa = gWifiDma.arenaPa + tableOff;
-    uint8_t *tableVa = gWifiDma.arenaVa + tableOff;
-    if (tablePa + 0x20000ULL >= (UINT64_C(1) << oas)) {
-        gState.wifiSmmuStep = 6u;
-        return -2;
-    }
-    memset(tableVa, 0, 0x20000u);
-    uint64_t *t = reinterpret_cast<uint64_t *>(tableVa);
-    constexpr unsigned kMapPages = 16u; /* 32 MiB = 16 x 2 MiB */
-    /* levels = (32-12+8)/9 = 3, start level 1: L1 -> L2 -> L3(4K leaves). */
-    t[(kWifiIovaBase >> 30) & 511u] = (tablePa + 0x1000u) | 3u;
-    for (unsigned j = 0; j < kMapPages; ++j) {
-        const uint64_t va = kWifiIovaBase + static_cast<uint64_t>(j) * 0x200000u;
-        t[512u + ((va >> 21) & 511u)] = (tablePa + 0x2000u + static_cast<uint64_t>(j) * 0x1000u) | 3u;
-    }
-    /* UXN/PXN, nG, AF, inner shareable, MAIR index1 (normal WBWA), AP=00 RW. */
-    constexpr uint64_t kLeaf = UINT64_C(0x60000000000f07);
-    for (unsigned j = 0; j < kMapPages; ++j) {
-        uint64_t *l3 = t + 1024u + static_cast<uint64_t>(j) * 512u;
-        for (unsigned k = 0; k < 512u; ++k) {
-            l3[k] = gWifiDma.arenaPa + static_cast<uint64_t>(j) * 0x200000u +
-                    static_cast<uint64_t>(k) * 0x1000u + kLeaf;
-        }
-    }
-    cleanInv(tableVa, 0x20000u);
-
-    gState.wifiSmmuStep = 7u;
-    smmuIoWrite(nullptr, cb, 0u); /* context must be off while registers change */
-    smmuIoWrite(nullptr, 0x1800u + 4u * bank, 1u);        /* CBA2R VA64 */
-    smmuIoWrite(nullptr, 0x1000u + 4u * bank, 0x1f300u); /* CBAR S1_TRANS/S2_BYPASS */
-    smmuIoWrite(nullptr, cb + 0x38u, 0xff44u);            /* MAIR0 */
-    smmuIoWrite(nullptr, cb + 0x3Cu, 0u);                 /* MAIR1 */
-    const uint32_t tcr2 = smmuIoRead(nullptr, cb + 0x10u);
-    smmuIoWrite(nullptr, cb + 0x10u, (tcr2 & ~0x3801Fu) | 0x38010u | (id2 & 15u));
-    /* Verified ArmSmmu4KEncodeContext value for a 32-bit input range, coherent
-     * walk and no upper region: 2<<30 (TG1/TG0 4K) | 0x3500 (walk attrs) |
-     * 1<<23 (EPD1) | (64-32)=0x20 (T0SZ) = 0x80803520.  The old 0x803520
-     * omitted bit31, so the granule was mis-encoded: the S1 context looked
-     * programmed on readback (self-consistent) but QCA6390's BHI DMA caused
-     * a translation fault and SBL never completed (run208 stg=7, BHI=0xffffffff). */
-    constexpr uint32_t kTcr = 0x80803520u;
-    smmuIoWrite(nullptr, cb + 0x30u, kTcr);
-    smmuIoWrite(nullptr, cb + 0x20u, static_cast<uint32_t>(tablePa));
-    smmuIoWrite(nullptr, cb + 0x24u,
-                static_cast<uint32_t>(tablePa >> 32) | (kWifiIovaAsid << 16));
-    smmuIoWrite(nullptr, cb + 0x28u, 0u);
-    smmuIoWrite(nullptr, cb + 0x2Cu, kWifiIovaAsid << 16);
-    smmuIoWrite(nullptr, cb + 0x58u, 0xFFFFFFFFu); /* W1C stale faults */
-    if (smmuIoRead(nullptr, cb + 0x20u) != static_cast<uint32_t>(tablePa) ||
-        smmuIoRead(nullptr, cb + 0x30u) != kTcr ||
-        smmuIoRead(nullptr, 0x1000u + 4u * bank) != 0x1f300u ||
-        smmuIoRead(nullptr, 0x1800u + 4u * bank) != 1u) {
-        restoreBypass();
-        gState.wifiSmmuStep = 7u;
-        return -5;
-    }
-
-    gState.wifiSmmuStep = 8u;
-    smmuIoWrite(nullptr, 0xc00u + 4u * slot, bank);
-    smmuIoWrite(nullptr, 0x800u + 4u * slot, 0x80000000u | kPcie0EpSid);
-    if (smmuIoRead(nullptr, 0xc00u + 4u * slot) != bank ||
-        smmuIoRead(nullptr, 0x800u + 4u * slot) != (0x80000000u | kPcie0EpSid)) {
-        restoreBypass();
-        gState.wifiSmmuStep = 8u;
-        return -6;
-    }
-
-    gState.wifiSmmuStep = 9u;
-    smmuIoWrite(nullptr, cb + 0x610u, kWifiIovaAsid); /* TLBIASID */
-    smmuIoWrite(nullptr, cb + 0x7f0u, 0xFFFFFFFFu);   /* TLBSYNC */
-    bool synced = false;
-    for (unsigned i = 0; i < 1000u; ++i) {
-        if (!(smmuIoRead(nullptr, cb + 0x7f4u) & 1u)) { synced = true; break; }
-        IOSleep(1);
-    }
-    if (!synced) {
-        restoreBypass();
-        gState.wifiSmmuStep = 9u;
-        return -7;
-    }
-
-    gState.wifiSmmuStep = 10u;
-    smmuIoWrite(nullptr, cb, 0x1067u); /* SCTLR: enable S1 */
-    const uint32_t sctlr = smmuIoRead(nullptr, cb);
-    /* int-009: ASIDPNE bit12 may read back clear on this SMMU. */
-    if (!(sctlr & 1u) || (sctlr != 0x1067u && sctlr != 0x67u)) {
-        restoreBypass();
-        gState.wifiSmmuStep = 10u;
-        return -8;
-    }
-    const uint32_t fsr = smmuIoRead(nullptr, cb + 0x58u);
-    if (fsr & 0xC00001FEu) {
-        restoreBypass();
-        gState.wifiSmmuStep = 11u;
-        return -9;
-    }
-
-    gWifiDma.arenaIova = kWifiIovaBase;
-    gWifiDma.iovaTableOff = tableOff;
-    gState.wifiSmmuSlot = static_cast<int>(slot);
-    gState.wifiSmmuBank = static_cast<int>(bank);
+/* Under SMMU bypass the device sees the arena's physical address directly, so
+ * there is no page table to build: arenaIova == arenaPa and the device-visible
+ * buffers are identity-mapped. This replaces the failed S1-IOVA translation
+ * (run208/209 BHI_STATUS=0xffffffff: QCA6390 never fetched the SBL). */
+static int setupWifiDmaIdentity(void) {
+    gWifiDma.arenaIova = gWifiDma.arenaPa;
+    gWifiDma.iovaTableOff = 0u;
     gState.wifiSmmuStep = 100u;
     gState.wifiDmaDiag = 0u;
-    IOLog("[J716F wcn] wifi S1 translation IOVA 0x%llx -> PA 0x%llx bank=%u slot=%u id=%08x/%08x/%08x\n",
-          kWifiIovaBase, gWifiDma.arenaPa, bank, slot, id0, id1, id2);
+    IOLog("[J716F wcn] NIO wifi DMA identity (SMMU bypass): PA=IOVA=0x%llx\n",
+          gWifiDma.arenaPa);
     return 0;
 }
 
@@ -2034,7 +1839,7 @@ void programQca6390MhiContexts(const Region &bar, WifiDmaBuf &c, uint32_t mapped
     constexpr uint32_t kCtx = 44u, kChannels = 128u, kEvents = 2u, kCmdEl = 8u, kEl = 16u;
     const uint32_t evLen[kEvents] = {32u * kEl, 256u * kEl};
     uint8_t *va = c.va;
-    const uint64_t pa = c.iova; /* SMMU-translated device-visible base */
+    const uint64_t pa = c.iova; /* device-visible base (identity under SMMU bypass) */
     memset(va, 0, c.len);
     const uint32_t chOff = 0u;
     const uint32_t evOff = kChannels * kCtx;
@@ -2167,20 +1972,17 @@ extern "C" int j716f_wcn_wifi_smmu_now(void) {
 
 extern "C" int j716f_wcn_wifi_fw_now(void) {
     ensureMapped();
-    /* wcn.wifi.smmu may already have installed the stage-1 IOVA domain.
-     * Keep it: re-running the bypass planner would see stream 0x1C01 on
-     * bank 72 and call it a conflict (run207 rc=-5 at stage 3). */
-    const bool smmuS1Ready = gWifiDma.allocated && gWifiDma.arenaIova != 0ULL;
+    /* J716F verified path: SMMU bypass for SID 0x1C01. The bypass planner is
+     * idempotent (it detects an existing stream mapping as reuse), so running
+     * it here even when wcn.wifi.smmu already prepared it is safe. */
     gState.wifiFwAttempted = true;
     gState.wifiFwStage = 1;
     gState.wifiFwErr = 0;
-    if (!smmuS1Ready) {
-        gState.wifiSmmuSlot = -1;
-        gState.wifiSmmuBank = -1;
-        gState.wifiSmmuGfsr = 0u;
-        gState.wifiSmmuStep = 0u;
-        gState.wifiSmmuIdr[0] = gState.wifiSmmuIdr[1] = gState.wifiSmmuIdr[2] = 0u;
-    }
+    gState.wifiSmmuSlot = -1;
+    gState.wifiSmmuBank = -1;
+    gState.wifiSmmuGfsr = 0u;
+    gState.wifiSmmuStep = 0u;
+    gState.wifiSmmuIdr[0] = gState.wifiSmmuIdr[1] = gState.wifiSmmuIdr[2] = 0u;
     gState.wifiSeg0Pa = 0ULL;
     gState.wifiNumSegs = 0u;
     gState.wifiDmaDiag = sWcnDmaDiag;
@@ -2219,10 +2021,7 @@ extern "C" int j716f_wcn_wifi_fw_now(void) {
         gState.wifiFwErr = -12;
         return -12;
     }
-    if (smmuS1Ready) {
-        IOLog("[J716F wcn] wifi S1 translation already active bank=%d slot=%d; keep it\n",
-              gState.wifiSmmuBank, gState.wifiSmmuSlot);
-    } else {
+    {
         const struct smmu_io sio = {nullptr, smmuIoRead, smmuIoWrite};
         const struct smmu_plan plan = smmu_plan_bypass(&sio, kPcie0EpSid, 0x80000000ULL, 0x7FFFFFFFULL);
         gState.wifiSmmuSlot = static_cast<int>(plan.slot);
@@ -2951,7 +2750,7 @@ void mhiInitRingsFromCtx(const Region &bar, WifiQmiRings &r) {
     r.ulBufBaseVa = gWifiDma.arenaVa + ipcrOff + 0x50000u;
 
     r.q6HeapCursor = gWifiDma.arenaIova + 0x800000ULL;
-    r.q6HeapEnd = gWifiDma.arenaIova + gWifiDma.iovaTableOff;
+    r.q6HeapEnd = gWifiDma.arenaIova + gWifiDma.arenaBytes; /* identity: whole arena usable (no S1 page table) */
 
     /* Program Channel 20 (IPCR UL) and Channel 21 (IPCR DL) contexts in CCABAP. */
     auto setupChan = [&](uint32_t ch, uint32_t chtype, uint64_t rbase) {
