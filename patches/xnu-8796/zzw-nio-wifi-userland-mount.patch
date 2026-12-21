@@ -2,15 +2,14 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index a176084..d64ac48 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -7655,6 +7655,35 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
+@@ -7655,6 +7655,68 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
  	native_cryptex_os_view(p, scratch);
  	native_gestalt_cache_drop(p, scratch);
  	native_ls_store_drop(p, scratch);
 +	/* NIO QCA6390 Wi-Fi userland. J716F hardware-verified path: launchd reads the
 +	 * cached job list from /System/Library/xpc/launchd.plist, wifid matches
 +	 * /arm-io/wlan, and WPA2 association is performed by org.unixnu.wifi.supplicant.
-+	 * iOS16.5's stripped Data seed has no NetworkInterfaces.plist either, so mount
-+	 * the owner SystemConfiguration overlay before launchd/configd start. */
++	 * iOS16.5's stripped Data seed has no NetworkInterfaces.plist either. */
 +	uint32_t wifiUserland = 0;
 +	(void)PE_parse_boot_argn("jw", &wifiUserland, sizeof(wifiUserland));
 +	if (wifiUserland >= 1u) {
@@ -28,12 +27,46 @@ index a176084..d64ac48 100644
 +		    "/usr/libexec/unixnu-wpa_supplicant", &wifi_bin_stage, &wifi_bin_status);
 +		printf("[NIO wifi] supplicant mount stage=%d status=%d\n", wifi_bin_stage, wifi_bin_status);
 +
-+		static const char wifi_sc_source[] = "/private/var/ngpu/sc", wifi_sc_point[] = "/private/var/preferences/SystemConfiguration";
-+		static volatile int wifi_sc_stage, wifi_sc_status;
-+		native_gpu_addon_mount(p, scratch, 0x600, wifi_sc_source, sizeof(wifi_sc_source),
-+		    wifi_sc_point, sizeof(wifi_sc_point), "/private/var/preferences/SystemConfiguration/preferences.plist",
-+		    "/private/var/preferences/SystemConfiguration/NetworkInterfaces.plist", &wifi_sc_stage, &wifi_sc_status);
-+		printf("[NIO wifi] SystemConfiguration mount stage=%d status=%d\n", wifi_sc_stage, wifi_sc_status);
++		/* SystemConfiguration lives on the writable Data volume where bindfs
++		 * MNT_UNION does not reliably show an owner plist over an existing file
++		 * (verified bss scan works but configd still reads the 200B stock pref).
++		 * Copy the addon-installed plists directly onto the real paths before
++		 * configd (forked by launchd after this prepare) reads them. */
++		static const char *wifi_sc_names[] = {
++		    "preferences.plist", "NetworkInterfaces.plist"
++		};
++		vfs_context_t wifi_sc_ctx = vfs_context_current();
++		for (unsigned wifi_sc_i = 0; wifi_sc_i < 2; ++wifi_sc_i) {
++			char wifi_sc_src[256], wifi_sc_dst[256];
++			snprintf(wifi_sc_src, sizeof(wifi_sc_src), "/private/var/ngpu/sc/%s", wifi_sc_names[wifi_sc_i]);
++			snprintf(wifi_sc_dst, sizeof(wifi_sc_dst),
++			    "/private/var/preferences/SystemConfiguration/%s", wifi_sc_names[wifi_sc_i]);
++			vnode_t wifi_sc_vp = NULLVP;
++			if (vnode_open(wifi_sc_src, FREAD | O_NOFOLLOW, 0, 0, &wifi_sc_vp, wifi_sc_ctx)) {
++				continue;
++			}
++			struct vnode_attr wifi_sc_va;
++			VATTR_INIT(&wifi_sc_va);
++			VATTR_WANTED(&wifi_sc_va, va_data_size);
++			int wifi_sc_err = vnode_getattr(wifi_sc_vp, &wifi_sc_va, wifi_sc_ctx);
++			size_t wifi_sc_sz = (!wifi_sc_err && wifi_sc_va.va_data_size > 0 &&
++			    wifi_sc_va.va_data_size <= (1 << 20)) ? (size_t)wifi_sc_va.va_data_size : 0;
++			uint8_t *wifi_sc_buf = wifi_sc_sz ? kalloc_data(wifi_sc_sz, Z_WAITOK) : NULL;
++			if (wifi_sc_buf) {
++				int wifi_sc_resid = 0;
++				wifi_sc_err = vn_rdwr(UIO_READ, wifi_sc_vp, (caddr_t)wifi_sc_buf, (int)wifi_sc_sz, 0,
++				    UIO_SYSSPACE, IO_NOAUTH, vfs_context_ucred(wifi_sc_ctx),
++				    &wifi_sc_resid, vfs_context_proc(wifi_sc_ctx));
++				if (!wifi_sc_err && !wifi_sc_resid) {
++					int wifi_sc_werr = native_gpu_addon_write(wifi_sc_dst, wifi_sc_buf,
++					    wifi_sc_sz, 0644, wifi_sc_ctx);
++					printf("[NIO wifi] SC write %s size=%u err=%d\n",
++					    wifi_sc_dst, (unsigned)wifi_sc_sz, wifi_sc_werr);
++				}
++				kfree_data(wifi_sc_buf, wifi_sc_sz);
++			}
++			vnode_close(wifi_sc_vp, FREAD, wifi_sc_ctx);
++		}
 +	}
  }
  
