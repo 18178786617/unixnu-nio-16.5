@@ -126,6 +126,7 @@ extern int nio_touch_gesture_start(unsigned, unsigned, unsigned, unsigned, unsig
 extern void nio_touch_gesture_report(char *, size_t) __attribute__((weak_import));
 extern void sheng_cpufreq_probe(void) __attribute__((weak_import));
 extern volatile int32_t native_buttons_stats[10] __attribute__((weak_import));
+extern volatile int32_t native_buttons_raw[4] __attribute__((weak_import));
 extern volatile int native_staged_apps_stage __attribute__((weak_import));
 extern volatile int native_staged_apps_dirs __attribute__((weak_import));
 extern volatile int native_staged_apps_files __attribute__((weak_import));
@@ -1354,6 +1355,12 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                 native_buttons_stats[4],native_buttons_stats[5],native_buttons_stats[9],native_buttons_stats[8],
                 native_buttons_stats[7],native_buttons_stats[6]);
             s.reply.writeStr(buf);
+            if(&native_buttons_raw){
+                snprintf(buf,sizeof(buf),"[usb] BUTTONS_RAW: pon_rc=%d pon=0x%x gpio_rc=%d gpio=0x%x\r\n",
+                    native_buttons_raw[0],(unsigned)native_buttons_raw[1],
+                    native_buttons_raw[2],(unsigned)native_buttons_raw[3]);
+                s.reply.writeStr(buf);
+            }
         } else s.reply.writeStr("[usb] BUTTONS: unavailable\r\n");
     } else if (strEq(raw, "keyevents.state")) {
         snprintf(buf,sizeof(buf),"[usb] KEYEVENTS: provider=official42ff83e-notify-volatile-state stage=%u status=%d subscriptions=%u general=%u last_interest_status=%d refused_opens=%u keys=unavailable state_queries=blank-volatile-only SEP=unavailable\r\n",

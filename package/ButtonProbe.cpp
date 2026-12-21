@@ -64,7 +64,7 @@ extern "C" int armcpu_spi_attach(uint32_t, bool, void (*)(void *), void *, uint3
 //   [8] last error                    [9] spurious interrupts
 // Report 2 bits, matching NativeHidInput's buttonsAction (mask & 0xe): 1 power, 2 volume up,
 // 3 volume down.
-extern "C" {volatile int32_t native_buttons_stats[10];}
+extern "C" {volatile int32_t native_buttons_stats[10]; volatile int32_t native_buttons_raw[4];}
 
 namespace {
 // The window bases, the PPIDs, the report bits and the channel arithmetic live in ButtonsCore.h,
@@ -131,6 +131,28 @@ int transfer(int apid, uint8_t addr, uint8_t *value, bool write) {
 }
 int read8(int apid, uint8_t addr, uint8_t *value) {return transfer(apid, addr, value, false);}
 int write8(int apid, uint8_t addr, uint8_t value) {return transfer(apid, addr, &value, true);}
+
+/* j716f's proven polling path: the observer window per APID, not the arbiter
+ * channel. The channel works for one-shot arm writes, but this board's live
+ * level reads kept returning 0 through it; the observer is what the reference
+ * driver uses for the same RT_STS bytes. */
+volatile uint32_t *observerRegs(int apid) {
+    if (!gObs.va || apid < 0) return nullptr;
+    return gObs.va + (gObsStride * (uint32_t)apid) / 4u;
+}
+int read8Observer(int apid, uint8_t addr, uint8_t *value) {
+    volatile uint32_t *o = observerRegs(apid);
+    if (!o || !value) return -1;
+    o[0] = (1u << 27) | ((uint32_t)addr << 4);
+    for (uint32_t n = 0; n < 100000u; ++n) {
+        const uint32_t s = o[0x08u / 4u];
+        if (!(s & 1u)) continue;
+        if (s & 0xEu) return 2;
+        *value = (uint8_t)o[0x18u / 4u];
+        return 0;
+    }
+    return 1;
+}
 
 // The APID that serves ppid with its interrupts owned by this EE; -1 when there is none.
 //
@@ -230,12 +252,16 @@ void buttonsIrq(void *) {
 // The pressed set, read from the three levels. All three are active low.
 uint32_t pressed() {
     uint8_t pon = 0, gpio = 0;
-    const int ponRead = read8(gPon, kRtSts, &pon);
-    const int gpioRead = gGpio >= 0 ? read8(gGpio, kRtSts, &gpio) : -1;
+    const int ponRead = read8Observer(gPon, kRtSts, &pon);
+    const int gpioRead = gGpio >= 0 ? read8Observer(gGpio, kRtSts, &gpio) : -1;
     // A failed read must not read as "released" for the PON (which would drop a held key), and
     // must not read as "pressed" for the GPIO (which is active low). bt_pressed_mask takes the
     // GPIO only when it was read, so pass the read result as have_gpio.
     if (ponRead) pon = 0;
+    native_buttons_raw[0] = ponRead;
+    native_buttons_raw[1] = pon;
+    native_buttons_raw[2] = gpioRead;
+    native_buttons_raw[3] = gpio;
     return bt_pressed_mask(pon, gpio, gpioRead == 0);
 }
 

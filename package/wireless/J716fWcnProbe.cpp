@@ -2160,14 +2160,20 @@ extern "C" int j716f_wcn_wifi_smmu_now(void) {
 
 extern "C" int j716f_wcn_wifi_fw_now(void) {
     ensureMapped();
+    /* wcn.wifi.smmu may already have installed the stage-1 IOVA domain.
+     * Keep it: re-running the bypass planner would see stream 0x1C01 on
+     * bank 72 and call it a conflict (run207 rc=-5 at stage 3). */
+    const bool smmuS1Ready = gWifiDma.allocated && gWifiDma.arenaIova != 0ULL;
     gState.wifiFwAttempted = true;
     gState.wifiFwStage = 1;
     gState.wifiFwErr = 0;
-    gState.wifiSmmuSlot = -1;
-    gState.wifiSmmuBank = -1;
-    gState.wifiSmmuGfsr = 0u;
-    gState.wifiSmmuStep = 0u;
-    gState.wifiSmmuIdr[0] = gState.wifiSmmuIdr[1] = gState.wifiSmmuIdr[2] = 0u;
+    if (!smmuS1Ready) {
+        gState.wifiSmmuSlot = -1;
+        gState.wifiSmmuBank = -1;
+        gState.wifiSmmuGfsr = 0u;
+        gState.wifiSmmuStep = 0u;
+        gState.wifiSmmuIdr[0] = gState.wifiSmmuIdr[1] = gState.wifiSmmuIdr[2] = 0u;
+    }
     gState.wifiSeg0Pa = 0ULL;
     gState.wifiNumSegs = 0u;
     gState.wifiDmaDiag = sWcnDmaDiag;
@@ -2200,20 +2206,25 @@ extern "C" int j716f_wcn_wifi_fw_now(void) {
         }
     }
 
-    /* Stage 3: Configure APPS SMMU bypass for PCIe0 endpoint SID 0x1C01. */
+    /* Stage 3: Configure APPS SMMU for PCIe0 endpoint SID 0x1C01. */
     gState.wifiFwStage = 3;
     if (!gSmmu.va) {
         gState.wifiFwErr = -12;
         return -12;
     }
-    const struct smmu_io sio = {nullptr, smmuIoRead, smmuIoWrite};
-    const struct smmu_plan plan = smmu_plan_bypass(&sio, kPcie0EpSid, 0x80000000ULL, 0x7FFFFFFFULL);
-    gState.wifiSmmuSlot = static_cast<int>(plan.slot);
-    gState.wifiSmmuBank = static_cast<int>(plan.bank);
-    if (const char *serr = smmu_configure_bypass(&sio, &plan, kPcie0EpSid)) {
-        IOLog("[J716F wcn] wifi SMMU SID 0x%x failed: %s\n", kPcie0EpSid, serr);
-        gState.wifiFwErr = -5;
-        return -5;
+    if (smmuS1Ready) {
+        IOLog("[J716F wcn] wifi S1 translation already active bank=%d slot=%d; keep it\n",
+              gState.wifiSmmuBank, gState.wifiSmmuSlot);
+    } else {
+        const struct smmu_io sio = {nullptr, smmuIoRead, smmuIoWrite};
+        const struct smmu_plan plan = smmu_plan_bypass(&sio, kPcie0EpSid, 0x80000000ULL, 0x7FFFFFFFULL);
+        gState.wifiSmmuSlot = static_cast<int>(plan.slot);
+        gState.wifiSmmuBank = static_cast<int>(plan.bank);
+        if (const char *serr = smmu_configure_bypass(&sio, &plan, kPcie0EpSid)) {
+            IOLog("[J716F wcn] wifi SMMU SID 0x%x failed: %s\n", kPcie0EpSid, serr);
+            gState.wifiFwErr = -5;
+            return -5;
+        }
     }
 
     /* Stage 4: Allocate 32-bit power-of-two aligned DMA buffers for BHI/BHIe + MHI contexts. */
