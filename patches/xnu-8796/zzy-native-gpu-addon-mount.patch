@@ -298,9 +298,9 @@ index a5df793..6ebd973 100644
 +static void
 +native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
 +{
-+	uint32_t enabled = 0; native_gpu_addon_probe_status = -10; /* entry marker */
++	uint32_t enabled = 0; native_gpu_addon_files = -42; native_gpu_addon_probe_status = -10; /* entry marker */
 +	if (!PE_parse_boot_argn("sheng-gpu-addon", &enabled, sizeof(enabled)) || enabled != 1) {
-+		native_gpu_addon_probe_status = -11; return; /* bootarg refused */
++		native_gpu_addon_error = -43; native_gpu_addon_probe_status = -11; return; /* bootarg refused */
 +	}
 +	native_gpu_addon_install(p, scratch);
 +	static const char extensions_source[] = "/private/var/ngpu/addons", extensions_point[] = "/System/Library/Extensions";
