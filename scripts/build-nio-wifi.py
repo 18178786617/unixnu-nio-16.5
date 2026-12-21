@@ -1,16 +1,11 @@
 #!/usr/bin/env python3
-"""Build the QCA6390 wireless *hardware probe* for TB-J716F on iOS 16.5.
+"""Build the QCA6390 wireless probe + ath11k network stack for NIO on iOS 16.5.
 
-Diagnostic note: on-device wcn.wifi.fw reaches Stage 4; the in-kernel DMA
-arena fallback (32/16/8 MiB) is required because NIO cannot source an external
-outside-memory carveout like upstream J716F.
-
-Phase 1 (this script): compile the official J716F wireless probe subset
-(J716fWcnProbe.cpp + MHI/QRTR + firmware stubs) into a standalone archive.
-Real QCA6390 firmware (amss20/m3/bdwlan) is embedded via .incbin from
-vendored NIO modem firmware; the probe runs PCIe0 link training, endpoint
-discovery (17cb:1101) and firmware/MHI download via CDC `wcn.wifi`.
-The ath11k network stack (en0) is still stubbed in this phase.
+The QCA6390 firmware/MHI probe (J716fWcnProbe.cpp + MHI/QRTR) is compiled with
+the real vendored firmware, and the vendored ath11k/mac80211/cfg80211 archive
+is merged in so the network stack (en0 + IO80211Interface) actually publishes.
+The ath11k objects are built freestanding and retargeted to the iOS Mach-O
+platform (LC_BUILD_VERSION platform=2, minos/sdk iOS 16.5) before vendoring.
 """
 from __future__ import annotations
 
@@ -258,7 +253,7 @@ def main():
     # 110 Mach-O objects with internal symbols namespaced with _nwk.
     ath11k = WIFIFW / 'libJ716fAth11kWifi.a'
     need(ath11k.is_file(), f'ath11k stack archive missing: {ath11k} (CI must materialize vendored .b64)')
-    ATH_SHA = '619acc2d9cebffebe644f39dfd9f6da713b4b666046f655a08feb49794e58ab4'
+    ATH_SHA = 'b0a11cef43d3cfc1fadbc1d5db18e6bf74d4e9d5d9867053a2e405d7b8597038'
     need(hashlib.sha256(ath11k.read_bytes()).hexdigest() == ATH_SHA,
          'ath11k stack archive identity mismatch')
     wifi_cxx_inc = [WIRELESS, DEVICE / 'package']

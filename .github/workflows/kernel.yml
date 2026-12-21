@@ -146,7 +146,7 @@ jobs:
           }
           # ath11k network stack archive (110 Mach-O objects, _nwk symbol isolation).
           prebuilt = {
-              'libJ716fAth11kWifi.a': (2357304, '619acc2d9cebffebe644f39dfd9f6da713b4b666046f655a08feb49794e58ab4'),
+              'libJ716fAth11kWifi.a': (2357304, 'b0a11cef43d3cfc1fadbc1d5db18e6bf74d4e9d5d9867053a2e405d7b8597038'),
           }
           for name, (size, sha) in expect.items():
               parts = sorted(root.glob(name + '.b64.*'))
