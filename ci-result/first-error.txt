@@ -1,0 +1,2 @@
+--- ci/ufs-preflight.log ---
+1: UFS BRING-UP REFUSED: unexpected patch series count
