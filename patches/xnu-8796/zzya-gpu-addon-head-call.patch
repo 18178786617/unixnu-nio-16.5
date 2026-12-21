@@ -15,17 +15,6 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 +	native_gpu_addon_same = -45; native_gpu_addon_prepare(p, (user_addr_t)scratch_addr); /* true head: before owner cache/Data mount */
  #if defined(XNU_OWNER_CACHE_MOUNT) && XNU_OWNER_CACHE_MOUNT
  	int cache_error = native_owner_cache_prepare(p, (user_addr_t)scratch_addr, &init_envp);
-diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
---- a/bsd/kern/bsd_init.c
-+++ b/bsd/kern/bsd_init.c
-@@ -1276,6 +1276,7 @@ bsdinit_task(void)
- void
- bsdinit_task(void)
- {
- 	proc_t p = current_proc();
-+	extern volatile int native_gpu_addon_written; native_gpu_addon_written = -46;
- 
- 	process_name("init", p);
 @@ -7338,7 +7338,17 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
  	native_gpu_addon_mount(p, scratch, 0x800, wallpaper_source, sizeof(wallpaper_source), wallpaper_point, sizeof(wallpaper_point),
  	    "/Library/Wallpaper/Collections/iOS_16~iphone.wallpaperCollection/Wallpapers/7400.WWDC_2022-375w-812h@3x~iphone.wallpaper/7400.WWDC_2022_Background-375w-812h@3x~iphone.ca/assets/Head.png",
@@ -44,3 +33,15 @@ diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
  
  static int
  native_owner_data_prepare(proc_t p, user_addr_t scratch)
+
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1276,6 +1276,7 @@ bsdinit_task(void)
+ void
+ bsdinit_task(void)
+ {
+ 	proc_t p = current_proc();
++	extern volatile int native_gpu_addon_written; native_gpu_addon_written = -46;
+ 
+ 	process_name("init", p);
