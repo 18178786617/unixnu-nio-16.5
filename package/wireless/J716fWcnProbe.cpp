@@ -3218,7 +3218,7 @@ extern "C" void j716f_wcn_probe(void) {
     unsigned btSvc = 0u;
     PE_parse_boot_argn("j716f-bt", &btSvc, sizeof(btSvc));
     unsigned wifiStack = 0u;
-    PE_parse_boot_argn("j716f-wifi", &wifiStack, sizeof(wifiStack));
+    PE_parse_boot_argn("jw", &wifiStack, sizeof(wifiStack));
     if (btSvc >= 1u || wifiStack >= 1u) {
         (void)powerOnWcnRails(wifiStack >= 1u);
     }
