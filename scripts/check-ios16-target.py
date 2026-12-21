@@ -123,8 +123,8 @@ def inspect_config(config, switches):
             'UFS stage must not overclaim a runtime ABI verdict')
     # A declared archive plan is not an enabled one: the scripts must exist
     # and the defconfig must actually force-load the board-data archives into
-    # the link. The WiFi probe archive adds no storage/display/HID ABI: it is a
-    # CDC-triggered QCA6390 hardware probe (no bootarg, no network stack).
+    # the link. The WiFi archive adds no storage/display/HID ABI: it is a
+    # QCA6390 probe + ath11k network stack (en0), gated by j716f-wifi=1.
     for script in ('build-nio-ufs.py', 'build-link-stubs.py', 'build-usb-debug.py', 'build-nio-wifi.py'):
         require((DEVICE / 'scripts' / script).is_file(), 'Bring-up archive script missing: ' + script)
     provenance = DEVICE / 'drivers/NioUfs/abi/PROVENANCE.json'
