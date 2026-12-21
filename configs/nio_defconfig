@@ -68,3 +68,4 @@ CONFIG_XNU_ADRENO_FIRMWARE_PROBE=n
 CONFIG_XNU_ADRENO_PM4_PROBE=n
 CONFIG_XNU_SMMU4K_PROBE=n
 CONFIG_XNU_CONSTANT_UPLOADS_PROBE=n
+# CI re-trigger 2026-12-21 23:09: rebuild exact kernel source 000236d (run233 baseline); empty commit skipped by paths filter. No code change.
