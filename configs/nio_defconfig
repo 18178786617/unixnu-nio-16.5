@@ -1,3 +1,4 @@
+# CI re-trigger: run227 cancelled with no runner assigned; kernel source unchanged.
 # NIO / SM8250: phone iOS16.5 / XNU8796.101.5 / arm64.
 # UFS bring-up stage. The board UFS transport is compiled against the exact
 # 8796 ABI and 20F66-era IOStorageFamily headers; no 21H461 fixed-address
