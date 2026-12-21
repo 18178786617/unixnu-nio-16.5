@@ -1,0 +1,4 @@
+--- ci/build-console.log ---
+64: == kernel: patch zzyb-native-cryptex-os-view.patch
+65: unixnu: XNU patch /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/patches/xnu-8796/zzyb-native-cryptex-os-view.patch: git failed (1): error: patch failed: bsd/kern/kern_exec.c:7235
+66: error: bsd/kern/kern_exec.c: patch does not apply

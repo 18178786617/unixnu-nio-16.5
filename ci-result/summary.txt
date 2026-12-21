@@ -1,0 +1,14 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: b6b1970ee3998366ea2b57bc770e0c76739982f2
+Run: 50904043065 / 252
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- ci/build-console.log ---
+64: == kernel: patch zzyb-native-cryptex-os-view.patch
+65: unixnu: XNU patch /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/patches/xnu-8796/zzyb-native-cryptex-os-view.patch: git failed (1): error: patch failed: bsd/kern/kern_exec.c:7235
+66: error: bsd/kern/kern_exec.c: patch does not apply
+```
