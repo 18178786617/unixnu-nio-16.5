@@ -1,10 +1,11 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index a176084..d64ac48 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -7482,7 +7482,36 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
- 	    "/Library/Wallpaper/Collections/iOS_16~iphone.wallpaperCollection/Wallpapers/7400.WWDC_2022-375w-812h@3x~iphone.wallpaper/"
- 	    "7400.WWDC_2022_Background-375w-812h@3x~iphone.ca/assets/Head.HEIC",
- 	    "/Library/Wallpaper/Collections/iOS_16~iphone.wallpaperCollection/Wallpapers/7400.WWDC_2022-375w-812h@3x~iphone.wallpaper/"
- 	    "7400.WWDC_2022_Background-375w-812h@3x~iphone.ca/Head.png", &native_gpu_addon3_stage, &native_gpu_addon3_status);
+@@ -7655,6 +7655,35 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
+ 	native_cryptex_os_view(p, scratch);
+ 	native_gestalt_cache_drop(p, scratch);
+ 	native_ls_store_drop(p, scratch);
 +	/* NIO QCA6390 Wi-Fi userland. J716F hardware-verified path: launchd reads the
 +	 * cached job list from /System/Library/xpc/launchd.plist, wifid matches
 +	 * /arm-io/wlan, and WPA2 association is performed by org.unixnu.wifi.supplicant.
@@ -34,6 +35,6 @@
 +		    "/private/var/preferences/SystemConfiguration/NetworkInterfaces.plist", &wifi_sc_stage, &wifi_sc_status);
 +		printf("[NIO wifi] SystemConfiguration mount stage=%d status=%d\n", wifi_sc_stage, wifi_sc_status);
 +	}
- 	native_cryptex_os_view(p, scratch);
- 	native_gestalt_cache_drop(p, scratch);
- 	native_ls_store_drop(p, scratch);
+ }
+ 
+ /* The deletable system apps (Weather, Notes, Calendar, ...) ship in the OS volume's /private/var/staged_system_apps. A restore copies
