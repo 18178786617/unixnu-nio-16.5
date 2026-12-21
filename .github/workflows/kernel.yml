@@ -144,9 +144,9 @@ jobs:
               'm3.bin': (266684, '5b1ca8e48a5f3fbba0adf7455d813316f3f3943dc6049ff61b5a088a0e923fd2'),
               'bdwlan.elf.nio.epa': (57908, '15ed6e1ef8341b7a0c74722f0736069b59790561d33da1122708c93088255c9c'),
           }
-          # ath11k network stack archive (110 Mach-O objects, _nwk symbol isolation).
+          # ath11k network stack archive (113 Mach-O objects, _nwk symbol isolation).
           prebuilt = {
-              'libJ716fAth11kWifi.a': (2357304, 'b0a11cef43d3cfc1fadbc1d5db18e6bf74d4e9d5d9867053a2e405d7b8597038'),
+              'libJ716fAth11kWifi.a': (2516528, 'cb0da58f2314e99e8e8089c52532b95b39c18aeb858362244d2188dd4a7c570b'),
           }
           for name, (size, sha) in expect.items():
               parts = sorted(root.glob(name + '.b64.*'))

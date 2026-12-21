@@ -253,7 +253,7 @@ def main():
     # 110 Mach-O objects with internal symbols namespaced with _nwk.
     ath11k = WIFIFW / 'libJ716fAth11kWifi.a'
     need(ath11k.is_file(), f'ath11k stack archive missing: {ath11k} (CI must materialize vendored .b64)')
-    ATH_SHA = 'b0a11cef43d3cfc1fadbc1d5db18e6bf74d4e9d5d9867053a2e405d7b8597038'
+    ATH_SHA = 'cb0da58f2314e99e8e8089c52532b95b39c18aeb858362244d2188dd4a7c570b'
     need(hashlib.sha256(ath11k.read_bytes()).hexdigest() == ATH_SHA,
          'ath11k stack archive identity mismatch')
     wifi_cxx_inc = [WIRELESS, DEVICE / 'package']
