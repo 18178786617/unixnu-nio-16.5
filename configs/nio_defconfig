@@ -88,3 +88,4 @@ CONFIG_XNU_CONSTANT_UPLOADS_PROBE=n
 # CI re-trigger 2026-12-22 05:35: expose addon prepare globally and call from USB addon.start, run252.
 # CI re-trigger 2026-12-22 05:45: sync zzyb/zzyc context for global addon prepare, run253.
 # CI re-trigger 2026-12-22 06:05: run253 cancelled by GitHub (no runner assigned); re-dispatch exact source 685a99d, run254.
+# CI re-trigger 2026-12-22 06:45: align GPU addon prepare with upstream tail after owner Data mount; remove premature head calls and blocking USB addon.start, run255.

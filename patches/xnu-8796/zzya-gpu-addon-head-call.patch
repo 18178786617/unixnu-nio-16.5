@@ -1,28 +1,9 @@
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -6952,6 +6953,7 @@ native_owner_data_prepare(proc_t p, user_addr_t scratch)
- static int
- native_owner_data_prepare(proc_t p, user_addr_t scratch)
- {
-+	native_gpu_addon_same = -44; native_gpu_addon_prepare(p, scratch); /* head: before any owner Data early goto */
- 	uint64_t base = 0, size = 0;
- 	dev_t device = NODEV;
- 	int error = EINVAL;
 @@ -7187,4 +7187,5 @@ load_init_program(proc_t p)
  	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size, VM_FLAGS_ANYWHERE, VM_KERN_MEMORY_NONE);
  	user_addr_t init_envp = USER_ADDR_NULL;
-+	native_gpu_addon_same = -45; native_gpu_addon_prepare(p, (user_addr_t)scratch_addr); /* true head: before owner cache/Data mount */
++	/* GPU addon prepare runs at native_owner_data_prepare tail, after owner Data mount (upstream placement). */
  #if defined(XNU_OWNER_CACHE_MOUNT) && XNU_OWNER_CACHE_MOUNT
  	int cache_error = native_owner_cache_prepare(p, (user_addr_t)scratch_addr, &init_envp);
-diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
---- a/bsd/kern/bsd_init.c
-+++ b/bsd/kern/bsd_init.c
-@@ -1276,6 +1276,7 @@ bsdinit_task(void)
- void
- bsdinit_task(void)
- {
- 	proc_t p = current_proc();
-+	extern volatile int native_gpu_addon_written; native_gpu_addon_written = -46;
- 
- 	process_name("init", p);
