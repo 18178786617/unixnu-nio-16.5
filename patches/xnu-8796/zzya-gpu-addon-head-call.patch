@@ -1,0 +1,11 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -6952,6 +6953,7 @@ native_owner_data_prepare(proc_t p, user_addr_t scratch)
+ static int
+ native_owner_data_prepare(proc_t p, user_addr_t scratch)
+ {
++	native_gpu_addon_prepare(p, scratch); /* head: before any owner Data early goto */
+ 	uint64_t base = 0, size = 0;
+ 	dev_t device = NODEV;
+ 	int error = EINVAL;
