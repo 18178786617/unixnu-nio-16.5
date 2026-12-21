@@ -145,6 +145,7 @@ extern int j716f_wifi_stack_start(void) __attribute__((weak_import));
 extern int j716f_wifi_stack_scan_now(void) __attribute__((weak_import));
 extern void j716f_wifi_stack_snapshot(char *, size_t) __attribute__((weak_import));
 extern void j716f_wifi_net_diag_full(char *, size_t) __attribute__((weak_import));
+extern int j716f_wifi_net_join_kernel(const char *, size_t, const char *, size_t) __attribute__((weak_import));
 extern void nio_touch_test_report(char *, size_t, bool) __attribute__((weak_import));
 extern void nio_touch_tree_report(char *, size_t) __attribute__((weak_import));
 extern void nio_touch_edge_report(char *, size_t) __attribute__((weak_import));
@@ -1361,6 +1362,28 @@ static void handleCommand(TerminalSession &s, const char *raw) {
             j716f_wifi_stack_snapshot(wbuf, sizeof(wbuf));
             s.reply.writeStr(wbuf);
         } else s.reply.writeStr("[usb] WCN.WIFI.STACK: unavailable\r\n");
+    } else if (strStarts(raw, "wcn.wifi.join ")) {
+        const char *ssid = raw + strlen("wcn.wifi.join ");
+        while (*ssid == ' ') ++ssid;
+        const char *pass = ssid;
+        while (*pass && *pass != ' ') ++pass;
+        const size_t ssidLen = (size_t)(pass - ssid);
+        while (*pass == ' ') ++pass;
+        const char *end = pass;
+        while (*end) ++end;
+        const size_t passLen = (size_t)(end - pass);
+        int rc = -1;
+        if (&j716f_wifi_net_join_kernel && ssidLen && ssidLen <= 32 && passLen <= 63) {
+            rc = j716f_wifi_net_join_kernel(ssid, ssidLen, pass, passLen);
+        }
+        snprintf(buf, sizeof(buf), "[usb] WCN.WIFI.JOIN: rc=%d ssid_len=%u pass_len=%u\r\n",
+                 rc, (unsigned)ssidLen, (unsigned)passLen);
+        s.reply.writeStr(buf);
+        static char wbuf[12288];
+        if (&j716f_wifi_stack_snapshot) {
+            j716f_wifi_stack_snapshot(wbuf, sizeof(wbuf));
+            s.reply.writeStr(wbuf);
+        }
     } else if (strEq(raw, "wcn.wifi.diag")) {
         if (&j716f_wifi_net_diag_full) {
             static char wdbuf[16384];

@@ -1077,6 +1077,34 @@ errno_t if_ioctl(ifnet_t, unsigned long cmd, void *data) {
 
 }  // namespace
 
+/* USB-console-controlled join through the exact Apple80211 association path
+ * used by wifid. The request is copied from kernel memory (req_kernel=1), so
+ * the CDC command can join a scanned WPA2 network without a userspace supplicant. */
+extern "C" int j716f_wifi_net_join_kernel(const char *ssid, size_t ssidLen,
+                                          const char *pass, size_t passLen) {
+    if (!ssid || !ssidLen || ssidLen > 32) return EINVAL;
+    assoc_request27 request{};
+    request.version = 1;
+    request.network.ssid_length = (uint32_t)ssidLen;
+    memcpy(request.network.ssid, ssid, ssidLen);
+    if (pass && passLen) {
+        if (passLen > sizeof(request.network.key)) return EINVAL;
+        memcpy(request.network.key, pass, passLen);
+        request.network.key_length = (uint32_t)passLen;
+        request.network.key_cipher = 10;  /* WPA passphrase */
+        request.network.key_version = 1;
+    }
+    apple80211req rq{};
+    strlcpy(rq.req_if_name, "en0", sizeof(rq.req_if_name));
+    rq.req_type = kAssociate;
+    rq.req_len = sizeof(request);
+    rq.req_kernel = 1;
+    rq.req_data = (user_addr_t)(uintptr_t)&request;
+    const int error = apple80211(true, rq);
+    memset(&request, 0, sizeof(request));
+    return error;
+}
+
 class IO80211Controller : public IOService { OSDeclareDefaultStructors(IO80211Controller); };
 OSDefineMetaClassAndStructors(IO80211Controller, IOService);
 class IONetworkInterface : public IOService { OSDeclareDefaultStructors(IONetworkInterface); };
