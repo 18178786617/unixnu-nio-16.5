@@ -175,7 +175,7 @@ index 036acec..a41258f 100644
 +	printf("[NIO apps] staged_system_apps union stage=%d status=%d\n",
 +	    native_staged_union_stage, native_staged_union_status);
  }
- static void
+ void
  native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
 @@ -7775,6 +7839,8 @@ native_owner_data_prepare(proc_t p, user_addr_t scratch)
  	    (error = copyout("/private/var", request.path, 13)) ||

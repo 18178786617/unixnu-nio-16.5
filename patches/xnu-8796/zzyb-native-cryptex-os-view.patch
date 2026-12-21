@@ -161,7 +161,7 @@ index 6d5e176..fc0d333 100644
 +	(void)native_gpu_addon_write(marker, (const uint8_t *)"1\n", 2, 0644, ctx);
 +	native_ls_store_status = removed;
 +}
- static void
+ void
  native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
  {
 @@ -7262,6 +7417,9 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
