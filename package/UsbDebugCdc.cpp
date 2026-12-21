@@ -1377,7 +1377,7 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         while (*end && *end != ' ') ++end;
         const size_t bssidLen = (size_t)(end - bssid);
         int rc = -1;
-        if (&j716f_wifi_net_join_kernel && ssidLen && ssidLen <= 32 && passLen <= 63 &&
+        if (&j716f_wifi_net_join_kernel && ssidLen && ssidLen <= 32 && passLen <= 64 &&
             (!bssidLen || bssidLen == 12)) {
             rc = j716f_wifi_net_join_kernel(ssid, ssidLen, pass, passLen,
                                             bssidLen ? bssid : nullptr);

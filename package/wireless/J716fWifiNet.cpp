@@ -1099,10 +1099,25 @@ extern "C" int j716f_wifi_net_join_kernel(const char *ssid, size_t ssidLen,
         }
     }
     if (pass && passLen) {
-        if (passLen > sizeof(request.network.key)) return EINVAL;
-        memcpy(request.network.key, pass, passLen);
-        request.network.key_length = (uint32_t)passLen;
-        request.network.key_cipher = 10;  /* WPA passphrase */
+        if (passLen == 64u) {
+            /* Host-computed 32-byte PSK in hex, the Apple80211 cipher-6 path
+             * that wifid uses for WPA2-PSK associations. */
+            static const char hexdigits[] = "0123456789abcdefABCDEF";
+            for (unsigned i = 0; i < 32u; ++i) {
+                const char *hi = strchr(hexdigits, pass[2 * i]);
+                const char *lo = strchr(hexdigits, pass[2 * i + 1]);
+                if (!hi || !lo) return EINVAL;
+                request.network.key[i] = (uint8_t)(((hi - hexdigits) & 15u) << 4) |
+                                          ((lo - hexdigits) & 15u);
+            }
+            request.network.key_length = 32u;
+            request.network.key_cipher = 6u;
+        } else {
+            if (passLen > 63u) return EINVAL;
+            memcpy(request.network.key, pass, passLen);
+            request.network.key_length = (uint32_t)passLen;
+            request.network.key_cipher = 10u;  /* WPA passphrase */
+        }
         request.network.key_version = 1;
     }
     apple80211req rq{};
