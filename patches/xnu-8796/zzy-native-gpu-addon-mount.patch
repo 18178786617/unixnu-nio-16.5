@@ -295,7 +295,7 @@ index a5df793..6ebd973 100644
 +		at += (packed + 7) & ~7ULL;
 +	}
 +}
-+static void
++void
 +native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
 +{
 +	uint32_t enabled = 0; native_gpu_addon_files = -42; native_gpu_addon_probe_status = -10; /* entry marker */

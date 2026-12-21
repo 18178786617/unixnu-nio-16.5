@@ -37,7 +37,7 @@ extern void (*nio_usb_debug_startup)(void);
 extern volatile unsigned int nio_boot_stage, nio_boot_startup_phase;
 // Strong core8796 provider; no optional weak or all-zero task fallback.
 int nio_process_thread_snapshot(unsigned int, uint64_t *, unsigned int);
-extern int nio_addon_prepare_now(void) __attribute__((weak_import));
+extern void native_gpu_addon_prepare(struct proc *, uint64_t) __attribute__((weak_import));
 int nio_execution_snapshot(unsigned int, unsigned int, uint64_t *, unsigned int);
 int nio_sysctl_snapshot(uint64_t *, unsigned int);
 int nio_abort_snapshot(uint64_t *, unsigned int);
@@ -1638,8 +1638,12 @@ static void handleCommand(TerminalSession &s, const char *raw) {
                  &native_legacy_reg_path ? native_legacy_reg_path : "-");
         s.reply.writeStr(buf);
     } else if (strEq(raw, "addon.start")) {
-        int rc = &nio_addon_prepare_now ? nio_addon_prepare_now() : -1;
-        snprintf(buf, sizeof(buf), "[usb] ADDONSTART: rc=%d source=explicit-kernel-addon-prepare\r\n", rc);
+        static char addon_scratch[4096];
+        if (&native_gpu_addon_prepare) {
+            native_gpu_addon_prepare(current_proc(), (uint64_t)(uintptr_t)addon_scratch);
+        }
+        snprintf(buf, sizeof(buf), "[usb] ADDONSTART: rc=%d source=explicit-kernel-addon-prepare\r\n",
+                 &native_gpu_addon_prepare ? 0 : -1);
         s.reply.writeStr(buf);
     } else if (strEq(raw, "addon.status")) {
         snprintf(buf, sizeof(buf),
