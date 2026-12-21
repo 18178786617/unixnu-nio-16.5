@@ -161,9 +161,13 @@ def compile_late_from_record(record, source, obj, extra_inc):
     need(removed_refs >= 1 and globalized == 1,
          f'late-init staging failed for {source.name}: removed_refs={removed_refs} globalized={globalized}')
     late_s.write_text('\n'.join(out_lines) + '\n', encoding='utf-8')
-    # Reassemble with the original XNU compiler (clang -target from record).
-    asm_cmd = cxx_cmd_from_record(record, late_s, obj, extra_inc)
-    asm_cmd = ['-c' if a == '-S' else a for a in asm_cmd]
+    # Reassemble with a clean assembler command. Do NOT reuse the C++ compile
+    # record here: it carries -x c++ / -std= flags that make clang parse the
+    # .s as C++ (run211: ';DEBUG_VALUE:' -> 'unknown type name' x10000).
+    sys.path.insert(0, str(TREE / 'kits' / 'XnuPrelink'))
+    from kernel_target import TRIPLE
+    asm_cmd = ['xcrun', 'clang', '-target', TRIPLE, '-Wno-incompatible-sysroot',
+               '-c', str(late_s), '-o', str(obj)]
     result = subprocess.run(asm_cmd, cwd=record['directory'], capture_output=True, text=True)
     (OUT / (source.stem + '.late.log')).write_text(result.stdout + result.stderr)
     need(result.returncode == 0, f'late assemble failed for {source.name}:\n' + (result.stdout + result.stderr)[-8000:])
