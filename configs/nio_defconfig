@@ -113,3 +113,4 @@ CONFIG_XNU_CONSTANT_UPLOADS_PROBE=n
 # ci: re-dispatch run279 after GitHub macOS-15 runner capacity failure
 # ci: re-dispatch run280 after GitHub macOS-15 runner capacity failure
 # ci: re-dispatch run282 after GitHub macOS-15 runner capacity failure
+# ci: single serialized run for 5b3d0ee J716F stack fixes
