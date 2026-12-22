@@ -220,6 +220,10 @@ extern volatile uint32_t nio_handoff_errors __attribute__((weak_import));
 extern volatile uint32_t nio_handoff_last_op __attribute__((weak_import));
 extern volatile uint32_t nio_handoff_last_status __attribute__((weak_import));
 extern volatile uint64_t native_gop_wait_stats[7] __attribute__((weak_import));
+extern volatile uint64_t native_gop_wait_ring[64][3] __attribute__((weak_import));
+extern volatile uint32_t native_gop_wait_ring_count __attribute__((weak_import));
+extern volatile uint64_t native_gop_phase_ring[16][5] __attribute__((weak_import));
+extern volatile uint32_t native_gop_phase_ring_count __attribute__((weak_import));
 extern volatile uint32_t native_gop_wait_reasons[4] __attribute__((weak_import));
 extern volatile uint64_t native_gop_gpu_failures __attribute__((weak_import));
 extern volatile uint64_t native_gop_gpu_abandoned __attribute__((weak_import));
@@ -2122,6 +2126,39 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         s.reply.writeStr("[usb] bootargs=");
         s.reply.writeStr(PE_boot_args());
         s.reply.writeStr("\r\n");
+    } else if (strEq(raw, "gop.ring")) {
+        // Diagnostics-only: last 16 waitSwap timeout records and last 16
+        // offer -> waitSwap return -> completeSwap phase timestamps (us).
+        // Read-only; no display, pacing or bootargs change.
+        const uint32_t wc = &native_gop_wait_ring_count ? native_gop_wait_ring_count : 0u;
+        for (unsigned i = 0; i < 16; ++i) {
+            if (!&native_gop_wait_ring || i >= wc) break;
+            const uint32_t idx = (wc - 1 - i) & 63;
+            volatile uint64_t *at = native_gop_wait_ring[idx];
+            const uint64_t ns = at[1] & 0x00ffffffffffffffULL;
+            const uint64_t reason = at[1] >> 56;
+            snprintf(buf, sizeof(buf),
+                     "[usb] WAITRING n=%u end_us=%llu wait_ns=%llu reason=%llu state=%llx pid=%u\r\n",
+                     wc - 1 - i, (unsigned long long)at[0], (unsigned long long)ns,
+                     (unsigned long long)reason, (unsigned long long)(at[2] >> 32),
+                     (unsigned)(at[2] & 0xffffffffu));
+            s.reply.writeStr(buf);
+        }
+        const uint32_t pc = &native_gop_phase_ring_count ? native_gop_phase_ring_count : 0u;
+        for (unsigned i = 0; i < 16; ++i) {
+            if (!&native_gop_phase_ring || i >= pc) break;
+            const uint32_t idx = (pc - 1 - i) & 15;
+            volatile uint64_t *at = native_gop_phase_ring[idx];
+            const uint64_t offer = at[1], wait = at[2], done = at[3];
+            const long long w_off = (wait && offer && wait >= offer) ? (long long)(wait - offer) : -1;
+            const long long c_wait = (done && wait && done >= wait) ? (long long)(done - wait) : -1;
+            snprintf(buf, sizeof(buf),
+                     "[usb] PHASERING n=%u seq=%llu offer_us=%llu wait_us=%llu complete_us=%llu wait-offer_us=%lld complete-wait_us=%lld status=%llu\r\n",
+                     pc - 1 - i, (unsigned long long)at[0], (unsigned long long)offer,
+                     (unsigned long long)wait, (unsigned long long)done, w_off, c_wait,
+                     (unsigned long long)at[4]);
+            s.reply.writeStr(buf);
+        }
     } else if (strEq(raw, "display.handoff")) {
         // Read-only answer to "sheng-fb-gpu=1 is set but gpu_offers=0:拒收还是失败".
         // opens/calls tell whether the privileged scanout client ever reached

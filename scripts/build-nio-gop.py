@@ -743,6 +743,27 @@ def main():
         if name == 'NativeLegacyDisplay.cpp':text = adapt(text)
         if name == 'NativeGOPPresenter.cpp':
             text = once(text, 'mapping->getPhysicalAddress()!=video.v_baseAddr', 'mapping->getPhysicalAddress()!=(video.v_baseAddr&~3ULL)')
+            # Diagnostics-only phase timestamps (offer -> waitSwap return -> completeSwap),
+            # read via `gop.ring` on the USB debug console. No bootargs, pacing or
+            # handoff policy change: frozen run272 configuration.
+            text = once(text, 'volatile uint64_t native_gop_wait_stats[7];',
+                'volatile uint64_t native_gop_wait_stats[7];\n'
+                'volatile uint64_t native_gop_phase_ring[16][5];volatile uint32_t native_gop_phase_ring_count;\n'
+                'static inline uint64_t native_gop_now_us(void){uint64_t ns=0;absolutetime_to_nanoseconds(mach_absolute_time(),&ns);return ns/1000;}')
+            text = once(text, '        native_gop_gpu_offers=native_gop_gpu_offers+1;\n',
+                '        native_gop_gpu_offers=native_gop_gpu_offers+1;\n'
+                '        {const uint32_t n=native_gop_phase_ring_count;volatile uint64_t *at=native_gop_phase_ring[n&15];\n'
+                '         at[0]=swap.sequence;at[1]=native_gop_now_us();at[2]=0;at[3]=0;at[4]=0;native_gop_phase_ring_count=n+1;}\n')
+            text = once(text, '    native_gop_wait_reasons[3]=native_gop_wait_reasons[3]+1;\n    swap.delivered=true;',
+                '    native_gop_wait_reasons[3]=native_gop_wait_reasons[3]+1;\n'
+                '    {const uint32_t n=native_gop_phase_ring_count;for(unsigned i=0;i<16;++i){volatile uint64_t *at=native_gop_phase_ring[((n+15-i)&15)];\n'
+                '     if(at[0]==sequence){at[2]=native_gop_now_us();break;}}}\n'
+                '    swap.delivered=true;')
+            text = once(text, '    auto done=swap;swap={};\n    IOLockUnlock(gate);\n    OSSafeReleaseNULL(done.map);',
+                '    auto done=swap;swap={};\n    IOLockUnlock(gate);\n'
+                '    {const uint32_t n=native_gop_phase_ring_count;for(unsigned i=0;i<16;++i){volatile uint64_t *at=native_gop_phase_ring[((n+15-i)&15)];\n'
+                '     if(at[0]==done.sequence){at[3]=native_gop_now_us();at[4]=(uint64_t)(int)status;break;}}}\n'
+                '    OSSafeReleaseNULL(done.map);')
             # 90Hz handoff: a single offered slot blocked by waitSwap(500) forced
             # NativeLegacyDisplay to fall back to the 143-285 ms CPU half-float
             # copy whenever a compositor frame arrived before completeSwap.
