@@ -117,6 +117,10 @@ extern "C" void native_adreno_submit_rejected(uint32_t stage,uint32_t index,
     for(unsigned i=0;i<12;++i)native_adreno_submit_rejections[slot][i]=words[i];
     __atomic_store_n(&native_adreno_submit_rejection_count,slot+1,__ATOMIC_RELEASE);
 }
+extern "C" int native_gpu_trace_enabled(void) { return 0; }
+extern "C" void native_gpu_trace_record(uint32_t event,uint32_t pid,const uint64_t *values,uint32_t count) {
+    (void)event;(void)pid;(void)values;(void)count;
+}
 '''
     return text
 
@@ -229,6 +233,7 @@ def verify_initializer_closure(objects, initializers):
 
 
 def adapt_driver(name, text):
+    text = text.replace('#define NATIVE_GPU_TRACE_OPTIONAL\n', '')
     if name == 'NativeAdrenoSubmit':
         # The pinned driver's phase[4..5] is a diagnostic IB dump. On NIO
         # each system BO word can require its own uncached map/read/unmap.
