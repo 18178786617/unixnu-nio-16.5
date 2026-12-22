@@ -964,7 +964,7 @@ def main():
     subprocess.run(['xcrun','ar','rcs',str(archive),*map(str,objects)],check=True)
     aes=load('actual_gop_archive_verifier',device/'scripts/build-nio-aes.py')
     aes.verify_archive(archive.read_bytes(),{p.name:p.read_bytes()for p in objects})
-    source_files=[Path(__file__),probe,dpu_src,dpu_hdr,keyprobe,hidprobe,touchprobe,buttonsprobe,out/'NioTouchFirmware.h',out/'NioHidDeviceABI20F66.h',out/'NioTouchEdgeABI20F66.h',out/'NativeKeyStoreEvents.cpp',*[out/name for name in HASHES],out/'OriginalLegacyFramebufferABI.h']
+    source_files=[Path(__file__),probe,out/'J716fDpuScanout.cpp',out/'J716fDpuSmmu.h',keyprobe,hidprobe,touchprobe,buttonsprobe,out/'NioTouchFirmware.h',out/'NioHidDeviceABI20F66.h',out/'NioTouchEdgeABI20F66.h',out/'NativeKeyStoreEvents.cpp',*[out/name for name in HASHES],out/'OriginalLegacyFramebufferABI.h']
     report={'source':SOURCE,'keyevents_source':KEYEVENTS_SOURCE,'keyevents_mode':'genuine-IOKit-notifications-and-verified-blank-volatile-readonly-state',
             'donor':DONOR,'original_family_text_sha256':FAMILY_SHA,'virtual_entries':SLOTS,
             'instance_bytes':SIZE,'pure_slots':list(PURE),'owned_entries':own,'bindings':{k:hex(v)for k,v in bindings.items()},
