@@ -1,0 +1,2 @@
+--- ci/artifacts-preflight.log ---
+1: FAIL: R88 actual handoff regression: RAM HANDOFF REFUSED: required real consumer missing

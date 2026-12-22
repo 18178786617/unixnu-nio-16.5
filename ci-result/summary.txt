@@ -1,0 +1,12 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: cdcb8b7e1c2fa7aa4045a7039c33e43550e93082
+Run: 50980410643 / 262
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- ci/artifacts-preflight.log ---
+1: FAIL: R88 actual handoff regression: RAM HANDOFF REFUSED: required real consumer missing
+```
