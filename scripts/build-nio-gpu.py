@@ -270,7 +270,7 @@ def main():
     sources += sorted(kits['ArmSmmu4K'].glob('ArmSmmu4K*.c'))
     sources += [kits['AdrenoPM4'] / 'AdrenoPM4.c']
     sources += [kits['AdrenoFirmware'] / (name + '.c') for name in ('AdrenoFirmware', 'AdrenoHfi', 'AdrenoHfiStartup', 'AdrenoHfiVotes')]
-    j716f = tree / 'package/j716f/gpu'
+    j716f = device / 'package/j716f/gpu'
     # J716F SM8250 A650 board-level objects replace the generic upstream A740
     # Ring/IRQ/GpuContext implementations; all share the pinned Adreno740 ABI.
     J716F_OBJECTS = {
