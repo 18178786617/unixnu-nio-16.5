@@ -69,6 +69,20 @@ def adapt_probe(text):
     text = text[:begin] + text[end:]
     start = text.index('extern "C" void native_gpu_probe(void) {')
     text = text[:start] + request_source()
+    # Adreno740 18384cb (J716F verified) board API: one GMU slot/SID pair and
+    # two GPU slot/SID pairs, NativeAdrenoIrq::mask(), one-shot CpInit.
+    text = once(text,
+        'NativeAdrenoGmuContextBringupRoutes(reinterpret_cast<volatile uint8_t *>(gSmmuMap->getVirtualAddress()),\n        kSmmuWindow, kGmuBank, kGmuAsid, kGmuSlots, kGmuSids, 2, contextProgress, &g)',
+        'NativeAdrenoGmuContextBringup(reinterpret_cast<volatile uint8_t *>(gSmmuMap->getVirtualAddress()),\n        kSmmuWindow, kGmuBank, kGmuAsid, kGmuSlots[0], kGmuSids[0], contextProgress, &g)')
+    text = once(text,
+        'NativeAdrenoGpuContextBringupRoutes(reinterpret_cast<volatile uint8_t *>(gSmmuMap->getVirtualAddress()),\n        kSmmuWindow, kGpuBank, kGpuAsid, kGpuSlots, kGpuSids, 4, naProgress, &g)',
+        'NativeAdrenoGpuContextBringup(reinterpret_cast<volatile uint8_t *>(gSmmuMap->getVirtualAddress()),\n        kSmmuWindow, kGpuBank, kGpuAsid, kGpuSlots[0], kGpuSids[0], kGpuSlots[1], kGpuSids[1], naProgress, &g)')
+    text = once(text, 'NativeAdrenoIrq::maskA6xx()', 'NativeAdrenoIrq::mask()')
+    text = once(text, 'if (!gRing || !gCpInit || gRing->setGeneration(6))', 'if (!gRing || !gCpInit)')
+    need(text.count('    config.generation = 6;\n') == 2, 'Adreno740 CpInit generation removal anchors changed')
+    text = text.replace('    config.generation = 6;\n', '')
+    text = once(text, '    gCpInit->reopen();\n',
+        '    /* Adreno740 CpInit is one-shot; ring restart is handled by NativeAdrenoRing::restart(). */\n')
     return text
 
 
@@ -202,6 +216,13 @@ def adapt_driver(name, text):
                     'return {0x160000,0x4000,0x7000,0x4000,0x4000};')
     if name == 'NativeAdrenoSmmuContext':
         text = once(text, '.coherent_walk=1,', '.coherent_walk=0,')
+    if name == 'NativeAdrenoUserClient':
+        # XNU 8796.101.5 has no task_get_gpu_role / PRIO_DARWIN_GPU_*; use the
+        # client-supplied priority directly without an unavailable kernel query.
+        text = once(text, '    const int32_t role=task_get_gpu_role(current_task());\n', '')
+        text = once(text,
+            'role==PRIO_DARWIN_GPU_DENY || role==PRIO_DARWIN_GPU_BACKGROUND || role==PRIO_DARWIN_GPU_UTILITY',
+            'false')
     return text
 
 
