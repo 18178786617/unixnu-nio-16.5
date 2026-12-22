@@ -1,0 +1,59 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 1dd2e81c8df1e453680902c2d5e49c00edc74ec1
+Run: 51158449142 / 302
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- nio/ios-16.5-20F66/nio/logs/archive-11-build-nio-gpu.log ---
+8:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-gpu.py", line 41, in need
+9:     raise ValueError(message)
+10: ValueError: A650 real8796 compile failures:
+11: GpuProbe.cpp
+12: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/GpuProbe.cpp:291:53: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+13:   291 |             if (rc[i]) n += snprintf(row + n, cap - n, " %s:%d", names[i], rc[i]);
+19:   301 |             n += snprintf(row + n, cap - n, " %u", gpb_le16(found[i].aux + k));
+20:       |                                        ~ ^
+21: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/GpuProbe.cpp:1015:11: error: address of 'native_adreno_submit_phase' will always evaluate to 'true' [-Werror,-Wpointer-bool-conversion]
+22:  1015 |     if (!&native_adreno_submit_phase) return;
+23:       |         ~ ^~~~~~~~~~~~~~~~~~~~~~~~~~
+24: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/GpuProbe.cpp:2246:43: warning: declaration shadows a variable in the global namespace [-Wshadow]
+
+--- ci/build-console.log ---
+110:   "_nio_volatile_open_result", referenced from:
+111:       _is_io_service_open_extended in IOUserClient.cpo
+112: ld: symbol(s) not found for architecture arm64
+113: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+114: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+115: make[2]: *** [build_all] Error 2
+116: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+149:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-gpu.py", line 41, in need
+150:     raise ValueError(message)
+151: ValueError: A650 real8796 compile failures:
+152: GpuProbe.cpp
+153: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/GpuProbe.cpp:291:53: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+154:   291 |             if (rc[i]) n += snprintf(row + n, cap - n, " %s:%d", names[i], rc[i]);
+160:   301 |             n += snprintf(row + n, cap - n, " %u", gpb_le16(found[i].aux + k));
+161:       |                                        ~ ^
+162: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/GpuProbe.cpp:1015:11: error: address of 'native_adreno_submit_phase' will always evaluate to 'true' [-Werror,-Wpointer-bool-conversion]
+163:  1015 |     if (!&native_adreno_submit_phase) return;
+164:       |         ~ ^~~~~~~~~~~~~~~~~~~~~~~~~~
+165: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/GpuProbe.cpp:2246:43: warning: declaration shadows a variable in the global namespace [-Wshadow]
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871629: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871630: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871631: Undefined symbols for architecture arm64:
+871632:   "_j716f_skip_setup_plist", referenced from:
+871633:       _native_iconstate_prepare in kern_exec.o
+871634:   "_native_legacy_display_late_probe", referenced from:
+871658:   "_nio_volatile_open_result", referenced from:
+871659:       _is_io_service_open_extended in IOUserClient.cpo
+871660: ld: symbol(s) not found for architecture arm64
+871661: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871662: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871663: make[2]: *** [build_all] Error 2
+871664: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+```
