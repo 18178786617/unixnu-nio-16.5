@@ -78,6 +78,8 @@ def adapt_probe(text):
         'NativeAdrenoGpuContextBringupRoutes(reinterpret_cast<volatile uint8_t *>(gSmmuMap->getVirtualAddress()),\n        kSmmuWindow, kGpuBank, kGpuAsid, kGpuSlots, kGpuSids, 4, naProgress, &g)',
         'NativeAdrenoGpuContextBringup(reinterpret_cast<volatile uint8_t *>(gSmmuMap->getVirtualAddress()),\n        kSmmuWindow, kGpuBank, kGpuAsid, kGpuSlots[0], kGpuSids[0], kGpuSlots[1], kGpuSids[1], naProgress, &g)')
     text = once(text, 'NativeAdrenoIrq::maskA6xx()', 'NativeAdrenoIrq::mask()')
+    text = once(text, 'extern "C" volatile uint64_t native_adreno_submit_phase[7] __attribute__((weak_import));',
+                     'extern "C" volatile uint64_t native_adreno_submit_phase[7];')
     text = once(text, 'if (!gRing || !gCpInit || gRing->setGeneration(6))', 'if (!gRing || !gCpInit)')
     need(text.count('    config.generation = 6;\n') == 2, 'Adreno740 CpInit generation removal anchors changed')
     text = text.replace('    config.generation = 6;\n', '')
@@ -102,6 +104,18 @@ extern "C" uint64_t native_adreno_now_us(void) {
     return gClock.now_us ? gClock.now_us(gClock.cookie) : 0;
 }
 extern "C" volatile uint64_t native_adreno_submit_phase[7];
+extern "C" volatile uint64_t native_adreno_submit_rejections[16][12];
+extern "C" volatile uint32_t native_adreno_submit_rejection_count;
+extern "C" void native_adreno_submit_rejected(uint32_t stage,uint32_t index,
+    uint32_t status,uint64_t handle,uint64_t iova,uint64_t bytes,
+    uint64_t mapped_iova,uint64_t mapped_bytes,uint64_t detail) {
+    const uint32_t slot=native_adreno_submit_rejection_count;
+    if(slot>=16)return;
+    const uint64_t words[12]={0u,stage,index,status,handle,iova,
+        bytes,mapped_iova,mapped_bytes,detail,0,0};
+    for(unsigned i=0;i<12;++i)native_adreno_submit_rejections[slot][i]=words[i];
+    __atomic_store_n(&native_adreno_submit_rejection_count,slot+1,__ATOMIC_RELEASE);
+}
 '''
     return text
 
