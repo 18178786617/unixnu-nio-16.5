@@ -1,0 +1,14 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 7b01120527d6e24d50584d2339a6bb73fdd336f8
+Run: 51184783816 / 308
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- ci/gpu-preflight.log ---
+5:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/scripts/test-nio-gpu.py", line 881, in main
+6:     raise AssertionError('IB sampling must change only the diagnostic block guard')
+7: AssertionError: IB sampling must change only the diagnostic block guard
+```

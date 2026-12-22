@@ -1,0 +1,4 @@
+--- ci/gpu-preflight.log ---
+5:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/device/scripts/test-nio-gpu.py", line 881, in main
+6:     raise AssertionError('IB sampling must change only the diagnostic block guard')
+7: AssertionError: IB sampling must change only the diagnostic block guard
