@@ -53,6 +53,10 @@ RUNTIME_PUBLISH_4K_SHA = 'd2aec4854c192865c5cb1429f516bc8168e0fdcd04964847cb0f69
 RUNTIME_PRESENT_144_SHA = '926693daf5b096cff7116bc2d692c5d8d59f9621702a9508377f3929300093c3'
 # R145: present144b + iOS16.5 shader primelist (133 metallibs, official J716F pre-warming)
 RUNTIME_PRESENT_144_PRIMED_SHA = '936597663ae1d36fcf0af4280ece6b316c22e058dcd50ed6c67f95c1f88bcc90'
+# R129 12-18 hardware-verified J716F Phase4b addon (A650-ui c33/0 d33, 30 GPU scanout
+# completions, CRC Chinese home screen). NativeAdrenoMetal 73888 bytes is the only code
+# delta vs present144b-primed; no wallpaper/primelist overlay.
+RUNTIME_SCANOUT_4E_SHA = 'e5c9847797025bef5815171f09d87cef9e4401c82e691be81ab613579a561d1e'
 # R146: primed addon + all three iOS16.5 WWDC2022 wallpaper layers as PNG (the
 # Foreground Body.HEIC and Floating Arm.HEIC overlays the A650 cannot decode).
 RUNTIME_PRESENT_144_WALLFULL_SHA = '29957dad0bf73257e09e023186a6f2663c3c965af4f391500552cc61c07f0d55'
@@ -72,6 +76,8 @@ RUNTIME_ADDON_PACKS = {
                               'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
     RUNTIME_PRESENT_144_PRIMED_SHA: (75440, 'f4490fddded62dc09e549662b13ff8f8041ad1243db5a63a91eb6614e55548db',
                                     'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
+    RUNTIME_SCANOUT_4E_SHA: (73888, 'c8ef3469a5242cdc8bdbf32ed3b90c59c13b288537c64b2ecff2b2501672f3b3',
+                             'b5475a28b73d259e3b677106dc37971abc518045'),
     RUNTIME_PRESENT_144_WALLFULL_SHA: (75440, 'f4490fddded62dc09e549662b13ff8f8041ad1243db5a63a91eb6614e55548db',
                                       'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
     RUNTIME_WIFI_ADDON_SHA: (75440, 'f4490fddded62dc09e549662b13ff8f8041ad1243db5a63a91eb6614e55548db',
@@ -114,6 +120,7 @@ RUNTIME_ADDON_PACKS = {
 GPU_ADDON_KINDS = {
     RUNTIME_PRESENT_144_SHA: 'R144-local-ios16-gpu-cached-scanout',
     RUNTIME_PRESENT_144_PRIMED_SHA: 'R145-local-ios16-gpu-cached-scanout-shader-primed',
+    RUNTIME_SCANOUT_4E_SHA: 'R129-hardware-verified-j716f-phase4b-scanout4e',
     RUNTIME_PRESENT_144_WALLFULL_SHA: 'R146-local-ios16-primed-plus-3layer-wallpaper-png',
     RUNTIME_WIFI_ADDON_SHA: 'R217-local-ios16-wifi-userland-launchd-supplicant-sc',
     RUNTIME_WIFI_SC_ONLY_SHA: 'R222-local-ios16-wifi-sc-only-overlay',
