@@ -1,0 +1,67 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 9ca38e0286b55eb7ea0fa32d6bd1e654cdaa7fcd
+Run: 51163027053 / 303
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- nio/ios-16.5-20F66/nio/logs/kernel.log ---
+167996:              LD mach.development.bcm2837.unstripped
+167997: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+167998: Undefined symbols for architecture arm64:
+167999:   "_native_adreno_submit_phase", referenced from:
+168000:       (anonymous namespace)::heartbeat() in libAdreno740.a(GpuProbe.gpu.late.o)
+168001:   "_native_adreno_submit_rejection_count", referenced from:
+168007:       NativeAdrenoSubmit::release(NativeAdrenoSubmit::Job&) in libAdreno740.a(NativeAdrenoSubmit.gpu.o)
+168008:       NativeAdrenoSubmit::submit(NativeAdrenoVm*, NativeAdrenoSubmitBuffer const*, unsigned long, unsigned long long, unsigned int*, NativeAdrenoRingClock const*, NativeAdrenoSubmitManifest const*) in libAdreno740.a(NativeAdrenoSubmit.gpu.o)
+168009: ld: symbol(s) not found for architecture arm64
+168010: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+168011: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+168012: make[2]: *** [build_all] Error 2
+168013: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- ci/build-console.log ---
+110:   "_nio_volatile_open_result", referenced from:
+111:       _is_io_service_open_extended in IOUserClient.cpo
+112: ld: symbol(s) not found for architecture arm64
+113: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+114: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+115: make[2]: *** [build_all] Error 2
+116: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+158:              LD mach.development.bcm2837.unstripped
+159: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+160: Undefined symbols for architecture arm64:
+161:   "_native_adreno_submit_phase", referenced from:
+162:       (anonymous namespace)::heartbeat() in libAdreno740.a(GpuProbe.gpu.late.o)
+163:   "_native_adreno_submit_rejection_count", referenced from:
+169:       NativeAdrenoSubmit::release(NativeAdrenoSubmit::Job&) in libAdreno740.a(NativeAdrenoSubmit.gpu.o)
+170:       NativeAdrenoSubmit::submit(NativeAdrenoVm*, NativeAdrenoSubmitBuffer const*, unsigned long, unsigned long long, unsigned int*, NativeAdrenoRingClock const*, NativeAdrenoSubmitManifest const*) in libAdreno740.a(NativeAdrenoSubmit.gpu.o)
+171: ld: symbol(s) not found for architecture arm64
+172: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+173: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+174: make[2]: *** [build_all] Error 2
+175: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+726700: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/bsd/kern/mach_loader.c:3384:41: warning: format specifies type 'long' but the argument has type 'size_t' (aka 'unsigned long') [-Wformat]
+726701:  3383 |                     "(os_reason_alloc_buf/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/EXPORT_HDRS/osfmk/kern/kalloc.h:635:27fer error: note: : %d, kcdata expanded from macro 'kalloc_type'
+726702: error:   635 | #def%d, length: %ine kalld)\nloc_t",
+726703:       |                                                                                   ~~~
+726704: ype      |                                                                                   %zu
+726705:  3384 |                     p(...)ath,   KALreason_error,LOC_DIS kcdPATCH(kalata_error, faloc_ttal_faiype, lure_de##__Vsc_leA_ARGn);
+871630: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871631: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871632: Undefined symbols for architecture arm64:
+871633:   "_j716f_skip_setup_plist", referenced from:
+871634:       _native_iconstate_prepare in kern_exec.o
+871635:   "_native_legacy_display_late_probe", referenced from:
+871659:   "_nio_volatile_open_result", referenced from:
+871660:       _is_io_service_open_extended in IOUserClient.cpo
+871661: ld: symbol(s) not found for architecture arm64
+871662: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871663: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871664: make[2]: *** [build_all] Error 2
+871665: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+```
