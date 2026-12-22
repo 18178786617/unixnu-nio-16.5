@@ -83,6 +83,22 @@ def adapt_probe(text):
     text = text.replace('    config.generation = 6;\n', '')
     text = once(text, '    gCpInit->reopen();\n',
         '    /* Adreno740 CpInit is one-shot; ring restart is handled by NativeAdrenoRing::restart(). */\n')
+    # Adreno740 defines native_adreno_fences in NativeAdrenoPublish.cpp, which
+    # must not enter the hardware-only archive. Provide the same fence-progress
+    # bridge from this board's own gSubmit instance for NativeLegacyDisplay and
+    # NativeAdrenoSubmit without pulling in user-space publication.
+    text += r'''
+extern "C" bool native_adreno_fences_detail(uint32_t *submitted,uint32_t *retired,uint32_t *detail) {
+    if(detail){detail[0]=detail[1]=detail[2]=0;}
+    if(!gSubmit || !submitted || !retired)return false;
+    const bool known=gSubmit->fenceProgress(submitted,retired,detail);
+    if(detail)detail[2]=known?2:3;
+    return known;
+}
+extern "C" bool native_adreno_fences(uint32_t *submitted,uint32_t *retired) {
+    return native_adreno_fences_detail(submitted,retired,nullptr);
+}
+'''
     return text
 
 
