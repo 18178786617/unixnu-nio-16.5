@@ -97,3 +97,4 @@ CONFIG_XNU_CONSTANT_UPLOADS_PROBE=n
 # CI re-trigger 2026-12-22 12:55: arm physical HID before synthetic gestures so unattended unlock actually reaches the compositor, run261.
 # CI re-trigger 2026-12-22 13:35: align vsync notification with the only SpringBoard-alive baseline c352286 / upstream j716f (panel stays 90Hz, GPU handoff and scanout4e unchanged), run262.
 # CI re-trigger 2026-12-22 13:36: restore 90Hz after run262 negative-test rejection; drop 12-19 sheng-cpufreq=1 to align with c352286 alive baseline, run263.
+# CI re-trigger 2026-12-22 13:58: retire stale single-slot offer so 90Hz compositor frames never fall back to 143-285ms CPU half-float copy, run264.

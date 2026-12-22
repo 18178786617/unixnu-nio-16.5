@@ -747,6 +747,20 @@ def main():
         if name == 'NativeLegacyDisplay.cpp':text = adapt(text)
         if name == 'NativeGOPPresenter.cpp':
             text = once(text, 'mapping->getPhysicalAddress()!=video.v_baseAddr', 'mapping->getPhysicalAddress()!=(video.v_baseAddr&~3ULL)')
+            # 90Hz handoff: a single offered slot blocked by waitSwap(500) forced
+            # NativeLegacyDisplay to fall back to the 143-285 ms CPU half-float
+            # copy whenever a compositor frame arrived before completeSwap.
+            # Retire the stale offer so the display never stalls or falls back.
+            text = once(text,
+                '    bool accepted=online && gpuClient && !swap.offered;\n    if(accepted) {\n        memory->retain();',
+                '    bool accepted=online && gpuClient;\n    if(accepted) {\n'
+                '        if(swap.offered) {\n'
+                '            auto stale=swap;swap={};\n'
+                '            OSSafeReleaseNULL(stale.map);\n'
+                '            if(stale.memory)stale.memory->release();\n'
+                '            native_legacy_gpu_complete(stale.display,0);\n'
+                '        }\n'
+                '        memory->retain();')
         (out / name).write_text(text, encoding='utf-8', newline='\n')
     (out / 'OriginalLegacyFramebufferABI.h').write_text(abi_header(), encoding='utf-8', newline='\n')
     reference = out / 'Legacy.reference.cpp';reference.write_text(reference_source(), encoding='utf-8', newline='\n')
