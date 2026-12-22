@@ -98,6 +98,10 @@ extern "C" bool native_adreno_fences_detail(uint32_t *submitted,uint32_t *retire
 extern "C" bool native_adreno_fences(uint32_t *submitted,uint32_t *retired) {
     return native_adreno_fences_detail(submitted,retired,nullptr);
 }
+extern "C" uint64_t native_adreno_now_us(void) {
+    return gClock.now_us ? gClock.now_us(gClock.cookie) : 0;
+}
+extern "C" volatile uint64_t native_adreno_submit_phase[7];
 '''
     return text
 
