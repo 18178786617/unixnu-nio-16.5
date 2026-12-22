@@ -1,0 +1,51 @@
+--- nio/ios-16.5-20F66/nio/logs/kernel.log ---
+167996:              LD mach.development.bcm2837.unstripped
+167997: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+167998: Undefined symbols for architecture arm64:
+167999:   "_native_adreno_fences", referenced from:
+168000:       NativeLegacyDisplay::note(unsigned int, int, OriginalLegacySwapRequest const*) in libNativeLegacyDisplay.late.a(NativeLegacyDisplay.late.o)
+168001:       NativeLegacyDisplay::gpuWrote(OriginalLegacySwapRequest const*) in libNativeLegacyDisplay.late.a(NativeLegacyDisplay.late.o)
+168012:       NativeAdrenoSubmit::release(NativeAdrenoSubmit::Job&) in libAdreno740.a(NativeAdrenoSubmit.gpu.o)
+168013:       NativeAdrenoSubmit::submit(NativeAdrenoVm*, NativeAdrenoSubmitBuffer const*, unsigned long, unsigned long long, unsigned int*, NativeAdrenoRingClock const*, NativeAdrenoSubmitManifest const*) in libAdreno740.a(NativeAdrenoSubmit.gpu.o)
+168014: ld: symbol(s) not found for architecture arm64
+168015: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+168016: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+168017: make[2]: *** [build_all] Error 2
+168018: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- ci/build-console.log ---
+110:   "_nio_volatile_open_result", referenced from:
+111:       _is_io_service_open_extended in IOUserClient.cpo
+112: ld: symbol(s) not found for architecture arm64
+113: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+114: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+115: make[2]: *** [build_all] Error 2
+116: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+153:              LD mach.development.bcm2837.unstripped
+154: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+155: Undefined symbols for architecture arm64:
+156:   "_native_adreno_fences", referenced from:
+157:       NativeLegacyDisplay::note(unsigned int, int, OriginalLegacySwapRequest const*) in libNativeLegacyDisplay.late.a(NativeLegacyDisplay.late.o)
+158:       NativeLegacyDisplay::gpuWrote(OriginalLegacySwapRequest const*) in libNativeLegacyDisplay.late.a(NativeLegacyDisplay.late.o)
+169:       NativeAdrenoSubmit::release(NativeAdrenoSubmit::Job&) in libAdreno740.a(NativeAdrenoSubmit.gpu.o)
+170:       NativeAdrenoSubmit::submit(NativeAdrenoVm*, NativeAdrenoSubmitBuffer const*, unsigned long, unsigned long long, unsigned int*, NativeAdrenoRingClock const*, NativeAdrenoSubmitManifest const*) in libAdreno740.a(NativeAdrenoSubmit.gpu.o)
+171: ld: symbol(s) not found for architecture arm64
+172: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+173: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+174: make[2]: *** [build_all] Error 2
+175: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871630: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871631: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871632: Undefined symbols for architecture arm64:
+871633:   "_j716f_skip_setup_plist", referenced from:
+871634:       _native_iconstate_prepare in kern_exec.o
+871635:   "_native_legacy_display_late_probe", referenced from:
+871659:   "_nio_volatile_open_result", referenced from:
+871660:       _is_io_service_open_extended in IOUserClient.cpo
+871661: ld: symbol(s) not found for architecture arm64
+871662: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871663: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871664: make[2]: *** [build_all] Error 2
+871665: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
