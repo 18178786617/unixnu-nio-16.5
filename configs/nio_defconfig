@@ -105,3 +105,4 @@ CONFIG_XNU_CONSTANT_UPLOADS_PROBE=n
 # CI re-trigger 2026-12-22 16:29: align with upstream j716f-verified GPU recipe pipa-gpu=12 + sheng-tum=s (README device-verified Adreno650 KMD + Turnip sysmem,nocb), keep 90Hz, run269.
 # CI re-trigger 2026-12-22 16:49: fit upstream pipa-gpu=12 + sheng-tum=s inside 608-byte command line by dropping aks=1 (602 bytes with gpu addon args), run270.
 # CI re-trigger 2026-12-22 17:10: remove sheng-fb-half=2 to align with upstream BGRX8888 scanout (sheng-tum has no consumer in linked kernel), run271.
+# CI re-trigger 2026-12-22 17:31: keep 90Hz vsync but drop sheng-vsync-fixed=1 (fixed 90Hz publication froze SpringBoard since 5c5e878; 12-19 14.14fps interactive had no fixed pacing), restore hardware-verified sheng-fb-half=2 color LUT, run272.
