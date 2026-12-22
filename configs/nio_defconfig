@@ -100,3 +100,4 @@ CONFIG_XNU_CONSTANT_UPLOADS_PROBE=n
 # CI re-trigger 2026-12-22 13:58: retire stale single-slot offer so 90Hz compositor frames never fall back to 143-285ms CPU half-float copy, run264.
 # CI re-trigger 2026-12-22 14:22: start synthetic unlock swipe inside the 20F66 3mm edge band so nio_edge20::mark sets the 0x800 edge hint, run265.
 # CI re-trigger 2026-12-22 14:47: drop jw=1 extra sealed-volume bindfs unions (12-18 alive baseline had none; same class as zzyd backboardd swap-chain freeze), run266.
+# CI re-trigger 2026-12-22 15:38: run266 lost to macOS arm64 runner capacity (no result branch); re-dispatch identical jw=1 union removal, run267.
