@@ -2242,7 +2242,11 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         }
         unsigned kind=0,x0=0,y0=0,x1=0,y1=0,steps=1;
         if(strStarts(raw,"touch.unlock")){
-            kind=2;x0=540;y0=2460;x1=540;y1=700;steps=20;valid=valid&&argc==0;
+            // 20F66 nio_edge20::mark latches edge origin only inside the 3 mm
+            // band (48 px at 2520 height -> y >= 2472). Starting at 2460 sat
+            // outside the band, so synthetic unlock swipes never got the 0x800
+            // edge hint that iOS lock screen requires.
+            kind=2;x0=540;y0=2505;x1=540;y1=700;steps=28;valid=valid&&argc==0;
         } else if(strStarts(raw,"touch.tap")){
             kind=0;valid=valid&&argc==2;if(valid){x0=argv[0];y0=argv[1];x1=x0;y1=y0;steps=1;}
         } else { // swipe
