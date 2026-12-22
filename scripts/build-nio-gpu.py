@@ -104,9 +104,9 @@ extern "C" bool native_adreno_fences(uint32_t *submitted,uint32_t *retired) {
 extern "C" uint64_t native_adreno_now_us(void) {
     return gClock.now_us ? gClock.now_us(gClock.cookie) : 0;
 }
-extern "C" volatile uint64_t native_adreno_submit_phase[7];
-extern "C" volatile uint64_t native_adreno_submit_rejections[16][12];
-extern "C" volatile uint32_t native_adreno_submit_rejection_count;
+extern "C" volatile uint64_t native_adreno_submit_phase[7] = {};
+extern "C" volatile uint64_t native_adreno_submit_rejections[16][12] = {};
+extern "C" volatile uint32_t native_adreno_submit_rejection_count = 0;
 extern "C" void native_adreno_submit_rejected(uint32_t stage,uint32_t index,
     uint32_t status,uint64_t handle,uint64_t iova,uint64_t bytes,
     uint64_t mapped_iova,uint64_t mapped_bytes,uint64_t detail) {
