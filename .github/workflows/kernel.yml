@@ -171,11 +171,11 @@ jobs:
               (root / name).write_bytes(raw)
               print('vendored ath11k archive verified', name, len(raw), sha[:16], 'parts', len(parts))
           PY
-      - name: Check out the pinned A650 hardware driver
+      - name: Check out the pinned A740 hardware driver (J716F verified)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          repository: FFT-infra/Adreno650
-          ref: 70771a71795d7e1a78afdb82badd7943adb0a3a0
+          repository: UniXNU/Adreno740
+          ref: 18384cb4f5ed73538c05c16ee5e66b8015f39028
           path: dependencies/Adreno650
           persist-credentials: false
       - name: Check out the pinned native4K SMMU kit

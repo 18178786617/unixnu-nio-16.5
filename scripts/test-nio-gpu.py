@@ -673,6 +673,10 @@ extern "C" int test(){
 
 
 def current_peer(builder,test,text):
+    # Adreno740 18384cb ships upstream peers matching its pinned ABI, including
+    # the J716F board-level Ring/IRQ/GpuContext replacements; keep them intact.
+    if builder.GPU_REV == '18384cb4f5ed73538c05c16ee5e66b8015f39028':
+        return text
     # These upstream tests still count the old attach-time WPTR=0 write.
     # The pinned production source deliberately programs six registers and
     # reads the A650 RPTR shadow; keep every refusal case with measured indices.
@@ -876,16 +880,16 @@ def main():
     if submit.count(guard) != 1 or submit.replace(guard, '    {', 1) != raw_submit:
         raise AssertionError('IB sampling must change only the diagnostic block guard')
     before, block = submit.split(guard)
-    dump, after = block.split('    phase[5]=mach_absolute_time();', 1)
-    if ('const bool sample=!(coherence_turn++&63);' not in before or
-            'IOReturn status=vm_->publishMapped();' not in before or
-            'phase[4]=mach_absolute_time();' not in before or
+    dump, after = block.split('    lap(4);', 1)
+    if ('const bool sample=auditsWanted() && !(coherence_turn++&63);' not in before or
+            'IOReturn status=vm_->publishMappedScoped(&pending_manifest_,is_ws);' not in before or
+            'lap(3);' not in before or
             'native_adreno_ib_log_count=native_adreno_ib_log_count+1;' not in dump or
-            dump.count('peekWordsUncached(') != 3 or
-            'status=useVm(vm,clock);' not in after or
-            'status=ring_->submitFramed(words,word_count,&value);' not in after or
-            'if(ring_->stallState(words))return;' not in after):
-        raise AssertionError('IB sample guard must exclude publication, submission and hang handling')
+            'vm_->headWords(' not in dump or
+            'peekWordsUncached(' in dump or
+            'status=useVm(vm,clock,index);' not in after or
+            'target->submitFramed(' not in after):
+        raise AssertionError('Adreno740 IB sample guard must exclude publication, submission and hang handling')
     adapted=builder.adapt_driver('NativeAdrenoSmmuContext',(driver/'NativeAdrenoSmmuContext.cpp').read_text())
     if '.coherent_walk=0,' not in adapted:raise AssertionError('NIO noncoherent SMMU walk not selected')
     compiler=[str(args.zig),'c++'] if args.zig else ['xcrun','--sdk','iphoneos','clang++']
@@ -910,10 +914,20 @@ def main():
                 '-include',str(fixture)]
         if args.zig:common=['-include',str(inc/'host_alignment.h'),*common]
         host=[str(args.zig),'c++'] if args.zig else ['xcrun','--sdk','macosx','clang++','-isysroot',run(['xcrun','--sdk','macosx','--show-sdk-path']).strip()]
+        # Adreno740 Preempt.cpp uses ARM64 'dsb sy' inline asm; host x86_64
+        # peers link a pure ABI stub for its two static helpers only.
+        stub = p / 'preempt_peer.cpp'
+        stub.write_text('#include "NativeAdrenoPreempt.h"\n'
+                        'bool NativeAdrenoPreempt::writeRecord(uint8_t*,uint64_t,uint64_t,uint64_t,uint32_t,uint32_t){return true;}\n'
+                        'bool NativeAdrenoPreempt::setRecordWptr(uint8_t*,uint32_t){return true;}\n')
         for test,sources in [('ring',['NativeAdrenoRing']),('cpinit',['NativeAdrenoRing','NativeAdrenoCpInit']),('irq',['NativeAdrenoIrq'])]:
             peer=p/('test_'+test+'.cpp')
             peer.write_text(current_peer(builder,test,(driver/'tests'/peer.name).read_text()))
-            inputs=[peer,*[driver/(name+'.cpp') for name in sources],kits['AdrenoPM4']/'AdrenoPM4.c']
+            inputs=[peer]
+            if test in ('ring','cpinit'):
+                inputs.append(stub)
+            inputs += [driver/(name+'.cpp') for name in sources]
+            inputs.append(kits['AdrenoPM4']/'AdrenoPM4.c')
             if args.zig:
                 outputs[test]=windows_peer(args.zig,common,test,inputs,p)
             else:

@@ -16,7 +16,7 @@ import shutil
 import struct
 import subprocess
 
-GPU_REV = '70771a71795d7e1a78afdb82badd7943adb0a3a0'
+GPU_REV = '18384cb4f5ed73538c05c16ee5e66b8015f39028'
 BOARD_REV = '76508c6db3d374c0c8ca4c50ee2e949464204a04'
 BOARD_HASHES = {
     'GpuProbe.cpp': '246bc28dd037fe74ad2fb2229fc92157a0c8c82b58de148b765b6326f96f28ba',
@@ -31,7 +31,9 @@ GPU_OBJECTS = ('NativeAdrenoGpuContext', 'NativeAdrenoSmmuContext', 'NativeAdren
                'NativeAdrenoMemory', 'NativeAdrenoCpu', 'NativeAdrenoVm', 'NativeAdrenoRing',
                'NativeAdrenoSubmit', 'NativeAdrenoTimer', 'NativeAdrenoUserClient',
                'NativeAdrenoCpInit', 'NativeAdrenoIrq',
-               'NativeAdrenoGmuContext', 'NativeAdrenoGmuMemory')
+               'NativeAdrenoGmuContext', 'NativeAdrenoGmuMemory',
+               'NativeAdrenoPool', 'NativeAdrenoClient', 'NativeAdrenoPreempt',
+               'NativeAdrenoSha256')
 
 
 def need(value, message):
@@ -184,7 +186,7 @@ def adapt_driver(name, text):
         # Keep every default-VM self-test record for replay, and use the
         # existing coherence sampling cadence for process VMs. The separate
         # stalled-fence snapshot and all publication/barrier logic stay intact.
-        record = '        const uint32_t slot=native_adreno_ib_log_count&3;uint32_t head[96],view[96];'
+        record = '        const uint32_t slot=native_adreno_ib_log_count&3;uint32_t head[28]={};'
         # The IB peek reads back 208 words per submission (96 cached + 96
         # uncached + 16 tail + 80 mid), with several peekWordsUncached calls
         # that on NIO map/read/unmap each system BO word separately. On the
@@ -268,14 +270,29 @@ def main():
     sources += sorted(kits['ArmSmmu4K'].glob('ArmSmmu4K*.c'))
     sources += [kits['AdrenoPM4'] / 'AdrenoPM4.c']
     sources += [kits['AdrenoFirmware'] / (name + '.c') for name in ('AdrenoFirmware', 'AdrenoHfi', 'AdrenoHfiStartup', 'AdrenoHfiVotes')]
+    j716f = tree / 'package/j716f/gpu'
+    # J716F SM8250 A650 board-level objects replace the generic upstream A740
+    # Ring/IRQ/GpuContext implementations; all share the pinned Adreno740 ABI.
+    J716F_OBJECTS = {
+        'NativeAdrenoRing': ('J716fA650Ring.cpp', 'c++'),
+        'NativeAdrenoIrq': ('J716fA650Irq.cpp', 'c++'),
+        'NativeAdrenoGpuContext': ('J716fA650GpuContext.cpp', 'c++'),
+    }
     for name in GPU_OBJECTS:
-        path = out / (name + '.cpp')
-        path.write_text(adapt_driver(name, (driver / (name + '.cpp')).read_text()), encoding='utf-8')
+        if name in J716F_OBJECTS:
+            fname, lang = J716F_OBJECTS[name]
+            path = j716f / fname
+            text = path.read_text(encoding='utf-8')
+        else:
+            fname, lang = name + '.cpp', 'c++'
+            path = out / fname
+            text = adapt_driver(name, (driver / fname).read_text(encoding='utf-8'))
+            path.write_text(text, encoding='utf-8')
         sources.append(path)
     # Initializer publication must happen late, after the kernel registry exists.
     # These hardware objects use original8796 IOService/IOUserClient directly;
     # no original Apple base source, absolute alias or Apple GPU driver is built.
-    includes = [out, board, board / 'pipa', driver, *kits.values(), tree / '.cache/xnu-work/osfmk']
+    includes = [out, board, board / 'pipa', j716f, driver, *kits.values(), tree / '.cache/xnu-work/osfmk']
     objects, failures, initializers = [], [], {}
     glue = out / 'NioGpuLateInit.cpp'
     sources.append(glue)
