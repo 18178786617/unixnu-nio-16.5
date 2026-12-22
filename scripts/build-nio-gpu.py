@@ -80,6 +80,7 @@ def adapt_probe(text):
     text = once(text, 'NativeAdrenoIrq::maskA6xx()', 'NativeAdrenoIrq::mask()')
     text = once(text, 'extern "C" volatile uint64_t native_adreno_submit_phase[7] __attribute__((weak_import));',
                      'extern "C" volatile uint64_t native_adreno_submit_phase[7];')
+    text = once(text, '    if (!&native_adreno_submit_phase) return;\n', '')
     text = once(text, 'if (!gRing || !gCpInit || gRing->setGeneration(6))', 'if (!gRing || !gCpInit)')
     need(text.count('    config.generation = 6;\n') == 2, 'Adreno740 CpInit generation removal anchors changed')
     text = text.replace('    config.generation = 6;\n', '')
