@@ -107,3 +107,4 @@ CONFIG_XNU_CONSTANT_UPLOADS_PROBE=n
 # CI re-trigger 2026-12-22 17:10: remove sheng-fb-half=2 to align with upstream BGRX8888 scanout (sheng-tum has no consumer in linked kernel), run271.
 # CI re-trigger 2026-12-22 17:31: keep 90Hz vsync but drop sheng-vsync-fixed=1 (fixed 90Hz publication froze SpringBoard since 5c5e878; 12-19 14.14fps interactive had no fixed pacing), restore hardware-verified sheng-fb-half=2 color LUT, run272.
 # CI re-trigger 2026-12-22 17:55: run272 disproved sheng-vsync-fixed=1 alone; restore exact 12-19 interactive refresh-attribute behavior (no IOMFBDisplayRefresh 90Hz publication, base getRefreshAttributes) while keeping sheng-vsync=90, run273.
+# CI re-trigger 2026-12-22 17:54: restore owner-staged-apps=1 (official apps union / desktop icons disappeared since run269 removed it); keep 90Hz vsync and 12-19 interactive refresh attributes, run274.
