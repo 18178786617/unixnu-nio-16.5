@@ -1,0 +1,42 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 5b883707c717a5c2205b2e27b4aa92c8ee233202
+Run: 51080073797 / 282
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- nio/ios-16.5-20F66/nio/logs/archive-11-build-nio-gpu.log ---
+14:     return io.open(self, mode, buffering, encoding, errors, newline)
+15:            ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+16: FileNotFoundError: [Errno 2] No such file or directory: '/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/package/j716f/gpu/J716fA650GpuContext.cpp'
+
+--- ci/build-console.log ---
+110:   "_nio_volatile_open_result", referenced from:
+111:       _is_io_service_open_extended in IOUserClient.cpo
+112: ld: symbol(s) not found for architecture arm64
+113: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+114: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+115: make[2]: *** [build_all] Error 2
+116: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+156:     return io.open(self, mode, buffering, encoding, errors, newline)
+157:            ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+158: FileNotFoundError: [Errno 2] No such file or directory: '/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/package/j716f/gpu/J716fA650GpuContext.cpp'
+159: unixnu: python3 failed (1); full log: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/logs/archive-11-build-nio-gpu.log
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871629: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871630: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871631: Undefined symbols for architecture arm64:
+871632:   "_j716f_skip_setup_plist", referenced from:
+871633:       _native_iconstate_prepare in kern_exec.o
+871634:   "_native_legacy_display_late_probe", referenced from:
+871658:   "_nio_volatile_open_result", referenced from:
+871659:       _is_io_service_open_extended in IOUserClient.cpo
+871660: ld: symbol(s) not found for architecture arm64
+871661: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871662: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871663: make[2]: *** [build_all] Error 2
+871664: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+```
