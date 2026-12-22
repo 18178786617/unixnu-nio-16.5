@@ -1,0 +1,63 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: c227aa564db1e5e9d186987a62503957ffa5a087
+Run: 51090024996 / 286
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- nio/ios-16.5-20F66/nio/logs/archive-11-build-nio-gpu.log ---
+8:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-gpu.py", line 41, in need
+9:     raise ValueError(message)
+10: ValueError: A650 real8796 compile failures:
+11: NativeAdrenoUserClient.cpp
+12: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/NativeAdrenoUserClient.cpp:302:102: warning: implicit conversion changes signedness: 'int' to 'uint32_t' (aka 'unsigned int') [-Wsign-conversion]
+13:   302 |     entry->mapped=0;entry->iova=0;entry->mapped_state=false;entry->imported=true;entry->imported_pid=proc_selfpid();
+14:       |                                                                                                     ~^~~~~~~~~~~~~~
+15: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/NativeAdrenoUserClient.cpp:413:93: error: use of undeclared identifier 'task_get_gpu_role'
+16:   413 |         row[0]=uint32_t(proc_selfpid());row[1]=foreground;row[2]=background;row[3]=uint32_t(task_get_gpu_role(current_task()));
+17:       |                                                                                             ^
+18: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/NativeAdrenoUserClient.cpp:523:23: error: use of undeclared identifier 'task_get_gpu_role'
+19:   523 |     submit_->nextRole(task_get_gpu_role(current_task()));
+20:       |                       ^
+21: 1 warning and 2 errors generated.
+
+--- ci/build-console.log ---
+110:   "_nio_volatile_open_result", referenced from:
+111:       _is_io_service_open_extended in IOUserClient.cpo
+112: ld: symbol(s) not found for architecture arm64
+113: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+114: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+115: make[2]: *** [build_all] Error 2
+116: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+150:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-gpu.py", line 41, in need
+151:     raise ValueError(message)
+152: ValueError: A650 real8796 compile failures:
+153: NativeAdrenoUserClient.cpp
+154: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/NativeAdrenoUserClient.cpp:302:102: warning: implicit conversion changes signedness: 'int' to 'uint32_t' (aka 'unsigned int') [-Wsign-conversion]
+155:   302 |     entry->mapped=0;entry->iova=0;entry->mapped_state=false;entry->imported=true;entry->imported_pid=proc_selfpid();
+156:       |                                                                                                     ~^~~~~~~~~~~~~~
+157: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/NativeAdrenoUserClient.cpp:413:93: error: use of undeclared identifier 'task_get_gpu_role'
+158:   413 |         row[0]=uint32_t(proc_selfpid());row[1]=foreground;row[2]=background;row[3]=uint32_t(task_get_gpu_role(current_task()));
+159:       |                                                                                             ^
+160: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/NativeAdrenoUserClient.cpp:523:23: error: use of undeclared identifier 'task_get_gpu_role'
+161:   523 |     submit_->nextRole(task_get_gpu_role(current_task()));
+162:       |                       ^
+163: 1 warning and 2 errors generated.
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871629: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871630: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871631: Undefined symbols for architecture arm64:
+871632:   "_j716f_skip_setup_plist", referenced from:
+871633:       _native_iconstate_prepare in kern_exec.o
+871634:   "_native_legacy_display_late_probe", referenced from:
+871658:   "_nio_volatile_open_result", referenced from:
+871659:       _is_io_service_open_extended in IOUserClient.cpo
+871660: ld: symbol(s) not found for architecture arm64
+871661: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871662: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871663: make[2]: *** [build_all] Error 2
+871664: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+```
