@@ -91,3 +91,4 @@ CONFIG_XNU_CONSTANT_UPLOADS_PROBE=n
 # CI re-trigger 2026-12-22 06:45: align GPU addon prepare with upstream tail after owner Data mount; remove premature head calls and blocking USB addon.start, run255.
 # CI re-trigger 2026-12-22 06:55: fix zzz-boot-progress context after zzya comment line, run256.
 # CI re-trigger 2026-12-22 11:08: align sheng-vsync=60 with official j716f verified artifact-free scanout recipe to remove GPU waitSwap stalls, run257.
+# CI re-trigger 2026-12-22 11:09: revert 60Hz experiment, restore 90Hz target, run258.
