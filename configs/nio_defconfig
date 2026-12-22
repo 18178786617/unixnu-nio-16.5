@@ -120,3 +120,4 @@ CONFIG_XNU_CONSTANT_UPLOADS_PROBE=n
 # ci: re-dispatch run293 after GitHub macOS-15 runner capacity failure
 # ci: re-dispatch run294 after GitHub macOS-15 runner capacity failure
 # ci: re-dispatch run295 after GitHub macOS-15 runner capacity failure
+# ci: re-dispatch run296 after GitHub macOS-15 runner capacity failure
