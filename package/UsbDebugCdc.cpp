@@ -2249,6 +2249,15 @@ static void handleCommand(TerminalSession &s, const char *raw) {
             kind=1;valid=valid&&(argc==4||argc==5);
             if(valid){x0=argv[0];y0=argv[1];x1=argv[2];y1=argv[3];steps=argc==5?argv[4]:16;}
         }
+        // Synthetic gestures need the physical HID device and its IOHIDEventDriver
+        // to be registered first; nio_physical_hid_report(...,true) is idempotent
+        // (create() returns 0 when physicalDevice already exists). Without this,
+        // touch.unlock/tap/swipe all returned -1 and unattended runs never left
+        // the static lock screen.
+        if(valid && nio_physical_hid_report) {
+            char hidrep[512]={};
+            nio_physical_hid_report(hidrep,sizeof(hidrep),true);
+        }
         int rc=kIOReturnBadArgument;
         if(valid && nio_touch_gesture_start)
             rc=nio_touch_gesture_start(kind,x0,y0,x1,y1,steps);
