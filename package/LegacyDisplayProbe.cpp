@@ -988,6 +988,15 @@ void native_legacy_display_probe(void) {
 	// here where the display archive is force-loaded by the kernel link.
 	extern void alioth_buttons_probe(void) __attribute__((weak_import));
 	if (&alioth_buttons_probe) alioth_buttons_probe();
+	// J716F DPU direct scanout (same SM8250 SoC as Lenovo TB-J716F). Probe the
+	// DPU/SMMU from this boot-thread entry, before the display instance is
+	// created -- the same point J716fLegacyDisplayProbe.cpp:344 calls it. Running
+	// this from a CDC command thread instead hung the device (removed in 22b70b2),
+	// so the call belongs here on the boot thread. By default it is read-only
+	// observation; dpu-scanout>=1 installs the stage-1 window that the display's
+	// sheng-dpu-scanout>=2 zero-copy path then uses.
+	extern void j716f_dpu_probe(void) __attribute__((weak_import));
+	if (&j716f_dpu_probe) j716f_dpu_probe();
 	void *handle = OSMetaClass::preModLoad(g_kernel_kmod_info.name);
 	if (!handle) {
 		native_legacy_verdict("preModLoad");

@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Build fixed GopFramebuffer on the measured20F66 Legacy ABI, CPU GOP only.
+"""Build fixed GopFramebuffer on the measured20F66 Legacy ABI.
 
 The original family remains prelinked byte-for-byte. Reference declarations
-supply compiler slot names only and never enter the archive. No old display,
-IOSurface, DPU or GPU absolute binding is accepted.
+supply compiler slot names only and never enter the archive. Direct scanout
+uses the J716F-proven SM8250 DPU path (J716fDpuScanout.cpp + staged constants);
+it is opt-in via dpu-scanout>=1 and sheng-dpu-scanout>=2, so the default boot
+keeps the measured CPU copy path. No old display/IOSurface absolute binding
+and no foreign GPU absolute binding is accepted.
 """
 import hashlib
 import importlib.util
@@ -111,12 +114,28 @@ def between(text, begin, end, replacement):
 
 
 def adapt(text):
-    # SM8550 registers and GPU fence policy are not a valid NIO CPU backend.
-    text = between(text, '// Direct scanout (sheng-dpu-scanout=2):', '// The swap lifecycle:', '')
-    text = between(text, '    // Direct scanout state, used on the work loop only.',
-                   '    bool vsyncWanted() const {', '')
-    text = once(text, 'static NativeLegacyDisplay *gDirectDisplay=nullptr;\n', '')
-    text = once(text, 'extern "C" void native_legacy_direct_snapshot(void);\n', '')
+    # J716F DPU direct scanout on SM8250 (NIO is the same SoC as Lenovo TB-J716F).
+    # The upstream 19ef3a75 source carries the full zero-copy VIG path; the
+    # previous CPU-GOP-only build deleted it and its fence policy. Keep the path
+    # verbatim and stage only the SM8250 DPU constants into it, exactly as
+    # build-j716f-display-keystore.py does:
+    #   kCtlFlush 0x15018 -> 0x1018 (CTL0_FLUSH, MDP 6.0 not 9.2)
+    #   kBootIova 0xb8000000 -> 0x9c000000 (NIO boot GOP physical, DarwinBoot marker)
+    #   kBootStride 0x2fa0 -> 0x2800 (J716F/NIO panel stride)
+    #   MDP window 0xae01000 range 0x8f000 -> 0x84000 (SM8250 MDP block size)
+    dpu_const_anchor = 'static constexpr uint32_t kVig[2]={0x4000,0x6000},kCtlFlush=0x15018,kBootIova=0xb8000000U,kBootStride=0x2fa0;'
+    dpu_range_anchor = 'IODeviceMemory *memory=IODeviceMemory::withRange(0xae01000,0x8f000);'
+    text = once(text, dpu_const_anchor,
+                'static constexpr uint32_t kVig[2]={0x4000,0x6000},kCtlFlush=0x1018,kBootIova=0x9c000000U,kBootStride=0x2800;')
+    text = once(text, dpu_range_anchor,
+                'IODeviceMemory *memory=IODeviceMemory::withRange(0xae01000,0x84000);')
+    # Both read-only observation symbols and the ADC fence hook are retained:
+    # native_ufs_dpu_* are weak_import so a build without the J716fDpuScanout
+    # component (which defines them strong) still links on the CPU copy path.
+    text = once(text, 'static NativeLegacyDisplay *gDirectDisplay=nullptr;\n',
+                      'static NativeLegacyDisplay *gDirectDisplay=nullptr;\n')
+    text = once(text, 'extern "C" void native_legacy_direct_snapshot(void);\n',
+                      'extern "C" void native_legacy_direct_snapshot(void);\n')
     text = once(text, 'extern "C" {volatile uint32_t native_legacy_surfaces[14];}',
                 'extern "C" {volatile uint32_t native_legacy_surfaces[14]={};}')
     text = once(text, 'volatile uint32_t native_legacy_ring_count;volatile uint64_t native_legacy_snap[64][2];volatile uint32_t native_legacy_snap_count;volatile uint32_t native_legacy_swapstat[16];',
@@ -125,32 +144,44 @@ def adapt(text):
                 'extern "C" {volatile uint64_t native_legacy_early_retires=0,native_legacy_early_failures=0;}')
     text = once(text, 'extern "C" {volatile uint64_t native_legacy_swap_timeouts;}',
                 'extern "C" {volatile uint64_t native_legacy_swap_timeouts=0;}')
-    text = once(text, 'extern "C" void native_legacy_direct_snapshot(void) {if(gDirectDisplay)gDirectDisplay->snapshot();}\n', '')
-    text = once(text, 'extern "C" uint32_t native_ufs_dpu_map(unsigned slot,const uint64_t *pages,unsigned count) __attribute__((weak_import));\n', '')
-    text = once(text, 'extern "C" volatile uint32_t native_ufs_dpu_state __attribute__((weak_import));\n', '')
-    text = once(text, 'uint32_t submitted=0,retired=0;uint32_t outstanding=0;\n        if(&native_adreno_fences && native_adreno_fences(&submitted,&retired)){const int32_t d=int32_t(submitted-retired);outstanding=d>0?(d>255?255:uint32_t(d)):0;}',
-                'uint32_t outstanding=0; // CPU path: no GPU work or fence is announced.')
-    text = once(text, '        startVsync();startDirect();return true;', '        startVsync();return true;')
-    text = between(text, '        directToBoot();latchRequest=nullptr;pendingSlot=-1;',
-                   '        if(logicalPM){PMstop();logicalPM=false;}', '')
-    text = between(text, '        if(directOn && !half && !gpuBypass && latchRequest)',
-                   '        stat(7);note(7,-1,request);', '')
-    text = text.replace('            directToBoot();\n', '')
-    # Hardware bisect: 12-18 alive (c352286) and 12-19 12:27 interactive
-    # (14.14 fps, sheng-vsync=90) both had setDisplayRefreshProperties() OFF and
-    # getRefreshAttributes() delegating to the base family. 5c5e878 restored
-    # IOMFBDisplayRefresh publication at 90Hz and SpringBoard froze on the lock
-    # screen ever since (run260/261/264/265/267/271/272 all <=1 offer/10s while
-    # vsync keeps sending 90Hz). run272 also disproved that sheng-vsync-fixed=1
-    # alone was responsible: removing the fixed lock without removing this
-    # publication still froze. Keep sheng-vsync=90 (90Hz panel/vsync) and
-    # restore the exact 12-19 interactive refresh-attribute behavior.
-    text = once(text, '        if(primary && hz>60 && hz<=240)native_legacy_set_refresh_properties(this);',
-                     '        if(hz>60)native_legacy_backend_guard(287,this,__builtin_return_address(0));')
-    text = between(text, '    bool getRefreshAttributes(uint64_t *words,bool fixed) override {',
-                   '    // A swap the client submitted while the previous one was still on its way',
-                   '    bool getRefreshAttributes(uint64_t *words,bool fixed) override {\n'
-                   '        return IOMobileFramebufferLegacy::getRefreshAttributes(words,fixed);\n    }\n')
+    text = once(text, 'extern "C" void native_legacy_direct_snapshot(void) {if(gDirectDisplay)gDirectDisplay->snapshot();}\n',
+                      'extern "C" void native_legacy_direct_snapshot(void) {if(gDirectDisplay)gDirectDisplay->snapshot();}\n')
+    # weak_import references to the J716fDpuScanout component are upstream
+    # verbatim; keep them so the DPU build resolves them strong and a CPU-only
+    # build still links with the weak stubs in package/LinkStubs.c.
+    text = once(text, 'extern "C" uint32_t native_ufs_dpu_map(unsigned slot,const uint64_t *pages,unsigned count) __attribute__((weak_import));\n',
+                      'extern "C" uint32_t native_ufs_dpu_map(unsigned slot,const uint64_t *pages,unsigned count) __attribute__((weak_import));\n')
+    text = once(text, 'extern "C" volatile uint32_t native_ufs_dpu_state __attribute__((weak_import));\n',
+                      'extern "C" volatile uint32_t native_ufs_dpu_state __attribute__((weak_import));\n')
+    # Direct-scanout lifecycle calls stay: startDirect() is a no-op unless
+    # sheng-dpu-scanout>=2 AND native_ufs_dpu_state bit31 (stage-1 installed by
+    # j716f_dpu_probe with dpu-scanout>=1). Default boot keeps the CPU copy path.
+    text = once(text, '        startVsync();startDirect();return true;',
+                      '        startVsync();startDirect();return true;')
+    text = once(text, '        directToBoot();latchRequest=nullptr;pendingSlot=-1;',
+                      '        directToBoot();latchRequest=nullptr;pendingSlot=-1;')
+    text = once(text, '        if(directOn && !half && !gpuBypass && latchRequest)',
+                      '        if(directOn && !half && !gpuBypass && latchRequest)')
+    text = once(text, '            directToBoot();\n', '            directToBoot();\n')
+    # J716F-proven fixed-rate publication. The original 20F66 source already
+    # carries the real setDisplayRefreshProperties + getRefreshAttributes logic;
+    # R87 over-deleted it while avoiding high refresh, which also removed the
+    # safe 60 Hz fixed path. J716F proves sheng-vsync=60 + sheng-vsync-fixed=1
+    # publishes IOMFBDisplayRefresh and pins the render server at 1/60 s. Without
+    # it the generic 24-60 Hz range lets a missed 1/60 s settle at 24 Hz, which
+    # is exactly the measured 24.6 fps / 41.7 ms swap cadence on NIO.
+    text = once(text, '        unsigned hz=native_legacy_refresh_hz();\n'
+                      '        if(primary && hz>60 && hz<=240)native_legacy_set_refresh_properties(this);',
+                      '        unsigned hz=native_legacy_refresh_hz();\n'
+                      '        unsigned locked=0;PE_parse_boot_argn("sheng-vsync-fixed",&locked,sizeof(locked));\n'
+                      '        if(primary && (hz>60 || (hz && locked==1)) && hz<=240)native_legacy_set_refresh_properties(this);')
+    text = once(text, '        if(hz<=60 || hz>240)return true;\n'
+                      '        unsigned locked=0;PE_parse_boot_argn("sheng-vsync-fixed",&locked,sizeof(locked));',
+                      '        unsigned locked=0;PE_parse_boot_argn("sheng-vsync-fixed",&locked,sizeof(locked));\n'
+                      '        if(!hz || hz>240 || (hz<=60 && locked!=1))return true;')
+    # R87 also replaced the whole getRefreshAttributes body with a bare base
+    # call and dropped the extern declaration. Keep the original measured
+    # 60 Hz body and declaration so the fixed path above stays linkable.
     # R90: original20F66 selector74 sets only x1=index,x2=count,x3=64byte key.
     # x4 is still the original user-client target, not a fourth output pointer.
     # The old *mask store overwrote that object's vptr before MIG released it.
@@ -162,12 +193,20 @@ def adapt(text):
         '        if(!count || !key)return kIOReturnBadArgument;\n'
         '        *count=0;bzero(key,64);return kIOReturnUnsupported;\n    }')
     # The kernel console masks DarwinBoot physical marker bits before mapping.
-    need(text.count('video.v_baseAddr!=bootMapping->getPhysicalAddress()') == 1, 'CPU GOP marker comparison')
+    # Two call sites now: the CPU copy path and the direct-scanout snapshot()
+    # (the latter was removed in the CPU-GOP-only build). Both compare the
+    # DarwinBoot GOP physical address, which carries 2 marker bits, against the
+    # kernel's unmarked mapping; mask both, or snapshot() silently refuses and
+    # the diagnostic screenshot shows stale boot memory.
+    need(text.count('video.v_baseAddr!=bootMapping->getPhysicalAddress()') == 2, 'CPU GOP + snapshot marker comparison')
     text = text.replace('video.v_baseAddr!=bootMapping->getPhysicalAddress()', '(video.v_baseAddr&~3ULL)!=bootMapping->getPhysicalAddress()')
     text = once(text, 'blank.v_baseAddr!=bootMapping->getPhysicalAddress()', '(blank.v_baseAddr&~3ULL)!=bootMapping->getPhysicalAddress()')
     text = once(text, 'mapping->getPhysicalAddress()==video.v_baseAddr', 'mapping->getPhysicalAddress()==(video.v_baseAddr&~3ULL)')
-    for forbidden in ('0xae01000', 'kVig[', 'startDirect(', 'native_ufs_dpu_', 'directToBoot(', 'gpuWrote('):
-        need(forbidden not in text, 'foreign direct/GPU controller execution remains: ' + forbidden)
+    for required in ('0xae01000', 'kVig[', 'startDirect(', 'native_ufs_dpu_', 'directToBoot(', 'gpuWrote('):
+        need(required in text, 'J716F direct-scanout path missing: ' + required)
+    need('kCtlFlush=0x1018' in text and 'kBootIova=0x9c000000U' in text and
+         'kBootStride=0x2800' in text and 'withRange(0xae01000,0x84000)' in text,
+         'SM8250 DPU constants not staged into direct scanout')
     need('IOMobileFramebufferLegacy::start(provider)' in text and
          'IOMobileFramebufferLegacy::completeCurrentSwap();' in text and
          'native_legacy_copy_pixels(' in text, 'original lifecycle/CPU copy absent')
@@ -808,6 +847,17 @@ def main():
     probe = tree/'kits/nio/LegacyDisplayProbe.cpp'
     need(probe.is_file(), 'resolved board display source missing')
     compile_one(probe,out/'LegacyDisplayProbe.o')
+    # J716F DPU direct-scanout probe: the strong definitions of
+    # native_ufs_dpu_map / native_ufs_dpu_state / j716f_dpu_check and the
+    # j716f_dpu_probe() entry the display probe calls. Header is C-only and
+    # lives beside the board source; stage both into the build dir so the
+    # compile record's include path resolves them.
+    dpu_src = device/'package/J716fDpuScanout.cpp'
+    dpu_hdr = device/'package/J716fDpuSmmu.h'
+    need(dpu_src.is_file() and dpu_hdr.is_file(), 'J716F DPU scanout source/header missing')
+    (out/'J716fDpuSmmu.h').write_bytes(dpu_hdr.read_bytes())
+    (out/'J716fDpuScanout.cpp').write_bytes(dpu_src.read_bytes())
+    compile_one(out/'J716fDpuScanout.cpp',out/'J716fDpuScanout.o')
     (out/'NativeKeyStoreEvents.cpp').write_text(keytext,encoding='utf-8',newline='\n')
     compile_one(out/'NativeKeyStoreEvents.cpp',out/'NativeKeyStoreEvents.o')
     keyprobe=tree/'kits/nio/NioKeyStoreProbe.cpp'
@@ -901,7 +951,7 @@ def main():
     asm=out/'original-bindings.S';bound=out/'original-bindings.o'
     asm.write_text(''.join('.globl %s\n.set %s, %#x\n'%(name,name,address)for name,address in sorted(bindings.items())))
     subprocess.run(['xcrun','clang','-target',TRIPLE,'-Werror','-Wno-incompatible-sysroot','-c',str(asm),'-o',str(bound)],check=True)
-    objects=[out/'LegacyDisplayProbe.o',out/'NioKeyStoreNotifyProbe.o',out/'NioNovatekTouch.o',out/'ButtonProbe.o',out/'hid-bindings.o',bound]
+    objects=[out/'LegacyDisplayProbe.o',out/'J716fDpuScanout.o',out/'NioKeyStoreNotifyProbe.o',out/'NioNovatekTouch.o',out/'ButtonProbe.o',out/'hid-bindings.o',bound]
     for name in ('NativeLegacyDisplay','NativeGOPPresenter','NativeKeyStoreEvents','NioHidInput20F66'):
         original=out/(name+'.o');late=out/(name+'.late.o')
         subprocess.run(['llvm-objcopy','--remove-section=__DATA,__mod_init_func',str(original),str(late)],check=True)
@@ -914,7 +964,7 @@ def main():
     subprocess.run(['xcrun','ar','rcs',str(archive),*map(str,objects)],check=True)
     aes=load('actual_gop_archive_verifier',device/'scripts/build-nio-aes.py')
     aes.verify_archive(archive.read_bytes(),{p.name:p.read_bytes()for p in objects})
-    source_files=[Path(__file__),probe,keyprobe,hidprobe,touchprobe,buttonsprobe,out/'NioTouchFirmware.h',out/'NioHidDeviceABI20F66.h',out/'NioTouchEdgeABI20F66.h',out/'NativeKeyStoreEvents.cpp',*[out/name for name in HASHES],out/'OriginalLegacyFramebufferABI.h']
+    source_files=[Path(__file__),probe,dpu_src,dpu_hdr,keyprobe,hidprobe,touchprobe,buttonsprobe,out/'NioTouchFirmware.h',out/'NioHidDeviceABI20F66.h',out/'NioTouchEdgeABI20F66.h',out/'NativeKeyStoreEvents.cpp',*[out/name for name in HASHES],out/'OriginalLegacyFramebufferABI.h']
     report={'source':SOURCE,'keyevents_source':KEYEVENTS_SOURCE,'keyevents_mode':'genuine-IOKit-notifications-and-verified-blank-volatile-readonly-state',
             'donor':DONOR,'original_family_text_sha256':FAMILY_SHA,'virtual_entries':SLOTS,
             'instance_bytes':SIZE,'pure_slots':list(PURE),'owned_entries':own,'bindings':{k:hex(v)for k,v in bindings.items()},
@@ -924,7 +974,11 @@ def main():
             'NIO_sensor_firmware_sha256':hashlib.sha256(firmware_bytes).hexdigest(),
             'archive_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),
             'source_sha256':{str(p.relative_to(tree)):hashlib.sha256(p.read_bytes()).hexdigest()for p in source_files},
-            'CPU_GOP_only':True,'foreign_DPU_code_removed':True,'reference_is_not_archived':True,'runtime_verified':False}
+            'CPU_GOP_only':False,'J716F_DPU_direct_scanout':True,
+            'DPU_staged_constants':{'kCtlFlush':'0x1018','kBootIova':'0x9c000000','kBootStride':'0x2800','mdp_range':'0x84000'},
+            'DPU_opt_in_bootargs':{'dpu-scanout':'>=1 stage-1 SMMU','sheng-dpu-scanout':'>=2 zero-copy VIG'},
+            'default_boot_path':'CPU copy (DPU off until both boot-args set)',
+            'reference_is_not_archived':True,'runtime_verified':False}
     (out/'build-report.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report,indent=2))
 
