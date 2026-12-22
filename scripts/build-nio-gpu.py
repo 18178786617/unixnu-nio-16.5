@@ -223,9 +223,10 @@ def adapt_driver(name, text):
         text = once(text,
             'role==PRIO_DARWIN_GPU_DENY || role==PRIO_DARWIN_GPU_BACKGROUND || role==PRIO_DARWIN_GPU_UTILITY',
             'false')
-        need('task_get_gpu_role' in text and 'PRIO_DARWIN_GPU_' not in text,
+        need('task_get_gpu_role(current_task())' in text,
              'UserClient 8796 role adaptation anchors changed')
         text = text.replace('task_get_gpu_role(current_task())', '0')
+        need('task_get_gpu_role' not in text, 'UserClient 8796 role query remained')
     return text
 
 
