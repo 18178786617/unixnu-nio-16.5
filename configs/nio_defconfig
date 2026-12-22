@@ -92,3 +92,4 @@ CONFIG_XNU_CONSTANT_UPLOADS_PROBE=n
 # CI re-trigger 2026-12-22 06:55: fix zzz-boot-progress context after zzya comment line, run256.
 # CI re-trigger 2026-12-22 11:08: align sheng-vsync=60 with official j716f verified artifact-free scanout recipe to remove GPU waitSwap stalls, run257.
 # CI re-trigger 2026-12-22 11:09: revert 60Hz experiment, restore 90Hz target, run258.
+# CI re-trigger 2026-12-22 11:37: port J716F self-sustaining vsync watchdog to 90Hz: ungate tick/rearm from unknown iOS16.5 client queue offset, add upstream +5592 slot, run259.

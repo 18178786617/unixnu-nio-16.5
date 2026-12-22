@@ -189,7 +189,8 @@ def adapt(text):
     need(text.count('        native_legacy_vsync_notify(this,now,mach_continuous_time(),vsyncInterval);') == 1,
          'vsyncTick fire anchor')
     # R147 measured: the client queue head is not at the old 0x1380 guess.
-    # Accept any of the three measured slots as a live vsync client.
+    # Accept the measured 20F66 slots plus upstream J716F's exact +5592
+    # (0x15d8) offset, which is inside this 0x1660 family instance.
     need(text.count('        const void *head=nullptr;memcpy(&head,reinterpret_cast<const unsigned char *>(this)+kLegacyVsyncClients,sizeof(head));return head;') == 1,
          'vsyncWanted body anchor')
     text = text.replace(
@@ -197,10 +198,25 @@ def adapt(text):
         '        const void *head=nullptr;const unsigned char *at=reinterpret_cast<const unsigned char *>(this);\n'
         '        memcpy(&head,at+kLegacyVsyncClients,sizeof(head));\n'
         '        if(head)return true;\n'
+        '        memcpy(&head,at+0x15d8,sizeof(head));\n'
+        '        if(head)return true;\n'
         '        memcpy(&head,at+0x1228,sizeof(head));\n'
         '        if(head)return true;\n'
         '        memcpy(&head,at+0x1380,sizeof(head));\n'
         '        return head!=nullptr;', 1)
+    # Upstream J716F (drivers/GopFramebuffer/NativeLegacyDisplay.cpp) keeps its
+    # work-loop refresh tick running at vsyncHz while the render server is
+    # alive; on iOS16.5 the exact 20F66 client-queue head is not known, so the
+    # vsyncWanted() gate can leave the compositor without a clock and freeze the
+    # lock screen (one swap per minute, 500 ms GOPWAIT timeouts, no offers).
+    # native_legacy_vsync_notify is the unchanged 20F66 sender and walks the
+    # client queue safely when it is empty, so let the J716F watchdog arm the
+    # tick whenever sheng-vsync is set and keep re-arming every vsyncInterval.
+    need(text.count('        if(!vsyncWanted()){native_legacy_vsync_observed(2,vsyncHz);return;}') == 1,
+         'vsyncTick gate anchor')
+    text = text.replace(
+        '        if(!vsyncWanted()){native_legacy_vsync_observed(2,vsyncHz);return;}',
+        '        if(!vsyncWanted())native_legacy_vsync_observed(2,vsyncHz);', 1)
     need(text.count('extern "C" void native_legacy_gpu_complete(void *display,int status)') == 1,
          'display tail anchor')
     need(text.count('public:\n') == 1, 'single public boundary anchor')
@@ -233,7 +249,7 @@ def adapt(text):
         '    // client waits. Runs on the work loop, inside the class so the\n'
         '    // protected timer/armed/next state is accessible.\n'
         '    bool restartVsync() {\n'
-        '        if(!vsyncTimer || !vsyncWanted())return false;\n'
+        '        if(!vsyncTimer)return false;\n'
         '        const uint64_t now=mach_absolute_time();\n'
         '        if(vsyncArmed && now-gVsyncLastTick<=8*gVsyncTickInterval)return false;\n'
         '        vsyncArmed=true;vsyncNext=now+gVsyncTickInterval;\n'
@@ -245,7 +261,6 @@ def adapt(text):
         '    }\n'
         '    // Called by the USB watchdog off the work loop; touches only class state.\n'
         '    int kickWatchdog() {\n'
-        '        if(!vsyncWaiting())return 0;\n'
         '        const uint64_t interval=gVsyncTickInterval;\n'
         '        if(!interval)return 0;\n'
         '        const uint64_t now=mach_absolute_time();\n'
