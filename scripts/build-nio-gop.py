@@ -796,7 +796,7 @@ def main():
             text = once(text, '    native_gop_wait_reasons[3]=native_gop_wait_reasons[3]+1;\n    swap.delivered=true;',
                 '    native_gop_wait_reasons[3]=native_gop_wait_reasons[3]+1;\n'
                 '    {const uint32_t n=native_gop_phase_ring_count;for(unsigned i=0;i<16;++i){volatile uint64_t *at=native_gop_phase_ring[((n+15-i)&15)];\n'
-                '     if(at[0]==sequence){at[2]=native_gop_now_us();break;}}}\n'
+                '     if(at[0]==swap.sequence){at[2]=native_gop_now_us();break;}}}\n'
                 '    swap.delivered=true;')
             text = once(text, '    auto done=swap;swap={};\n    IOLockUnlock(gate);\n    OSSafeReleaseNULL(done.map);',
                 '    auto done=swap;swap={};\n    IOLockUnlock(gate);\n'
