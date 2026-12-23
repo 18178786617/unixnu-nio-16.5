@@ -57,6 +57,12 @@ RUNTIME_PRESENT_144_PRIMED_SHA = '936597663ae1d36fcf0af4280ece6b316c22e058dcd50e
 # completions, CRC Chinese home screen). NativeAdrenoMetal 73888 bytes is the only code
 # delta vs present144b-primed; no wallpaper/primelist overlay.
 RUNTIME_SCANOUT_4E_SHA = 'e5c9847797025bef5815171f09d87cef9e4401c82e691be81ab613579a561d1e'
+# J716F-aligned addon: same three exact iOS16.5 signed executables as scanout4e,
+# plus the J716F gpuaddon metadata set (CodeResources, gpu-build.json, .publish,
+# and the 133-path iOS16.5 NativeAdrenoMetal.primelist).
+RUNTIME_J716F_ALIGNED_SHA = '386e1f6b2a61c6eee0b9f9a423579444de9a7f9eff94512a107d4aaf9048410d'
+# 12-18 20:29 real-Metal capability-answer addon (scanout4k) + J716F metadata set.
+RUNTIME_J716F_4K_SHA = '7ae7dbacc3f49b30c666e535544699e401cd811f8438f81940b29ac968772d9a'
 # R146: primed addon + all three iOS16.5 WWDC2022 wallpaper layers as PNG (the
 # Foreground Body.HEIC and Floating Arm.HEIC overlays the A650 cannot decode).
 RUNTIME_PRESENT_144_WALLFULL_SHA = '29957dad0bf73257e09e023186a6f2663c3c965af4f391500552cc61c07f0d55'
@@ -78,6 +84,10 @@ RUNTIME_ADDON_PACKS = {
                                     'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
     RUNTIME_SCANOUT_4E_SHA: (73888, 'c8ef3469a5242cdc8bdbf32ed3b90c59c13b288537c64b2ecff2b2501672f3b3',
                              'b5475a28b73d259e3b677106dc37971abc518045'),
+    RUNTIME_J716F_ALIGNED_SHA: (73888, 'c8ef3469a5242cdc8bdbf32ed3b90c59c13b288537c64b2ecff2b2501672f3b3',
+                                'b5475a28b73d259e3b677106dc37971abc518045'),
+    RUNTIME_J716F_4K_SHA: (74496, 'da9546685241178920c590799c3febf1434c5b61e0e088a3483115e9ceee0207',
+                           '02ac3cb4f420994365ac7ee547c080d2ed2d76e5'),
     RUNTIME_PRESENT_144_WALLFULL_SHA: (75440, 'f4490fddded62dc09e549662b13ff8f8041ad1243db5a63a91eb6614e55548db',
                                       'e723bea8764f62e306f72fa18edd2db6c4c63ea8'),
     RUNTIME_WIFI_ADDON_SHA: (75440, 'f4490fddded62dc09e549662b13ff8f8041ad1243db5a63a91eb6614e55548db',
@@ -121,6 +131,8 @@ GPU_ADDON_KINDS = {
     RUNTIME_PRESENT_144_SHA: 'R144-local-ios16-gpu-cached-scanout',
     RUNTIME_PRESENT_144_PRIMED_SHA: 'R145-local-ios16-gpu-cached-scanout-shader-primed',
     RUNTIME_SCANOUT_4E_SHA: 'R129-hardware-verified-j716f-phase4b-scanout4e',
+    RUNTIME_J716F_ALIGNED_SHA: 'R147-local-ios16-j716f-aligned-addon-primelist-publish',
+    RUNTIME_J716F_4K_SHA: 'R148-local-ios16-j716f-4k-capability-answers-primelist',
     RUNTIME_PRESENT_144_WALLFULL_SHA: 'R146-local-ios16-primed-plus-3layer-wallpaper-png',
     RUNTIME_WIFI_ADDON_SHA: 'R217-local-ios16-wifi-userland-launchd-supplicant-sc',
     RUNTIME_WIFI_SC_ONLY_SHA: 'R222-local-ios16-wifi-sc-only-overlay',
@@ -199,7 +211,10 @@ def runtime_addon_cdhashes(addon):
             'addons/NativeAdrenoMetal.publish', 'addons/NativeAdrenoMetal.clients',
             # iOS16.5 shader primelist (133 metallibs) is config consumed by the
             # runtime dylib, not part of the signed Metal executable identity.
-            'addons/NativeAdrenoMetal.primelist')
+            'addons/NativeAdrenoMetal.primelist',
+            # J716F gpuaddon bundle metadata: resource seal and pinned build recipe.
+            'addons/NativeAdrenoMetal.bundle/_CodeSignature/CodeResources',
+            'addons/NativeAdrenoMetal.bundle/gpu-build.json')
         # R221 Wi-Fi userland overlay: launchd cache / supplicant / SystemConfiguration
         # ride along in the same NGPUADD2 but are not part of the Metal probe's signed
         # identity (their own CDHash is pinned separately as WIFI_SUPPLICANT_CDHASH /
@@ -471,7 +486,7 @@ def validate_local_bootargs(command, original_kernel):
                 'offline-mobile-graphics-load=1', 'offline-legacy-register=1',
                 'offline-legacy-phase=4', 'offline-legacy-gop=1', 'offline-legacy-unit-scale=2',
                 'offline-legacy-pm=1', 'offline-legacy-validate=1', 'offline-legacy-transfer=1',
-                'offline-legacy-cpu-present=1', 'alioth-bt=1', 'jw=1', 'owner-staged-apps=1', 'sheng-vsync=90', 'sheng-cpufreq=1', 'nio-fb-bgra=1', 'sheng-fb-half=2', 'nio-zh-cn=1')
+                'offline-legacy-cpu-present=1', 'alioth-bt=1', 'jw=1', 'owner-staged-apps=1', 'sheng-vsync=90', 'sheng-cpufreq=1', 'nio-fb-bgra=1', 'fb-gpu=1', 'dpu-scanout=2', 'sheng-dpu-scanout=2')
     tokens = command.split()
     if any(tokens.count(token) != 1 for token in required):
         raise ValueError('Local command line lost or duplicated an actual required consumer')
@@ -1308,7 +1323,7 @@ args = "native-ufs-root=1 j716f-usb=1 sheng-data-persist=0 sheng-smp=1 armcpu-se
         # under early-retire, so this must never be the default recovery path.
         scanout = os.environ.get('NIO_GPU_SCANOUT') == '1'
         extra = 'sheng-gpu-addon=1' + (' sheng-fb-gpu=1' if scanout else '')
-        menu = menu.replace('nio-zh-cn=1"', 'nio-zh-cn=1 ' + extra + '"')
+        menu = menu.replace('sheng-gpu-addon=1"', 'sheng-gpu-addon=1 ' + extra + '"')
     cfg = tomllib.loads(menu)
     if cfg['boot']!={'timeout':0,'default':'xnu'} or cfg['ui']['console']!='none' or cfg['ui']['logo'] is not False:
         raise ValueError('Actual handoff must boot XNU directly without normal UI/countdown')
