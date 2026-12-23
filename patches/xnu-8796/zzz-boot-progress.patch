@@ -79,7 +79,7 @@ index fc0d333..e59c50a 100644
  	uint32_t i;
  	int error;
  	vm_map_t map = current_map();
-@@ -7930,13 +7935,24 @@ load_init_program(proc_t p)
+@@ -7930,13 +7935,20 @@ load_init_program(proc_t p)
  	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size, VM_FLAGS_ANYWHERE, VM_KERN_MEMORY_NONE);
  	user_addr_t init_envp = USER_ADDR_NULL;
  	/* GPU addon prepare runs at native_owner_data_prepare tail, after owner Data mount (upstream placement). */
@@ -94,13 +94,9 @@ index fc0d333..e59c50a 100644
  	int data_error = native_owner_data_prepare(p, (user_addr_t)scratch_addr);
 +	boot_progress_stage("Data mount returned");
  	if (data_error) panic("offline scratch Data mount failed: %d", data_error);
-+#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
 +	extern int sheng_boot_watchdog_policy(void *, uint64_t);
-+	boot_progress_stage("temporary watchdog launch policy enter");
 +	int policy_error=sheng_boot_watchdog_policy(p, (uint64_t)scratch_addr);
 +	if (policy_error) panic("sheng watchdog launch policy failed: %d", policy_error);
-+	boot_progress_stage("temporary watchdog launch policy ready");
-+#endif
  #endif
  #if CONFIG_MEMORYSTATUS
  	(void) memorystatus_init_at_boot_snapshot();
