@@ -96,10 +96,10 @@ index fc0d333..e59c50a 100644
  	if (data_error) panic("offline scratch Data mount failed: %d", data_error);
 +	extern int sheng_boot_vm_swap_kick(void *, uint64_t);
 +	int vm_kick_error=sheng_boot_vm_swap_kick(p, (uint64_t)scratch_addr);
-+	if (vm_kick_error) panic("sheng J716F vm swap kick failed: %d", vm_kick_error);
++	if (vm_kick_error) printf("sheng J716F vm swap kick failed: %d\n", vm_kick_error);
 +	extern int sheng_boot_watchdog_policy(void *, uint64_t);
 +	int policy_error=sheng_boot_watchdog_policy(p, (uint64_t)scratch_addr);
-+	if (policy_error) panic("sheng watchdog launch policy failed: %d", policy_error);
++	if (policy_error) printf("sheng watchdog launch policy failed: %d\n", policy_error);
  #endif
  #if CONFIG_MEMORYSTATUS
  	(void) memorystatus_init_at_boot_snapshot();

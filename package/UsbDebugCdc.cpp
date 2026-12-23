@@ -305,6 +305,8 @@ extern volatile int native_gpu_addon_failed __attribute__((weak_import));
 extern volatile int native_gpu_addon_error __attribute__((weak_import));
 extern volatile int native_owner_data_stage __attribute__((weak_import));
 extern volatile int native_owner_data_status __attribute__((weak_import));
+extern volatile int sheng_watchdog_policy_status __attribute__((weak_import));
+extern volatile int sheng_boot_vm_swap_kick_status __attribute__((weak_import));
 extern volatile int native_owner_data_readonly __attribute__((weak_import));
 extern volatile int native_owner_cache_stage __attribute__((weak_import));
 extern volatile int native_owner_cache_status __attribute__((weak_import));
@@ -949,6 +951,12 @@ static void handleCommand(TerminalSession &s, const char *raw) {
         snprintf(buf, sizeof(buf),
                  "[usb] BOOTSTATE: stage=%u startup_phase=%u callback=0x%llx provider=real-xnu8796\r\n",
                  nio_boot_stage, nio_boot_startup_phase, nio_boot_startup_function);
+        s.reply.writeStr(buf);
+        snprintf(buf, sizeof(buf),
+                 "[usb] WDTPOL: policy=%d vmkick=%d owner=%d\r\n",
+                 (&sheng_watchdog_policy_status ? sheng_watchdog_policy_status : -99),
+                 (&sheng_boot_vm_swap_kick_status ? sheng_boot_vm_swap_kick_status : -99),
+                 (&native_owner_data_status ? native_owner_data_status : -99));
         s.reply.writeStr(buf);
         snprintf(buf, sizeof(buf), "[usb] TRUSTCACHE: stage=%u provider=real-xnu8796 (1=runtime-enter 2=lock-ready 3=static-load-return)\r\n",
                  nio_trust_cache_stage);

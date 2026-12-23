@@ -19,6 +19,7 @@ extern int vm_swap_enabled;
 extern clock_sec_t vm_swapfile_last_failed_to_create_ts;
 extern lck_mtx_t vm_swap_data_lock;
 extern boolean_t vm_swapfile_create_needed;
+extern void thread_wakeup(event_t);
 
 volatile int sheng_boot_vm_swap_kick_status = -1;
 
