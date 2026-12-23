@@ -334,7 +334,9 @@ def main():
     sources += [probe, board / 'pipa/A650Gmu.c', firmware_path, board / 'NioGpuHardware.cpp']
     policy = out / 'BootWatchdogPolicy.c'
     policy.write_bytes((Path(__file__).resolve().parent / 'BootWatchdogPolicy.c').read_bytes())
-    sources += [policy]
+    vm_kick = out / 'BootVmSwapKick.c'
+    vm_kick.write_bytes((Path(__file__).resolve().parent / 'BootVmSwapKick.c').read_bytes())
+    sources += [policy, vm_kick]
     sources += sorted(kits['ArmSmmu4K'].glob('ArmSmmu4K*.c'))
     sources += [kits['AdrenoPM4'] / 'AdrenoPM4.c']
     sources += [kits['AdrenoFirmware'] / (name + '.c') for name in ('AdrenoFirmware', 'AdrenoHfi', 'AdrenoHfiStartup', 'AdrenoHfiVotes')]
