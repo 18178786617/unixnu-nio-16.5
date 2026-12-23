@@ -332,7 +332,9 @@ def main():
     probe = out / 'GpuProbe.cpp'
     probe.write_text(adapt_probe((board / 'GpuProbe.cpp').read_text()), encoding='utf-8')
     sources += [probe, board / 'pipa/A650Gmu.c', firmware_path, board / 'NioGpuHardware.cpp']
-    sources += [device / 'package/BootWatchdogPolicy.c']
+    policy = out / 'BootWatchdogPolicy.c'
+    policy.write_bytes((Path(__file__).resolve().parent / 'BootWatchdogPolicy.c').read_bytes())
+    sources += [policy]
     sources += sorted(kits['ArmSmmu4K'].glob('ArmSmmu4K*.c'))
     sources += [kits['AdrenoPM4'] / 'AdrenoPM4.c']
     sources += [kits['AdrenoFirmware'] / (name + '.c') for name in ('AdrenoFirmware', 'AdrenoHfi', 'AdrenoHfiStartup', 'AdrenoHfiVotes')]
