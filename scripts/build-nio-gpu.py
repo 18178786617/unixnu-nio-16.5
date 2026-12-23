@@ -162,6 +162,28 @@ extern "C" void native_gpu_probe(void) {
 '''
 
 
+def adapt_j716f_probe(text):
+    """Stage the complete J716F A650 KMD probe against the 8796 archive.
+
+    j716f_wcn_dma_arena() is owned by the verified wireless archive; keeping a
+    second strong definition would break the final kernel link.
+    """
+    begin = text.index('extern "C" bool j716f_wcn_dma_arena(uint64_t *outPa, uint64_t *outBytes) {')
+    end = text.index('extern volatile uint32_t native_adreno_pool_state[12]', begin)
+    text = text[:begin] + '/* j716f_wcn_dma_arena is provided by the wireless archive. */\n' + text[end:]
+    return text
+
+
+def j716f_firmware_stub_source():
+    """Optional firmware symbols: the J716F upstream recipe emits zero-length stubs
+    when no local GMU/SQE/ZAP firmware blobs are provided."""
+    parts = ['/* Generated J716F optional GPU firmware stubs (no local blobs). */', '#include <stdint.h>']
+    for name in ('j716f_gpu_gmu_firmware', 'j716f_gpu_sqe_firmware', 'j716f_gpu_zap_firmware'):
+        parts.append('const uint8_t %s[16] __attribute__((aligned(16))) = {0};' % name)
+        parts.append('const uint32_t %s_size = 0u;' % name)
+    return '\n'.join(parts) + '\n'
+
+
 def late_init_source(initializers):
     """Call only constructors measured in this build's actual Mach-O objects."""
     names = ('GpuProbe.cpp', 'NioGpuHardware.cpp')
@@ -359,6 +381,21 @@ def main():
             text = adapt_driver(name, (driver / fname).read_text(encoding='utf-8'))
             path.write_text(text, encoding='utf-8')
         sources.append(path)
+    # Full J716F A650 KMD core: GMU/CP/SMMU/ZAP bring-up units plus the
+    # j716f-gpu=<mode> opt-in probe. Default boot (no j716f-gpu) stays dormant.
+    J716F_CORE_C = ('J716fA650Cp.c', 'J716fA650Gmu.c',
+                    'J716fA650GmuContext.c', 'J716fA650Zap.c')
+    for fname in J716F_CORE_C:
+        path = j716f / fname
+        need(path.is_file(), 'J716F GPU core source missing: ' + fname)
+        sources.append(path)
+    probe_j716f = out / 'J716fGpuProbe.cpp'
+    probe_j716f.write_text(adapt_j716f_probe(
+        (j716f / 'J716fGpuProbe.cpp').read_text(encoding='utf-8')), encoding='utf-8')
+    sources.append(probe_j716f)
+    fw_stub = out / 'J716fGpuFirmware.c'
+    fw_stub.write_text(j716f_firmware_stub_source(), encoding='utf-8')
+    sources.append(fw_stub)
     # Initializer publication must happen late, after the kernel registry exists.
     # These hardware objects use original8796 IOService/IOUserClient directly;
     # no original Apple base source, absolute alias or Apple GPU driver is built.

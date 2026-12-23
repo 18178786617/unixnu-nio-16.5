@@ -244,9 +244,14 @@ extern "C" uint32_t native_ufs_dpu_map(unsigned slot, const uint64_t *pages, uns
     return flushed ? iova : 0u;
 }
 
+extern "C" void j716f_gpu_probe(void) __attribute__((weak_import));
+
 extern "C" void j716f_dpu_probe(void) {
     if (gProbed) return;
     gProbed = true;
+
+    // Full J716F A650 KMD core is opt-in via j716f-gpu=<mode> inside the probe.
+    if (&j716f_gpu_probe) j716f_gpu_probe();
 
     ensureMapped();
     if (!gMdssVa || !gSmmuVa) {
