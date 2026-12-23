@@ -1323,7 +1323,7 @@ args = "native-ufs-root=1 j716f-usb=1 sheng-data-persist=0 sheng-smp=1 armcpu-se
         # under early-retire, so this must never be the default recovery path.
         scanout = os.environ.get('NIO_GPU_SCANOUT') == '1'
         extra = 'sheng-gpu-addon=1' + (' sheng-fb-gpu=1' if scanout else '')
-        menu = menu.replace('sheng-gpu-addon=1"', 'sheng-gpu-addon=1 ' + extra + '"')
+        menu = menu.replace('sheng-disable-watchdogd=1"', 'sheng-disable-watchdogd=1 ' + extra + '"')
     cfg = tomllib.loads(menu)
     if cfg['boot']!={'timeout':0,'default':'xnu'} or cfg['ui']['console']!='none' or cfg['ui']['logo'] is not False:
         raise ValueError('Actual handoff must boot XNU directly without normal UI/countdown')
