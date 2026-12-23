@@ -181,6 +181,16 @@ def j716f_firmware_stub_source():
     for name in ('j716f_gpu_gmu_firmware', 'j716f_gpu_sqe_firmware', 'j716f_gpu_zap_firmware'):
         parts.append('const uint8_t %s[16] __attribute__((aligned(16))) = {0};' % name)
         parts.append('const uint32_t %s_size = 0u;' % name)
+    # Static Mach-O link closure for J716fGpuProbe.cpp weak declarations whose
+    # defining archives are not selected in this 8796 kernel (input/wifi/accelerator).
+    parts += [
+        'uint64_t j716f_outside_wcn_dma_base = 0ULL;',
+        'uint64_t j716f_outside_wcn_dma_size = 0ULL;',
+        'volatile uint32_t native_touch_seq = 0u;',
+        'void __GLOBAL__sub_I_NativeAdrenoAccelerator.cpp(void) {}',
+        'void *native_adreno_accelerator_allocate(void) { return 0; }',
+        'unsigned native_adreno_accelerator_instance_size(void) { return 0u; }',
+    ]
     return '\n'.join(parts) + '\n'
 
 
