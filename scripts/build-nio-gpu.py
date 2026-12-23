@@ -191,6 +191,15 @@ def j716f_firmware_stub_source():
         'void nio_noop_accelerator_static_init(void) {}',
         'void *native_adreno_accelerator_allocate(void) { return 0; }',
         'unsigned native_adreno_accelerator_instance_size(void) { return 0u; }',
+        'uint32_t ml_outside_memory_pages = 0u;',
+        'volatile uint32_t native_adreno_cp_aperture[4] = {0, 0, 0, 0};',
+        'volatile uint32_t native_adreno_cp_check[6] = {0, 0, 0, 0, 0, 0};',
+        'volatile uint64_t native_adreno_fence_wake[8] = {0};',
+        'void native_adreno_gpu_interrupt(uint32_t status) { (void)status; }',
+        'volatile uint32_t native_adreno_import_rw_coherent = 0u;',
+        'char native_adreno_metal_rows[48][96] = {{0}};',
+        'volatile uint64_t native_adreno_wait_outer[5] = {0};',
+        'uint32_t native_gpu_trace_snapshot(void *out, uint32_t bytes) { (void)out; (void)bytes; return 0u; }',
     ]
     return '\n'.join(parts) + '\n'
 
