@@ -1,0 +1,51 @@
+--- nio/ios-16.5-20F66/nio/logs/kernel.log ---
+167996:              LD mach.development.bcm2837.unstripped
+167997: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+167998: Undefined symbols for architecture arm64:
+167999:   "_ml_outside_memory_pages", referenced from:
+168000:       (anonymous namespace)::probeThread(void*, int) in libAdreno740.a(J716fGpuProbe.gpu.o)
+168001:   "_native_adreno_cp_aperture", referenced from:
+168016:   "_native_gpu_trace_snapshot", referenced from:
+168017:       _j716f_gpu_snapshot in libAdreno740.a(J716fGpuProbe.gpu.o)
+168018: ld: symbol(s) not found for architecture arm64
+168019: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+168020: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+168021: make[2]: *** [build_all] Error 2
+168022: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- ci/build-console.log ---
+111:   "_sheng_boot_watchdog_policy", referenced from:
+112:       _load_init_program in kern_exec.o
+113: ld: symbol(s) not found for architecture arm64
+114: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+115: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+116: make[2]: *** [build_all] Error 2
+117: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+150:              LD mach.development.bcm2837.unstripped
+151: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+152: Undefined symbols for architecture arm64:
+153:   "_ml_outside_memory_pages", referenced from:
+154:       (anonymous namespace)::probeThread(void*, int) in libAdreno740.a(J716fGpuProbe.gpu.o)
+155:   "_native_adreno_cp_aperture", referenced from:
+170:   "_native_gpu_trace_snapshot", referenced from:
+171:       _j716f_gpu_snapshot in libAdreno740.a(J716fGpuProbe.gpu.o)
+172: ld: symbol(s) not found for architecture arm64
+173: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+174: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+175: make[2]: *** [build_all] Error 2
+176: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871628: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871629: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871630: Undefined symbols for architecture arm64:
+871631:   "_j716f_skip_setup_plist", referenced from:
+871632:       _native_iconstate_prepare in kern_exec.o
+871633:   "_native_legacy_display_late_probe", referenced from:
+871661:   "_sheng_boot_watchdog_policy", referenced from:
+871662:       _load_init_program in kern_exec.o
+871663: ld: symbol(s) not found for architecture arm64
+871664: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871665: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871666: make[2]: *** [build_all] Error 2
+871667: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
