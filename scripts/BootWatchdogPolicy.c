@@ -20,7 +20,7 @@ static const char policy_tail[]="</dict></plist>\n";
 // sheng-lite=1: jobs that only reach for network/iCloud/radio/camera/analysis and have nothing to do during bring-up,
 // or enter synchronous XPC wait cycles / KeepAlive crash loops (synced from UniXNU-sheng + J716F hardware profile).
 static const char lite_jobs[]=
- "com.apple.identityservicesd,com.apple.locationd,com.apple.CommCenter,com.apple.bluetoothd,"
+ "com.apple.watchdogd,com.apple.identityservicesd,com.apple.locationd,com.apple.CommCenter,com.apple.bluetoothd,"
  "com.apple.photoanalysisd,com.apple.mediaanalysisd,com.apple.mediastream.mstreamd,com.apple.icloud.searchpartyd,"
  "com.apple.findmy.findmybeaconingd,com.apple.familycircled,com.apple.financed,com.apple.softwareupdateservicesd,"
  "com.apple.ndoagent,com.apple.biomesyncd,com.apple.email.maild,com.apple.amsengagementd,com.apple.adid,com.apple.eyereliefd,"

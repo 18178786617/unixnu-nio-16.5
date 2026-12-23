@@ -1310,7 +1310,7 @@ title = "XNU8796 UFS kernel run %s"
 type = "xnu"
 path = "Payloads/kernel.macho"
 initrd = "Payloads/scratch-data.img"
-args = "native-ufs-root=1 j716f-usb=1 sheng-data-persist=0 sheng-smp=1 armcpu-self-ipi=1 armcpu-spi-ipi=1 nio-root-lba=58840832 -apfs_shared_datavolume amfi_get_out_of_my_way=1 wdt=-1 offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-phase=4 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-cpu-present=1 alioth-bt=1 jw=1 owner-staged-apps=1 sheng-vsync=90 sheng-cpufreq=1 nio-fb-bgra=1 dpu-scanout=2 sheng-dpu-scanout=2 nio-zh-cn=1 fb-gpu=1 sheng-disable-watchdogd=1"
+args = "native-ufs-root=1 j716f-usb=1 sheng-data-persist=0 sheng-smp=1 armcpu-self-ipi=1 armcpu-spi-ipi=1 nio-root-lba=58840832 -apfs_shared_datavolume amfi_get_out_of_my_way=1 wdt=-1 offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-phase=4 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-cpu-present=1 alioth-bt=1 jw=1 owner-staged-apps=1 sheng-vsync=90 sheng-cpufreq=1 nio-fb-bgra=1 dpu-scanout=2 sheng-dpu-scanout=2 nio-zh-cn=1 fb-gpu=1 sheng-lite=1 sheng-no-lc=1"
 ''' % meta['run_number']
     if gpu_addon:
         # Local-only GPU control, never part of the reviewed board arguments:
@@ -1323,7 +1323,7 @@ args = "native-ufs-root=1 j716f-usb=1 sheng-data-persist=0 sheng-smp=1 armcpu-se
         # under early-retire, so this must never be the default recovery path.
         scanout = os.environ.get('NIO_GPU_SCANOUT') == '1'
         extra = 'sheng-gpu-addon=1' + (' sheng-fb-gpu=1' if scanout else '')
-        menu = menu.replace('sheng-disable-watchdogd=1"', 'sheng-disable-watchdogd=1 ' + extra + '"')
+        menu = menu.replace('sheng-no-lc=1"', 'sheng-no-lc=1 ' + extra + '"')
     cfg = tomllib.loads(menu)
     if cfg['boot']!={'timeout':0,'default':'xnu'} or cfg['ui']['console']!='none' or cfg['ui']['logo'] is not False:
         raise ValueError('Actual handoff must boot XNU directly without normal UI/countdown')
