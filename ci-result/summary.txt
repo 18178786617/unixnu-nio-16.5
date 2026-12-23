@@ -1,0 +1,17 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 0c210ec62841c222bdc62f3c093584efacabb9e2
+Run: 51278419889 / 330
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- ci/artifacts-preflight.log (raw tail) ---
+1: FAIL: owner09:34 selected macos-26 ARM64 after cancelling R117
+2: FAIL: explicit runner overrides must reject every host except owner-selected macos-26
+3: FAIL: actual runner image must independently report macos26
+4: FAIL: actual requested host label must reach the validation step
+5: FAIL: Actual host guard returned the wrong verdict: macos-26/ARM64
+6: FAIL: Actual host guard returned the wrong verdict: macos-15/ARM64
+```
