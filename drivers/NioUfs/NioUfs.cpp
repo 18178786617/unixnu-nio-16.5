@@ -1344,6 +1344,19 @@ bool NativeUfsBlock::verifyPinnedWindow ()
   if (!pin || !bounce || !windowLock) return false;
   IOLockLock (windowLock);
   if (pinnedContentVerified) { IOLockUnlock (windowLock); return true; }
+  uint32_t fastPin = 0;
+  if (PE_parse_boot_argn ("sheng-fast-pin", &fastPin, sizeof (fastPin)) && fastPin == 1) {
+    // Bring-up-only escape hatch for slow first boot: keep exact pinned UUID /
+    // geometry binding, skip the multi-GB full pinned window SHA256. Status
+    // stays 1 (not content-verified) so this is never reported as a verified
+    // Apple seal or a completed content match.
+    native_ufs_pin_status = 1;
+    gRootDiagnostic.stage = "full pinned window SHA256 (bring-up bypass)";
+    IOLog ("NativeUfs: local pinned-content bring-up bypass status=%u bytes=%llu\n",
+           native_ufs_pin_status, bytes);
+    IOLockUnlock (windowLock);
+    return true;
+  }
   native_ufs_pin_status = 1;
   gRootDiagnostic.stage = "full pinned window SHA256";
   struct Operations {
