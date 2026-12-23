@@ -373,7 +373,9 @@ def main():
         need((board / name).read_bytes().replace(b'\r\n', b'\n') == data, 'GPU actual board source resolver differs: ' + name)
     probe = out / 'GpuProbe.cpp'
     probe.write_text(adapt_probe((board / 'GpuProbe.cpp').read_text()), encoding='utf-8')
-    sources += [probe, board / 'pipa/A650Gmu.c', firmware_path, board / 'NioGpuHardware.cpp']
+    # J716F A650 v2.0 GMU replaces the generic pipa A650Gmu.c: both define the
+    # same 6 symbols, and J716fGpuProbe.cpp needs the 4-arg A650GmuSetFreq.
+    sources += [probe, j716f / 'J716fA650Gmu.c', firmware_path, board / 'NioGpuHardware.cpp']
     policy = out / 'BootWatchdogPolicy.c'
     policy.write_bytes((Path(__file__).resolve().parent / 'BootWatchdogPolicy.c').read_bytes())
     vm_kick = out / 'BootVmSwapKick.c'
@@ -403,8 +405,7 @@ def main():
         sources.append(path)
     # Full J716F A650 KMD core: GMU/CP/SMMU/ZAP bring-up units plus the
     # j716f-gpu=<mode> opt-in probe. Default boot (no j716f-gpu) stays dormant.
-    J716F_CORE_C = ('J716fA650Cp.c', 'J716fA650Gmu.c',
-                    'J716fA650GmuContext.c', 'J716fA650Zap.c')
+    J716F_CORE_C = ('J716fA650Cp.c', 'J716fA650GmuContext.c', 'J716fA650Zap.c')
     for fname in J716F_CORE_C:
         path = j716f / fname
         need(path.is_file(), 'J716F GPU core source missing: ' + fname)
