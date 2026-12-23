@@ -1,0 +1,53 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: 7525045ec53cefe4d77d4fbf3e608898b73c5de1
+Run: 51334447323 / 344
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- nio/ios-16.5-20F66/nio/logs/kernel.log ---
+367416:     /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/libAdreno740.a[3](A650Gmu.gpu.o)
+367417: ld: 6 duplicate symbols
+367418: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+367419: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+367420: make[2]: *** [build_all] Error 2
+367421: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- ci/build-console.log ---
+111:   "_sheng_boot_watchdog_policy", referenced from:
+112:       _load_init_program in kern_exec.o
+113: ld: symbol(s) not found for architecture arm64
+114: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+115: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+116: make[2]: *** [build_all] Error 2
+117: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+171:     /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/libAdreno740.a[3](A650Gmu.gpu.o)
+172: ld: 6 duplicate symbols
+173: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+174: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+175: make[2]: *** [build_all] Error 2
+176: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+1519217:   121 |         i 2626 |                 FDLOGpc_object_b(LOG_ERR, fd_cits_t _Atomb, "failed to ic io_bits;get the close
+1519218:       |                           ^
+1519219: error: %d", error/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/osfmk/ipc/ipc_object.h:122:20);
+1519220:       |                 ^
+1519221: : warning: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/xnu-work/bsd/netinet/flow_divert.c:88:2: note: expanded from macro 'FDLOG'
+1519222: '_Atomic' is incompatible with C standards before C11 [-Wpre-c11-compat]
+2865687: ld: warning: -new_linker is obsolete
+2865688: ld: warning: search path '/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform' not found
+2865689: Undefined symbols for architecture arm64:
+2865690:   "_j716f_skip_setup_plist", referenced from:
+2865691:       _native_iconstate_prepare in kern_exec.o
+2865692:       _native_iconstate_prepare in kern_exec.o
+2865724:   "_sheng_boot_watchdog_policy", referenced from:
+2865725:       _load_init_program in kern_exec.o
+2865726: ld: symbol(s) not found for architecture arm64
+2865727: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+2865728: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+2865729: make[2]: *** [build_all] Error 2
+2865730: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+```
