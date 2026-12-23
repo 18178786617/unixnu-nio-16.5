@@ -1,0 +1,55 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: c5b6ab2984b957bc24ec14e039f186d5c163adf4
+Run: 51313157060 / 338
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- nio/ios-16.5-20F66/nio/logs/kernel.log ---
+4206:              LD mach.development.bcm2837.unstripped
+4207: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+4208: Undefined symbols for architecture arm64:
+4209:   "__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp", referenced from:
+4210:       (anonymous namespace)::publishA650MetalAccelerator() in libAdreno740.a(J716fGpuProbe.gpu.o)
+4211:   "_j716f_outside_wcn_dma_base", referenced from:
+4238:   "_native_touch_seq", referenced from:
+4239:       (anonymous namespace)::gpuDcvsThread(void*, int) in libAdreno740.a(J716fGpuProbe.gpu.o)
+4240: ld: symbol(s) not found for architecture arm64
+4241: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+4242: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+4243: make[2]: *** [build_all] Error 2
+4244: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- ci/build-console.log ---
+111:   "_sheng_boot_watchdog_policy", referenced from:
+112:       _load_init_program in kern_exec.o
+113: ld: symbol(s) not found for architecture arm64
+114: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+115: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+116: make[2]: *** [build_all] Error 2
+117: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+170:   "_native_touch_seq", referenced from:
+171:       (anonymous namespace)::gpuDcvsThread(void*, int) in libAdreno740.a(J716fGpuProbe.gpu.o)
+172: ld: symbol(s) not found for architecture arm64
+173: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+174: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+175: make[2]: *** [build_all] Error 2
+176: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871630: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871631: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871632: Undefined symbols for architecture arm64:
+871633:   "_j716f_skip_setup_plist", referenced from:
+871634:       _native_iconstate_prepare in kern_exec.o
+871635:   "_native_legacy_display_late_probe", referenced from:
+871663:   "_sheng_boot_watchdog_policy", referenced from:
+871664:       _load_init_program in kern_exec.o
+871665: ld: symbol(s) not found for architecture arm64
+871666: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871667: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871668: make[2]: *** [build_all] Error 2
+871669: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+```
