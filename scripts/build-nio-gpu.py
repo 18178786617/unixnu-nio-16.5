@@ -187,7 +187,8 @@ def j716f_firmware_stub_source():
         'uint64_t j716f_outside_wcn_dma_base = 0ULL;',
         'uint64_t j716f_outside_wcn_dma_size = 0ULL;',
         'volatile uint32_t native_touch_seq = 0u;',
-        'void __GLOBAL__sub_I_NativeAdrenoAccelerator.cpp(void) {}',
+        'void nio_noop_accelerator_static_init(void) __asm__("__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp");',
+        'void nio_noop_accelerator_static_init(void) {}',
         'void *native_adreno_accelerator_allocate(void) { return 0; }',
         'unsigned native_adreno_accelerator_instance_size(void) { return 0u; }',
     ]
