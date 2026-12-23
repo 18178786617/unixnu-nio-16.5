@@ -1,0 +1,7 @@
+--- ci/artifacts-preflight.log (raw tail) ---
+1: FAIL: owner09:34 selected macos-15 ARM64 after cancelling R117
+2: FAIL: explicit runner overrides must reject every host except owner-selected macos-15
+3: FAIL: actual runner image must independently report macos15
+4: FAIL: actual requested host label must reach the validation step
+5: FAIL: Actual host guard returned the wrong verdict: macos-15/ARM64
+6: FAIL: Actual host guard returned the wrong verdict: macos-26/ARM64
