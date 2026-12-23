@@ -1,0 +1,51 @@
+NIO iOS16.5 / 20F66 / arm64
+Source: a4471e9bf60610c1ec8d78bdd54d943812431a40
+Run: 51252289018 / 324
+Result: failed or incomplete; inspect full logs
+Runtime: NOT VERIFIED; no phone or partition changes
+Next: 20F66 storage/display/HID/AES and root/Data qualification
+
+Exact-source failure digest:
+```text
+--- nio/ios-16.5-20F66/nio/logs/archive-11-build-nio-gpu.log ---
+8:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-gpu.py", line 41, in need
+9:     raise ValueError(message)
+10: ValueError: A650 real8796 compile failures:
+11: BootVmSwapKick.c
+12: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/BootVmSwapKick.c:60:3: error: call to undeclared function 'thread_wakeup'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+13:    60 |                 thread_wakeup((event_t)&vm_swapfile_create_needed);
+14:       |                 ^
+15: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/BootVmSwapKick.c:60:3: note: did you mean 'thread_dup'?
+
+--- ci/build-console.log ---
+111:   "_sheng_boot_watchdog_policy", referenced from:
+112:       _load_init_program in kern_exec.o
+113: ld: symbol(s) not found for architecture arm64
+114: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+115: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+116: make[2]: *** [build_all] Error 2
+117: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+151:   File "/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/scripts/build-nio-gpu.py", line 41, in need
+152:     raise ValueError(message)
+153: ValueError: A650 real8796 compile failures:
+154: BootVmSwapKick.c
+155: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/BootVmSwapKick.c:60:3: error: call to undeclared function 'thread_wakeup'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+156:    60 |                 thread_wakeup((event_t)&vm_swapfile_create_needed);
+157:       |                 ^
+158: /Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/adreno740/BootVmSwapKick.c:60:3: note: did you mean 'thread_dup'?
+
+--- nio/ios-16.5-20F66/nio/logs/kernel-bootstrap.log ---
+871630: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871631: ld: warning: directory not found for option '-L/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/.cache/fakeroot/usr/local/lib/kernel/platform'
+871632: Undefined symbols for architecture arm64:
+871633:   "_j716f_skip_setup_plist", referenced from:
+871634:       _native_iconstate_prepare in kern_exec.o
+871635:   "_native_legacy_display_late_probe", referenced from:
+871663:   "_sheng_boot_watchdog_policy", referenced from:
+871664:       _load_init_program in kern_exec.o
+871665: ld: symbol(s) not found for architecture arm64
+871666: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+871667: make[3]: *** [/Users/runner/work/unixnu-nio-16.5/unixnu-nio-16.5/out/nio/ios-16.5-20F66/nio/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped] Error 1
+871668: make[2]: *** [build_all] Error 2
+871669: make[1]: *** [build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+```
